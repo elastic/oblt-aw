@@ -20,9 +20,9 @@ readiness validates.
 
 ## Prerequisites
 
-- Platform TokenPolicy `token-policy-19f8047929ad` merged into catalog-info and
-  realized (one-off; reference YAML under
-  [`platform/catalog-info/resources/github-token-policies/token-policy-oblt-aw-onboard-phase2-ready.yaml`](https://github.com/elastic/oblt-aw/blob/main/platform/catalog-info/resources/github-token-policies/token-policy-oblt-aw-onboard-phase2-ready.yaml);
+- Platform TokenPolicy `token-policy-19f8047929ad` merged into
+  [`elastic/catalog-info`](https://github.com/elastic/catalog-info) and realized
+  (`resources/github-token-policies/token-policy-oblt-aw-onboard-phase2-ready.yaml`;
   id in
   [`config/onboard-phase2-ready.json`](https://github.com/elastic/oblt-aw/blob/main/config/onboard-phase2-ready.json)).
   Not installed by onboard Phase 1.
