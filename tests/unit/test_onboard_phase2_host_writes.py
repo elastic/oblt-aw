@@ -38,7 +38,8 @@ def test_phase2_gate_bypasses_difc_for_issue_writes() -> None:
     assert "onboard_parse_issue_fields.py" in text
 
 
-def test_phase2_gate_has_no_catalog_merge_bridge() -> None:
+def test_phase2_dispatch_from_oblt_aw_poller_not_catalog_bridge() -> None:
     text = LOCK.read_text(encoding="utf-8")
-    assert "oblt-aw-onboard-phase2" not in text
-    assert "repository_dispatch:" not in text
+    assert "oblt-aw-onboard-phase2" in text
+    assert "repository_dispatch:" in text
+    assert "oblt-aw-onboard-phase2-bridge" not in text

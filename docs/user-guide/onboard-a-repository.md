@@ -8,9 +8,9 @@ Use this guide when you want OBLT Agentic Workflows (`oblt-aw`) in a repository 
 flowchart TD
   A[Open onboard issue] --> B[Phase 1: agent opens catalog-info PR]
   B --> C[Merge catalog-info PR]
-  C --> D[Wait for vault-realizer]
-  D --> E[Check Phase 2 on the issue]
-  E --> F[Phase 2: agent opens remaining PRs]
+  C --> D[oblt-aw poller sees selectors on main]
+  D --> E[Poller checks Phase 2]
+  E --> F[Onboard Vault-poll then remaining PRs]
   F --> G[Merge registration settings secrets CODEOWNERS]
   G --> H[Merge client triggers PR in your repo]
   H --> I[Enable workflows on Control Plane dashboard]
@@ -34,7 +34,7 @@ Technical registration detail for maintainers and agents: [Registering resources
    :::
 
 2. **Fill the fields and keep the phase triggers**
-   - **Phase triggers** — Leave the pre-filled task list as-is on submit (**Phase 1** checked, **Phase 2** unchecked). After the catalog-info PR merges and vault-realizer applies TokenPolicies, check **Phase 2** yourself.
+   - **Phase triggers** — Leave the pre-filled task list as-is on submit (**Phase 1** checked, **Phase 2** unchecked). After the catalog-info PR merges, the `onboard-phase2-ready` poller in `elastic/oblt-aw` normally checks Phase 2; you can still check it manually.
    - **Repository** — `elastic/<repo>` (example: `elastic/my-repo`).
    - **Organization key** — `docs`, `obs`, or `security` (matches a `config/<org-key>/` folder in `elastic/oblt-aw`).
 
@@ -42,16 +42,16 @@ Technical registration detail for maintainers and agents: [Registering resources
    Repository:        elastic/my-repo
    Organization key:  obs
    Phase 1:           checked (runs on submit)
-   Phase 2:           unchecked until catalog merges and Vault is ready
+   Phase 2:           unchecked until catalog selectors are on main
    ```
 
 3. **Submit** — The form applies the label `oblt-aw/onboard/repository`. That starts Phase 1 of the in-repo agent `gh-aw-onboard-repository` in `elastic/oblt-aw` only (this is **not** a consumer catalog / Control Plane dashboard agentic workflow). A 👀 reaction appears on the issue when the agent starts.
 
 4. **Phase 1 — wait for the catalog PR** — The agent opens **only** the `elastic/catalog-info` pull request (consumer TokenPolicy, org-scoped sync/distribute/settings allowlists, and the onboard agent TokenPolicy selector for your repository). It comments on the issue with the PR link.
 
-5. **Merge the catalog-info PR**, then **wait for vault-realizer** (usually a few minutes). Catalog merge alone does not mean OIDC TokenPolicies are live yet.
+5. **Merge the catalog-info PR.** Catalog merge alone does not mean Vault has applied the selectors yet.
 
-6. **Check Phase 2** on the onboard issue. That starts the agent again (`issues` `edited`). The host first confirms Phase 1 selectors are on catalog-info `main`, then **polls** a fresh Vault mint until the onboard token can access your repository. If either check fails, the host **aborts**: it unchecks Phase 2 and comments with the reason. Wait, then check Phase 2 again.
+6. **Phase 2 starts automatically** when `onboard-phase2-ready` sees the Phase 1 selectors on catalog-info `main` (about every 10 minutes). It checks Phase 2 and dispatches onboard. You can also check Phase 2 yourself. The onboard host then **polls** a fresh Vault mint until the token can access your repository. If git or Vault is not ready, the host **aborts**: it unchecks Phase 2 and comments; the poller retries. Add label `oblt-aw/onboard/hold` to pause auto-start.
 
 7. **Phase 2 — wait for the remaining PRs** — The agent opens **separate, normal (non-draft) pull requests**, one concern per PR:
 
@@ -121,7 +121,7 @@ Technical registration detail for maintainers and agents: [Registering resources
 Full fixes live under [Troubleshooting](../troubleshooting/index.md). Quick links:
 
 - **No agent comment / no PRs** (or retry after a partial run) — [Onboard agent no comment or PRs](../troubleshooting/common-problems/onboard-agent-no-comment-or-prs.md)
-- **Phase 2 unchecked by the workflow** — Catalog-info from Phase 1 is not merged yet, selectors still omit your repo, or Vault has not applied the onboard selector. Merge that PR, wait for vault-realizer, then check Phase 2 again.
+- **Phase 2 unchecked by the workflow** — Catalog-info from Phase 1 is not merged yet, selectors still omit your repo, or Vault has not applied the onboard selector. Merge that PR and wait; the poller retries, or check Phase 2 again.
 - **Registration merged too early** — [Registration before catalog TokenPolicy](../troubleshooting/common-problems/registration-before-catalog-token-policy.md)
 - **Settings branch-protection PR fails token administration check** — [Settings token-policy selector missing](../troubleshooting/common-problems/settings-token-policy-selector-missing.md)
 - **No install PR or Control Plane dashboard** — [Missing client template or Control Plane dashboard](../troubleshooting/common-problems/missing-client-template-or-dashboard.md)

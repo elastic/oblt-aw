@@ -17,19 +17,25 @@ engine:
 on:
   stale-check: false
   # labeled: issue-form applies the onboard label after create (Phase 1).
-  # edited: Phase 2 checkbox (human, after catalog merge + vault-realizer); idempotent.
+  # edited: Phase 2 checkbox (human or onboard-phase2-ready poller); idempotent.
   # No workflow_dispatch: this agent requires the triggering issue for parse/comment.
-  # No catalog-info merge bridge: merge ≠ Vault-ready; Phase 2 is checked in oblt-aw.
+  # No catalog-info merge bridge: merge ≠ Vault-ready. Auto-start is oblt-aw poller.
   issues:
     types: [labeled, edited]
     names: [oblt-aw/onboard/repository]
+  # onboard-phase2-ready: Vault App issue edits are not enough for collaborator
+  # admission; poller checks Phase 2 then repository_dispatch.
+  repository_dispatch:
+    types: [oblt-aw-onboard-phase2]
   # Immediate 👀 on the issue so the requester sees the agent picked it up.
   reaction: eyes
   roles: [admin, maintainer, write]
   bots:
+    - "elastic-vault-github-plugin-prod[bot]"
     - "github-actions[bot]"
 concurrency:
-  group: ${{ github.workflow }}-onboard-repository-${{ github.event.issue.number }}
+  # issue events use github.event.issue.number; poller dispatch uses client_payload.
+  group: ${{ github.workflow }}-onboard-repository-${{ github.event.issue.number || github.event.client_payload.issue_number }}
   # false: host Phase 2 abort uncheck emits edited; do not cancel the abort run.
   cancel-in-progress: false
 # Policy id lives in config/onboard-repository.json (same pattern as config/e2e.json).
@@ -70,11 +76,11 @@ steps:
     id: onboard-phase
     env:
       GH_TOKEN: ${{ steps.create-token.outputs.token || secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
-      ISSUE_NUMBER: ${{ github.event.issue.number }}
+      ISSUE_NUMBER: ${{ github.event.issue.number || github.event.client_payload.issue_number }}
     run: |
       set -euo pipefail
       if [[ -z "${ISSUE_NUMBER}" ]]; then
-        echo "::error::No issue number on event (issues labeled/edited required)"
+        echo "::error::No issue number on event (issue or client_payload.issue_number required)"
         exit 1
       fi
       # CRLF-safe field parse (blank lines after ### headings must not yield empty repo).
@@ -132,7 +138,7 @@ steps:
       steps.onboard-phase.outputs.org_key != ''
     env:
       GH_TOKEN: ${{ steps.create-token.outputs.token || secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
-      ISSUE_NUMBER: ${{ github.event.issue.number }}
+      ISSUE_NUMBER: ${{ github.event.issue.number || github.event.client_payload.issue_number }}
       CONSUMER_REPO: ${{ steps.onboard-phase.outputs.repository }}
       ORG_KEY: ${{ steps.onboard-phase.outputs.org_key }}
       CATALOG_ROOT: repos/catalog-info
@@ -309,7 +315,7 @@ timeout-minutes: 90
 
 # Onboard a consumer repository
 
-You run **only** in `elastic/oblt-aw` when an issue labeled `oblt-aw/onboard/repository` is **labeled** or **edited**.
+You run **only** in `elastic/oblt-aw` when an issue labeled `oblt-aw/onboard/repository` is **labeled** or **edited**, or on `repository_dispatch` type `oblt-aw-onboard-phase2` (from `onboard-phase2-ready` after Phase 2 is checked).
 You are **not** a consumer catalog workflow: do not touch `workflow-registry.json`, client templates, or Control Plane Dashboard checkbox definitions.
 
 ## Two phases (mandatory)
@@ -399,11 +405,13 @@ In the catalog concern PR: (1) add the consumer TokenPolicy for `trigger-<org>-a
 - `token-policy-observability-github-settings-<suffix>.yaml`
 - `token-policy-oblt-aw-onboard-repository.yaml` (onboard agent; required so Phase 2 can open consumer PRs)
 
-(4) **Related issue (recommended on every catalog PR body)** — Every `create-pull-request` targeting `elastic/catalog-info` should include a line exactly like:
+(4) **Phase 2 ready poller TokenPolicy (platform, once)** — If `resources/github-token-policies/token-policy-oblt-aw-onboard-phase2-ready.yaml` is missing on `repos/catalog-info`, copy it from this repository’s `platform/catalog-info/` tree (same relative path). Do **not** edit it when it already matches. That policy backs `onboard-phase2-ready` in `elastic/oblt-aw` (auto-checks Phase 2 when selectors are on catalog-info `main`).
+
+(5) **Related issue (recommended on every catalog PR body)** — Every `create-pull-request` targeting `elastic/catalog-info` should include a line exactly like:
 
 `Related issue: https://github.com/elastic/oblt-aw/issues/<N>`
 
-where `<N>` is this onboard issue number (helps humans and reviewers; Phase 2 is started manually in `elastic/oblt-aw` after vault-realizer).
+where `<N>` is this onboard issue number (helps humans and reviewers).
 
 Run `python .github/scripts/update-token-policy-obs-repositories/update_token_policy.py --org <suffix>` (or append sorted selector rows) for the org-scoped policies. For the onboard policy, append a selector row for `elastic/<repo>` when missing (keep existing platform and consumer selectors). Prefer folding into `temporary_id` `aw_catalog`; on retry use `aw_catalog_settings` when the open catalog PR lacks allowlist or onboard-selector coverage. Do **not** invent `-docs` policies or use `ALWAYS_INCLUDE_REPOS`. Never rely on a later weekly job or on `active-repositories.json` alone.
 
@@ -447,7 +455,7 @@ On each `create-pull-request`, set a distinct `temporary_id` (`aw_catalog`, `aw_
 
 - Parsed repository, organization key, and which **phase** ran
 - Checklist of opened or skipped PRs for that phase
-- **Phase 1:** tell the human to merge the catalog-info PR, wait for vault-realizer, then check **Phase 2** on this issue
+- **Phase 1:** tell the human to merge the catalog-info PR; after selectors are on `main`, `onboard-phase2-ready` normally checks Phase 2 (manual check remains a fallback; label `oblt-aw/onboard/hold` pauses auto-start)
 - **Phase 2:** merge order (catalog already merged; then `elastic/oblt-aw`; settings and secrets before relying on automerge / secret-backed workflows; consumer CODEOWNERS and Renovate ignore before or with distribute)
 - That merges are **manual**
 - Pointer to `docs/user-guide/onboard-a-repository.md` for post-merge dashboard enablement

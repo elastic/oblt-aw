@@ -25,16 +25,17 @@ This workflow is **not** part of the consumer agentic catalog:
 Triggers:
 
 - `issues` `labeled` when the label is `oblt-aw/onboard/repository` (issue forms apply the label after create and emit this event) — **Phase 1**
-- `issues` `edited` when the issue still has that label (human checks Phase 2 after catalog merge + vault-realizer) — **Phase 2** or no-op when nothing to do
+- `issues` `edited` when the issue still has that label (human or `onboard-phase2-ready` checks Phase 2) — **Phase 2** or no-op when nothing to do
+- `repository_dispatch` type `oblt-aw-onboard-phase2` from [`onboard-phase2-ready`](onboard-phase2-ready.md) (`client_payload.issue_number`) — **Phase 2** after the poller checks Phase 2 (App actors cannot reliably pass the issues `edited` collaborator check)
 
-There is **no** `workflow_dispatch` path and **no** catalog-info merge bridge: the agent requires the onboard issue number from the issue event, and Phase 2 starts only when a human checks Phase 2 in `elastic/oblt-aw` (merge ≠ Vault-ready).
+There is **no** `workflow_dispatch` path and **no** catalog-info merge bridge: Phase 2 auto-start lives in `elastic/oblt-aw` (`onboard-phase2-ready`). Catalog merge ≠ Vault-ready; the onboard host still polls Vault after Phase 2 is checked.
 
 ### Two phases
 
 | Phase | How it starts | What the agent opens |
 |-------|---------------|----------------------|
-| **1 — Catalog** | Phase 1 checkbox is checked on submit; label applied | `elastic/catalog-info` only (consumer TokenPolicy, step **2e** allowlists, **onboard agent TokenPolicy selector**) |
-| **2 — Remaining PRs** | Human checks Phase 2 after catalog merge and vault-realizer | Registration, settings, secrets (when needed), consumer `CODEOWNERS`, Renovate ignore (when enabled) |
+| **1 — Catalog** | Phase 1 checkbox is checked on submit; label applied | `elastic/catalog-info` only (consumer TokenPolicy, step **2e** allowlists, **onboard agent TokenPolicy selector**, Phase 2 ready poller TokenPolicy when missing) |
+| **2 — Remaining PRs** | `onboard-phase2-ready` when selectors are on catalog-info `main` (or a human checks Phase 2) | Registration, settings, secrets (when needed), consumer `CODEOWNERS`, Renovate ignore (when enabled) |
 
 If Phase 2 is checked while required Phase 1 TokenPolicy selectors still omit the consumer on `catalog-info` default branch, **or** Vault cannot yet mint an onboard token that can read the consumer, a **host** step aborts: it unchecks Phase 2 on the latest issue body and comments why. The host polls OIDC Vault mint + consumer access before allowing Phase 2. The agent does not rewrite the issue body.
 

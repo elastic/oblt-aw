@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=https://gist.githubusercontent.com/elasticmachine/988b80dae436cafea07d9a4a460a011d/raw/rre.schema.json
+
+# TokenPolicy for elastic/oblt-aw/.github/workflows/onboard-phase2-ready.yml
+# (Phase 2 auto-start poller). Source of truth lives in elastic/oblt-aw under
+# platform/catalog-info/; mirror into elastic/catalog-info.
+#
+# Role name token-policy-19f8047929ad is the first 12 hex chars of
+# sha256("elastic/oblt-aw/.github/workflows/onboard-phase2-ready.yml").
+
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: token-policy-oblt-aw-onboard-phase2-ready
+  links:
+    - url: https://github.com/elastic/catalog-info/tree/main/resources/github-token-policies/token-policy-oblt-aw-onboard-phase2-ready.yaml
+      title: Definition
+      icon: github
+  tags:
+    - permission-contents-read
+    - permission-contents-write
+    - permission-issues-write
+spec:
+  type: token-policy
+  owner: group:oblt-ephemeral-github-tokens
+  implementation:
+    apiVersion: github.elastic.dev/v1
+    kind: TokenPolicy
+    metadata:
+      # sha256("elastic/oblt-aw/.github/workflows/onboard-phase2-ready.yml")[:12]
+      name: token-policy-19f8047929ad
+    spec:
+      vault:
+        - ci-prod
+      auth:
+        type: oidc
+        identity_provider: github
+        bound_claims:
+          workflow_ref: elastic/oblt-aw/.github/workflows/onboard-phase2-ready.yml@*
+      cached: false
+      permissionset:
+        additional_permissions:
+          # contents: write required for repository_dispatch on elastic/oblt-aw.
+          contents: write
+          issues: write
+        selector:
+          - kind: Resource
+            spec.implementation.spec.repository: elastic/oblt-aw
+            spec.implementation.apiVersion: github.elastic.dev/v1
+            spec.type: github-repository
+          - kind: Resource
+            spec.implementation.spec.repository: elastic/catalog-info
+            spec.implementation.apiVersion: github.elastic.dev/v1
+            spec.type: github-repository

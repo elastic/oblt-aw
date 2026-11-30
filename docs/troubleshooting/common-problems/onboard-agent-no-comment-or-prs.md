@@ -30,11 +30,11 @@ If the agent comments that the issue body was filtered by integrity policy, the 
    gh run list --repo elastic/oblt-aw --workflow gh-aw-onboard-repository.lock.yml --limit 5
    ```
 
-3. **Retry after a partial run** — For Phase 1, remove and re-apply `oblt-aw/onboard/repository` (or leave Phase 1 checked and re-apply the label). For Phase 2, ensure the Phase 1 catalog-info PR is **merged**, wait for vault-realizer, then check **Phase 2 — Remaining PRs** yourself. The agent does not open duplicates for concerns that already have an open `[oblt-aw][onboard]` PR; it gap-fills missing concerns for the active phase and comments with PR URLs when that phase is complete.
+3. **Retry after a partial run** — For Phase 1, remove and re-apply `oblt-aw/onboard/repository` (or leave Phase 1 checked and re-apply the label). For Phase 2, ensure the Phase 1 catalog-info PR is **merged**; `onboard-phase2-ready` should check Phase 2 (or check **Phase 2 — Remaining PRs** yourself). The agent does not open duplicates for concerns that already have an open `[oblt-aw][onboard]` PR; it gap-fills missing concerns for the active phase and comments with PR URLs when that phase is complete.
 
 4. **Phase 2 was unchecked by the workflow** — Phase 2 ran before required TokenPolicy selectors were on catalog-info `main`, or Vault could not yet mint access to the consumer. Read the abort comment, wait for vault-realizer, then check Phase 2 again.
 
-5. **Catalog merged but Phase 2 never started** — Phase 2 is not started by a catalog-info merge workflow. Check **Phase 2 — Remaining PRs** on the onboard issue after vault-realizer has applied the TokenPolicies.
+5. **Catalog merged but Phase 2 never started** — Confirm selectors are on catalog-info `main` and `onboard-phase2-ready` is enabled (TokenPolicy `token-policy-19f8047929ad`). Check Phase 2 manually as a fallback. Label `oblt-aw/onboard/hold` pauses auto-start.
 
    :::{image} ../../images/onboard-repository-issue-form.png
    :alt: Onboard a repository issue form that applies label oblt-aw/onboard/repository

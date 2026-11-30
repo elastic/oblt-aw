@@ -1,0 +1,77 @@
+# Auto-start onboard Phase 2 when Phase 1 TokenPolicy selectors are on
+# catalog-info main. Vault readiness is verified by gh-aw-onboard-repository
+# after this workflow checks Phase 2 and dispatches.
+#
+# TokenPolicy: config/onboard-phase2-ready.json → token-policy-19f8047929ad
+# (sha256 of elastic/oblt-aw/.github/workflows/onboard-phase2-ready.yml).
+
+name: Onboard Phase 2 ready
+
+on:
+  schedule:
+    # Every 10 minutes — vault-realizer lag is usually shorter.
+    - cron: "7,17,27,37,47,57 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Log actions without checking Phase 2 or dispatching
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: onboard-phase2-ready
+  cancel-in-progress: false
+
+jobs:
+  start-phase2:
+    name: Start Phase 2 when catalog selectors are ready
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout oblt-aw
+        uses: actions/checkout@v7
+
+      - name: Resolve poller token policy
+        id: resolve-token-policy
+        run: |
+          set -euo pipefail
+          POLICY="$(jq -r '."workflow-token-policy" // empty' config/onboard-phase2-ready.json)"
+          if [[ -z "${POLICY}" ]]; then
+            echo "::error::Missing workflow-token-policy in config/onboard-phase2-ready.json"
+            exit 1
+          fi
+          echo "token-policy=${POLICY}" >> "${GITHUB_OUTPUT}"
+
+      - name: Create ephemeral GitHub token
+        id: create-token
+        uses: elastic/oblt-actions/github/create-token@v1
+        with:
+          token-policy: ${{ steps.resolve-token-policy.outputs.token-policy }}
+
+      - name: Checkout catalog-info
+        uses: actions/checkout@v7
+        with:
+          repository: elastic/catalog-info
+          path: repos/catalog-info
+          token: ${{ steps.create-token.outputs.token }}
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Auto-start ready Phase 2 onboard issues
+        env:
+          GH_TOKEN: ${{ steps.create-token.outputs.token }}
+          OBLT_AW_REPO: ${{ github.repository }}
+          CATALOG_ROOT: repos/catalog-info
+          DISPATCH_EVENT_TYPE: oblt-aw-onboard-phase2
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run && 'true' || 'false' }}
+          PYTHONPATH: scripts
+        run: python3 scripts/onboard_phase2_ready.py
