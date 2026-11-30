@@ -33,4 +33,12 @@ def test_phase2_gate_bypasses_difc_for_issue_writes() -> None:
     assert 'GITHUB_API_URL="https://api.github.com"' in text
     assert "gh_host_write gh api" in text
     assert "onboard_phase1_catalog_ready.py" in text
+    assert "onboard_phase2_vault_ready.py" in text
+    assert "--remint" in text
     assert "onboard_parse_issue_fields.py" in text
+
+
+def test_phase2_gate_has_no_catalog_merge_bridge() -> None:
+    text = LOCK.read_text(encoding="utf-8")
+    assert "oblt-aw-onboard-phase2" not in text
+    assert "repository_dispatch:" not in text

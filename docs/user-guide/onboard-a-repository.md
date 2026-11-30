@@ -8,11 +8,12 @@ Use this guide when you want OBLT Agentic Workflows (`oblt-aw`) in a repository 
 flowchart TD
   A[Open onboard issue] --> B[Phase 1: agent opens catalog-info PR]
   B --> C[Merge catalog-info PR]
-  C --> D[Bridge checks Phase 2 on the issue]
-  D --> E[Phase 2: agent opens remaining PRs]
-  E --> F[Merge registration settings secrets CODEOWNERS]
-  F --> G[Merge client triggers PR in your repo]
-  G --> H[Enable workflows on Control Plane dashboard]
+  C --> D[Wait for vault-realizer]
+  D --> E[Check Phase 2 on the issue]
+  E --> F[Phase 2: agent opens remaining PRs]
+  F --> G[Merge registration settings secrets CODEOWNERS]
+  G --> H[Merge client triggers PR in your repo]
+  H --> I[Enable workflows on Control Plane dashboard]
 ```
 
 Technical registration detail for maintainers and agents: [Registering resources](../onboarding/registering-a-repository.md).
@@ -33,7 +34,7 @@ Technical registration detail for maintainers and agents: [Registering resources
    :::
 
 2. **Fill the fields and keep the phase triggers**
-   - **Phase triggers** — Leave the pre-filled task list as-is on submit (**Phase 1** checked, **Phase 2** unchecked). Merging the Phase 1 catalog-info PR normally checks Phase 2 for you; you can still check it manually.
+   - **Phase triggers** — Leave the pre-filled task list as-is on submit (**Phase 1** checked, **Phase 2** unchecked). After the catalog-info PR merges and vault-realizer applies TokenPolicies, check **Phase 2** yourself.
    - **Repository** — `elastic/<repo>` (example: `elastic/my-repo`).
    - **Organization key** — `docs`, `obs`, or `security` (matches a `config/<org-key>/` folder in `elastic/oblt-aw`).
 
@@ -41,18 +42,18 @@ Technical registration detail for maintainers and agents: [Registering resources
    Repository:        elastic/my-repo
    Organization key:  obs
    Phase 1:           checked (runs on submit)
-   Phase 2:           unchecked until catalog merges
+   Phase 2:           unchecked until catalog merges and Vault is ready
    ```
 
 3. **Submit** — The form applies the label `oblt-aw/onboard/repository`. That starts Phase 1 of the in-repo agent `gh-aw-onboard-repository` in `elastic/oblt-aw` only (this is **not** a consumer catalog / Control Plane dashboard agentic workflow). A 👀 reaction appears on the issue when the agent starts.
 
 4. **Phase 1 — wait for the catalog PR** — The agent opens **only** the `elastic/catalog-info` pull request (consumer TokenPolicy, org-scoped sync/distribute/settings allowlists, and the onboard agent TokenPolicy selector for your repository). It comments on the issue with the PR link.
 
-5. **Merge the catalog-info PR.** A catalog-info workflow (`oblt-aw-onboard-phase2-bridge`) checks **Phase 2** on this issue when that PR merges (title prefix `[oblt-aw][onboard]`, body must include `Related issue: …`). That edit starts the agent again (`issues` `edited`). You can also check Phase 2 yourself if the bridge did not run.
+5. **Merge the catalog-info PR**, then **wait for vault-realizer** (usually a few minutes). Catalog merge alone does not mean OIDC TokenPolicies are live yet.
 
-   If Phase 2 runs before TokenPolicies are live on the catalog-info default branch, the workflow **aborts** on the host: it unchecks Phase 2 and comments with the reason. Wait a few minutes, then check Phase 2 again.
+6. **Check Phase 2** on the onboard issue. That starts the agent again (`issues` `edited`). The host first confirms Phase 1 selectors are on catalog-info `main`, then **polls** a fresh Vault mint until the onboard token can access your repository. If either check fails, the host **aborts**: it unchecks Phase 2 and comments with the reason. Wait, then check Phase 2 again.
 
-6. **Phase 2 — wait for the remaining PRs** — The agent opens **separate, normal (non-draft) pull requests**, one concern per PR:
+7. **Phase 2 — wait for the remaining PRs** — The agent opens **separate, normal (non-draft) pull requests**, one concern per PR:
 
    | Order | Repository | What it changes |
    |------:|------------|-----------------|
@@ -72,7 +73,7 @@ Technical registration detail for maintainers and agents: [Registering resources
      C5 --> C6[Renovate ignore if enabled]
    ```
 
-7. **Merge manually in order** — Humans merge. Catalog-info is already merged before Phase 2. Then merge the **oblt-aw** registration PR, then settings (and secrets, if any) before relying on automerge or secret-backed agentic workflows in production. Merge the consumer **CODEOWNERS** PR (and Renovate ignore PR when applicable) before or with the first distribute trigger-client PR. Auto-merge of these PRs is **out of scope** for now.
+8. **Merge manually in order** — Humans merge. Catalog-info is already merged before Phase 2. Then merge the **oblt-aw** registration PR, then settings (and secrets, if any) before relying on automerge or secret-backed agentic workflows in production. Merge the consumer **CODEOWNERS** PR (and Renovate ignore PR when applicable) before or with the first distribute trigger-client PR. Auto-merge of these PRs is **out of scope** for now.
 
    **If Renovate is enabled** in your repository, Phase 2 opens (or you confirm) a small Renovate config change that ignores distributed client triggers (append to existing `packageRules` when present):
 
@@ -90,7 +91,7 @@ Technical registration detail for maintainers and agents: [Registering resources
 
    Without that rule, Renovate can pin-digest `elastic/oblt-aw` reusable workflows in `trigger-*-aw-*.yml` and fight distribute. Skip this when the repository does not use Renovate.
 
-8. **After the oblt-aw registration PR merges to `main`** — Existing automation opens an agentic workflows triggers PR in your repository (`trigger-<org-key>-aw-*.yml`) via [distribute-client-workflow](../operations/distribute-client-workflow.md), and creates a **Control Plane dashboard** issue via [sync-control-plane-dashboard](../workflows/sync-control-plane-dashboard.md).
+9. **After the oblt-aw registration PR merges to `main`** — Existing automation opens an agentic workflows triggers PR in your repository (`trigger-<org-key>-aw-*.yml`) via [distribute-client-workflow](../operations/distribute-client-workflow.md), and creates a **Control Plane dashboard** issue via [sync-control-plane-dashboard](../workflows/sync-control-plane-dashboard.md).
 
    If the consumer `CODEOWNERS` PR (and Renovate ignore PR, when applicable) from Phase 2 is still open, merge it before or with this trigger-client PR. Then merge the agentic workflows triggers PR. Confirm the Control Plane dashboard issue exists (title `[oblt-aw] Control Plane Dashboard`, GitHub label `oblt-aw/dashboard`). Sync pins it by default, so it usually appears at the top of the Issues list. If it is not pinned (for example when the repository already has three pinned issues), search with `label:oblt-aw/dashboard`.
 
@@ -108,7 +109,7 @@ Technical registration detail for maintainers and agents: [Registering resources
    gh issue list --repo elastic/<repo> --label oblt-aw/dashboard --state open
    ```
 
-9. **Enable or disable agentic workflows** — In your repository, open the Control Plane dashboard issue and check or uncheck the agentic workflows you want. GitHub saves on click. Agentic workflows apply on the next supported client trigger. See [Enable or disable an agentic workflow](enable-a-new-workflow.md). To run your own cron agents without owning locks, enable **Repo Scheduled** and follow [Run your own scheduled automations](run-scheduled-automations.md).
+10. **Enable or disable agentic workflows** — In your repository, open the Control Plane dashboard issue and check or uncheck the agentic workflows you want. GitHub saves on click. Agentic workflows apply on the next supported client trigger. See [Enable or disable an agentic workflow](enable-a-new-workflow.md). To run your own cron agents without owning locks, enable **Repo Scheduled** and follow [Run your own scheduled automations](run-scheduled-automations.md).
 
    :::{image} ../images/control-plane-dashboard-checkboxes.png
    :alt: Control Plane dashboard Enable/Disable checkboxes including Automerge dependency collections
@@ -120,7 +121,7 @@ Technical registration detail for maintainers and agents: [Registering resources
 Full fixes live under [Troubleshooting](../troubleshooting/index.md). Quick links:
 
 - **No agent comment / no PRs** (or retry after a partial run) — [Onboard agent no comment or PRs](../troubleshooting/common-problems/onboard-agent-no-comment-or-prs.md)
-- **Phase 2 unchecked by the workflow** — Catalog-info from Phase 1 is not merged yet (or the onboard TokenPolicy selector still omits your repo). Merge that PR, then check Phase 2 again.
+- **Phase 2 unchecked by the workflow** — Catalog-info from Phase 1 is not merged yet, selectors still omit your repo, or Vault has not applied the onboard selector. Merge that PR, wait for vault-realizer, then check Phase 2 again.
 - **Registration merged too early** — [Registration before catalog TokenPolicy](../troubleshooting/common-problems/registration-before-catalog-token-policy.md)
 - **Settings branch-protection PR fails token administration check** — [Settings token-policy selector missing](../troubleshooting/common-problems/settings-token-policy-selector-missing.md)
 - **No install PR or Control Plane dashboard** — [Missing client template or Control Plane dashboard](../troubleshooting/common-problems/missing-client-template-or-dashboard.md)

@@ -25,21 +25,18 @@ This workflow is **not** part of the consumer agentic catalog:
 Triggers:
 
 - `issues` `labeled` when the label is `oblt-aw/onboard/repository` (issue forms apply the label after create and emit this event) — **Phase 1**
-- `issues` `edited` when the issue still has that label (human checks Phase 2) — **Phase 2** or no-op when nothing to do
-- `repository_dispatch` type `oblt-aw-onboard-phase2` from the catalog-info merge bridge (`client_payload.issue_number`) — **Phase 2** after the bridge checks Phase 2 (App actors cannot reliably pass the issues `edited` collaborator check)
+- `issues` `edited` when the issue still has that label (human checks Phase 2 after catalog merge + vault-realizer) — **Phase 2** or no-op when nothing to do
 
-There is **no** `workflow_dispatch` path: the agent requires the onboard issue number (from the issue event or dispatch payload) for input parsing and `add-comment`.
+There is **no** `workflow_dispatch` path and **no** catalog-info merge bridge: the agent requires the onboard issue number from the issue event, and Phase 2 starts only when a human checks Phase 2 in `elastic/oblt-aw` (merge ≠ Vault-ready).
 
 ### Two phases
 
 | Phase | How it starts | What the agent opens |
 |-------|---------------|----------------------|
-| **1 — Catalog** | Phase 1 checkbox is checked on submit; label applied | `elastic/catalog-info` only (consumer TokenPolicy, step **2e** allowlists, **onboard agent TokenPolicy selector**, Phase 2 bridge platform files when missing) |
-| **2 — Remaining PRs** | Catalog-info merge bridge checks Phase 2 (or a human checks it) | Registration, settings, secrets (when needed), consumer `CODEOWNERS`, Renovate ignore (when enabled) |
+| **1 — Catalog** | Phase 1 checkbox is checked on submit; label applied | `elastic/catalog-info` only (consumer TokenPolicy, step **2e** allowlists, **onboard agent TokenPolicy selector**) |
+| **2 — Remaining PRs** | Human checks Phase 2 after catalog merge and vault-realizer | Registration, settings, secrets (when needed), consumer `CODEOWNERS`, Renovate ignore (when enabled) |
 
-**Phase 2 merge bridge** (lives in `elastic/catalog-info`; source under [`platform/catalog-info/`](https://github.com/elastic/oblt-aw/tree/main/platform/catalog-info) in this repo): on `pull_request` `closed` + merged when the title starts with `[oblt-aw][onboard]`, mints an ephemeral token and checks Phase 2 on the linked onboard issue (`Related issue:` in the PR body). That produces the same `issues` `edited` path as a manual checkbox.
-
-If Phase 2 is checked while required Phase 1 TokenPolicy selectors still omit the consumer on `catalog-info` default branch, a **host** step aborts: it unchecks Phase 2 on the latest issue body and comments why. The agent does not rewrite the issue body.
+If Phase 2 is checked while required Phase 1 TokenPolicy selectors still omit the consumer on `catalog-info` default branch, **or** Vault cannot yet mint an onboard token that can read the consumer, a **host** step aborts: it unchecks Phase 2 on the latest issue body and comments why. The host polls OIDC Vault mint + consumer access before allowing Phase 2. The agent does not rewrite the issue body.
 
 Behavior:
 
@@ -47,7 +44,7 @@ Behavior:
 2. Read the triggering issue via GitHub MCP and parse **repository** (`elastic/<repo>`), **org key** (`docs` / `obs` / `security`), and phase checkboxes. Source sets `tools.github.min-integrity: none` (temporary DIFC workaround so human-authored onboard issues are readable under the default `approved` floor).
 3. Follow [Registering resources](../onboarding/registering-a-repository.md) ([pull request inventory](../onboarding/registering-a-repository.md#pull-request-inventory-separate-concerns), [consumer secrets discovery](../onboarding/registering-a-repository.md#consumer-secrets-discovery), [automation contract](../onboarding/registering-a-repository.md#automation-contract-gh-aw-onboard-repository), steps including **2e** and onboard TokenPolicy selector, appendix).
 4. Before opening PRs, search for existing open PRs with title-prefix `[oblt-aw][onboard]` for that repository; map them to inventory concerns. Do not duplicate covered concerns; **gap-fill** missing ones for the **active phase only**.
-5. Open up to seven **normal (non-draft)** PRs across both phases (phase-scoped; catalog may split into consumer TokenPolicy + allowlist gap-fill). Do not merge them. Host steps parse the issue, enforce the Phase 2 catalog gate, and (when the gate passes) check out `elastic/<repo>` into `repos/consumer` without embedding the token in the remote URL (`continue-on-error` so a soft-failed checkout does not fail the job).
+5. Open up to seven **normal (non-draft)** PRs across both phases (phase-scoped; catalog may split into consumer TokenPolicy + allowlist gap-fill). Do not merge them. Host steps parse the issue, enforce the Phase 2 catalog + Vault gate, and (when the gate passes) check out `elastic/<repo>` into `repos/consumer` without embedding the token in the remote URL (`continue-on-error` so a soft-failed checkout does not fail the job).
 6. Comment with required content (parsed inputs, phase, PR checklist, next step) in **valid Markdown** — real newlines; full PR URLs or `#aw_…` rewrite. Heading wording is not fixed.
 
 User-facing steps: [Onboard a repository](../user-guide/onboard-a-repository.md).

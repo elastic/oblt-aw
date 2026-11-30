@@ -17,24 +17,19 @@ engine:
 on:
   stale-check: false
   # labeled: issue-form applies the onboard label after create (Phase 1).
-  # edited: Phase 2 checkbox (human or catalog-info merge bridge); agent is idempotent.
+  # edited: Phase 2 checkbox (human, after catalog merge + vault-realizer); idempotent.
   # No workflow_dispatch: this agent requires the triggering issue for parse/comment.
+  # No catalog-info merge bridge: merge ≠ Vault-ready; Phase 2 is checked in oblt-aw.
   issues:
     types: [labeled, edited]
     names: [oblt-aw/onboard/repository]
-  # catalog-info Phase 2 bridge: issue edit alone is not enough for App actors
-  # (collaborator check). Bridge checks Phase 2 then repository_dispatch.
-  repository_dispatch:
-    types: [oblt-aw-onboard-phase2]
   # Immediate 👀 on the issue so the requester sees the agent picked it up.
   reaction: eyes
   roles: [admin, maintainer, write]
   bots:
-    - "elastic-vault-github-plugin-prod[bot]"
     - "github-actions[bot]"
 concurrency:
-  # issue events use github.event.issue.number; bridge dispatch uses client_payload.
-  group: ${{ github.workflow }}-onboard-repository-${{ github.event.issue.number || github.event.client_payload.issue_number }}
+  group: ${{ github.workflow }}-onboard-repository-${{ github.event.issue.number }}
   # false: host Phase 2 abort uncheck emits edited; do not cancel the abort run.
   cancel-in-progress: false
 # Policy id lives in config/onboard-repository.json (same pattern as config/e2e.json).
@@ -75,11 +70,11 @@ steps:
     id: onboard-phase
     env:
       GH_TOKEN: ${{ steps.create-token.outputs.token || secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
-      ISSUE_NUMBER: ${{ github.event.issue.number || github.event.client_payload.issue_number }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
     run: |
       set -euo pipefail
       if [[ -z "${ISSUE_NUMBER}" ]]; then
-        echo "::error::No issue number on event (issue or client_payload.issue_number required)"
+        echo "::error::No issue number on event (issues labeled/edited required)"
         exit 1
       fi
       # CRLF-safe field parse (blank lines after ### headings must not yield empty repo).
@@ -129,7 +124,7 @@ steps:
       echo "Parsed repository='${repo}' org_key='${org_key}' phase=${phase} phase2_checked=${phase2} allowed_repos=${allowed_repos}"
   # Host owns Phase 2 abort uncheck (fresh issue body) so the agent never queues a
   # whole-body update-issue that can race with maintainer edits in safe_outputs.
-  - name: Enforce Phase 2 catalog-merge gate
+  - name: Enforce Phase 2 catalog and Vault gate
     id: phase2-gate
     if: >-
       steps.onboard-phase.outputs.phase2_checked == '1' &&
@@ -137,10 +132,13 @@ steps:
       steps.onboard-phase.outputs.org_key != ''
     env:
       GH_TOKEN: ${{ steps.create-token.outputs.token || secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
-      ISSUE_NUMBER: ${{ github.event.issue.number || github.event.client_payload.issue_number }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
       CONSUMER_REPO: ${{ steps.onboard-phase.outputs.repository }}
       ORG_KEY: ${{ steps.onboard-phase.outputs.org_key }}
       CATALOG_ROOT: repos/catalog-info
+      TOKEN_POLICY: ${{ steps.resolve-token-policy.outputs.token-policy }}
+      PHASE2_VAULT_ATTEMPTS: "10"
+      PHASE2_VAULT_SLEEP_SECONDS: "30"
     run: |
       set -euo pipefail
       # Trusted host writes must hit api.github.com directly. After Start DIFC Proxy,
@@ -153,27 +151,19 @@ steps:
           GH_HOST="github.com" \
           "$@"
       }
-      ready=0
-      reason=""
-      open_pr_url=""
-      # Full Phase 1: onboard + sync + distribute + settings selectors (not onboard alone).
-      if python3 scripts/onboard_phase1_catalog_ready.py \
-        --catalog-root "${CATALOG_ROOT}" \
-        --org-key "${ORG_KEY}" \
-        --repository "${CONSUMER_REPO}"; then
-        ready=1
-      else
-        reason="Phase 1 catalog incomplete for ${CONSUMER_REPO} (org-key=${ORG_KEY}) on catalog-info default branch"
-      fi
-      if [[ "${ready}" -eq 0 ]]; then
+      abort_phase2() {
+        local reason="$1"
         printf 'aborted\n' > .onboard-phase2-host-aborted
+        local open_pr_url=""
         open_pr_url="$(gh pr list --repo elastic/catalog-info --state open --limit 20 \
           --json number,title,url 2>/dev/null \
           | jq -r --arg repo "${CONSUMER_REPO}" \
             '[.[] | select(.title | startswith("[oblt-aw][onboard]")) | select(.title | contains($repo))] | .[0].url // empty' \
           || true)"
+        local body
         body="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}" --jq '.body // ""')"
         if printf '%s\n' "${body}" | grep -Eq -- '^[[:space:]]*-[[:space:]]*\[[xX]\][[:space:]]*\*\*Phase 2'; then
+          local updated
           updated="$(printf '%s\n' "${body}" | awk '
             {
               line=$0
@@ -185,22 +175,55 @@ steps:
           ')"
           jq -n --arg body "${updated}" '{body:$body}' \
             | gh_host_write gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}" -X PATCH --input -
-          comment="Phase 2 was aborted on the host: ${reason}."
+          local comment="Phase 2 was aborted on the host: ${reason}."
           if [[ -n "${open_pr_url}" ]]; then
             comment+=" Open catalog PR: ${open_pr_url}."
           fi
-          comment+=" Merge the Phase 1 catalog-info PR (onboard + org-scoped sync/distribute/settings TokenPolicy selectors), wait for it to be active, then check Phase 2 again."
+          comment+=" Merge the Phase 1 catalog-info PR (onboard + org-scoped sync/distribute/settings TokenPolicy selectors), wait for vault-realizer, then check Phase 2 again."
           jq -n --arg body "${comment}" '{body:$body}' \
             | gh_host_write gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}/comments" -X POST --input -
         else
           echo "Phase 2 already unchecked; skipping issue rewrite"
         fi
         echo "aborted=true" >> "${GITHUB_OUTPUT}"
+        echo "vault_token=" >> "${GITHUB_OUTPUT}"
         echo "::notice::Phase 2 aborted on host (${reason})"
-      else
+      }
+      # Full Phase 1: onboard + sync + distribute + settings selectors (not onboard alone).
+      if ! python3 scripts/onboard_phase1_catalog_ready.py \
+        --catalog-root "${CATALOG_ROOT}" \
+        --org-key "${ORG_KEY}" \
+        --repository "${CONSUMER_REPO}"; then
+        abort_phase2 "Phase 1 catalog incomplete for ${CONSUMER_REPO} (org-key=${ORG_KEY}) on catalog-info default branch"
+        exit 0
+      fi
+      # Poll mint + consumer access: merge ≠ Vault-ready (vault-realizer lag).
+      if [[ -z "${TOKEN_POLICY}" ]]; then
+        abort_phase2 "No onboard workflow-token-policy resolved; cannot probe Vault readiness"
+        exit 0
+      fi
+      vault_out="$(mktemp)"
+      if GITHUB_OUTPUT="${vault_out}" python3 scripts/onboard_phase2_vault_ready.py \
+        --repository "${CONSUMER_REPO}" \
+        --token-policy "${TOKEN_POLICY}" \
+        --remint \
+        --attempts "${PHASE2_VAULT_ATTEMPTS}" \
+        --sleep-seconds "${PHASE2_VAULT_SLEEP_SECONDS}"; then
+        vault_token="$(grep -E '^token=' "${vault_out}" | tail -n1 | sed 's/^token=//')"
+        rm -f "${vault_out}"
+        if [[ -z "${vault_token}" ]]; then
+          abort_phase2 "Vault probe succeeded but no token was emitted for ${CONSUMER_REPO}"
+          exit 0
+        fi
+        echo "::add-mask::${vault_token}"
         rm -f .onboard-phase2-host-aborted
         echo "aborted=false" >> "${GITHUB_OUTPUT}"
-        echo "Phase 2 gate passed for ${CONSUMER_REPO} (org-key=${ORG_KEY})"
+        echo "vault_token=${vault_token}" >> "${GITHUB_OUTPUT}"
+        echo "Phase 2 gate passed for ${CONSUMER_REPO} (org-key=${ORG_KEY}; Vault consumer access confirmed)"
+      else
+        rm -f "${vault_out}"
+        abort_phase2 "TokenPolicy selectors are in catalog-info git but Vault cannot yet mint access to ${CONSUMER_REPO} (onboard policy ${TOKEN_POLICY})"
+        exit 0
       fi
   # Do not use actions/checkout here: it suppresses gh-aw's default workflow-repo checkout.
   # Authenticated host clone keeps persist-credentials out of the agent sandbox.
@@ -213,7 +236,7 @@ steps:
     continue-on-error: true
     env:
       CONSUMER_REPO: ${{ steps.onboard-phase.outputs.repository }}
-      GH_TOKEN: ${{ steps.create-token.outputs.token || secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ steps.phase2-gate.outputs.vault_token || steps.create-token.outputs.token || secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
     run: |
       set -euo pipefail
       rm -rf repos/consumer
@@ -269,7 +292,7 @@ safe-outputs:
     issues: true
     pull-requests: false
     discussions: false
-    # triggering for issue events; "*" so repository_dispatch can pass item_number.
+    # triggering for issue events; "*" keeps add-comment flexible for issue number.
     target: "*"
   create-pull-request:
     draft: false
@@ -286,7 +309,7 @@ timeout-minutes: 90
 
 # Onboard a consumer repository
 
-You run **only** in `elastic/oblt-aw` when an issue labeled `oblt-aw/onboard/repository` is **labeled** or **edited**, or on `repository_dispatch` type `oblt-aw-onboard-phase2` (catalog-info merge bridge after Phase 2 is checked).
+You run **only** in `elastic/oblt-aw` when an issue labeled `oblt-aw/onboard/repository` is **labeled** or **edited**.
 You are **not** a consumer catalog workflow: do not touch `workflow-registry.json`, client templates, or Control Plane Dashboard checkbox definitions.
 
 ## Two phases (mandatory)
@@ -300,7 +323,7 @@ The issue body has phase trigger checkboxes (see the issue form). Parse them fro
 
 **Phase selection rules:**
 
-1. If **Phase 2** is checked → run **Phase 2** only (subject to the catalog-merge gate below).
+1. If **Phase 2** is checked → run **Phase 2** only (subject to the catalog + Vault gate below).
 2. Else if the event is `labeled`, or **Phase 1** is checked → run **Phase 1**.
 3. Else (for example `edited` with Phase 2 unchecked and Phase 1 already done) → call `noop` and stop. Do **not** open PRs.
 
@@ -316,15 +339,20 @@ Read the triggering issue via GitHub MCP using the **issue-number** from `<githu
 
 If repository or org-key is missing/invalid, or the repository is already listed in `config/<org-key>/active-repositories.json` when Phase 1 would register it, call `add-comment` with a clear explanation and stop (use `noop` if no further action is possible).
 
-## Phase 2 catalog-merge gate (fail closed)
+## Phase 2 catalog + Vault gate (fail closed)
 
-The **host** step `Enforce Phase 2 catalog-merge gate` already checks that `repos/catalog-info` lists this `elastic/<repo>` on **all** Phase 1 TokenPolicy allowlists for the mapped org (onboard + sync + distribute + settings; see step **2e**). When that fails, the host unchecks Phase 2 on the **latest** issue body and comments via direct GitHub API (outside the DIFC write proxy) — do **not** call any issue-body rewrite tool (avoids racing maintainer edits through delayed safe-outputs).
+The **host** step `Enforce Phase 2 catalog and Vault gate` already:
+
+1. Checks that `repos/catalog-info` lists this `elastic/<repo>` on **all** Phase 1 TokenPolicy allowlists for the mapped org (onboard + sync + distribute + settings; see step **2e**).
+2. **Polls** a fresh OIDC Vault mint of the onboard policy until that token can read `elastic/<repo>` (or times out). Catalog merge alone does not mean vault-realizer has applied the selector.
+
+When either check fails, the host unchecks Phase 2 on the **latest** issue body and comments via direct GitHub API (outside the DIFC write proxy) — do **not** call any issue-body rewrite tool (avoids racing maintainer edits through delayed safe-outputs).
 
 Before any Phase 2 PR work:
 
 1. If `.onboard-phase2-host-aborted` exists, or a re-fetch shows Phase 2 unchecked, call `noop` and stop (host already commented when it unchecked).
-2. Confirm the host gate passed (full Phase 1 selectors present) and `repos/consumer` exists when CODEOWNERS/Renovate work is needed.
-3. If Phase 2 is still checked but the selector is missing or `repos/consumer` is absent (checkout soft-failed), call `add-comment` explaining the block and stop — do **not** attempt an agent-side `git clone` and do **not** rewrite the issue body.
+2. Confirm the host gate passed (catalog selectors + Vault consumer access) and `repos/consumer` exists when CODEOWNERS/Renovate work is needed.
+3. If Phase 2 is still checked but `repos/consumer` is absent (checkout soft-failed), call `add-comment` explaining the block and stop — do **not** attempt an agent-side `git clone` and do **not** rewrite the issue body.
 4. Prefer the host checkout at `repos/consumer` (authenticated host step; credentials never embedded in the remote URL).
 
 ## Retry safety (before opening PRs)
@@ -335,7 +363,7 @@ Map each matching open PR to one inventory concern by repository (and title):
 
 | Concern | Allowlisted repo | Typical title contains | Phase |
 |---------|------------------|------------------------|-------|
-| catalog | `elastic/catalog-info` | `Add token policy` (consumer TokenPolicy + mapped org-scoped sync/distribute + settings selectors + **onboard agent TokenPolicy selector** + Phase 2 bridge platform files when missing) | 1 |
+| catalog | `elastic/catalog-info` | `Add token policy` (consumer TokenPolicy + mapped org-scoped sync/distribute + settings selectors + **onboard agent TokenPolicy selector**) | 1 |
 | catalog-settings-selector | `elastic/catalog-info` | `observability-github-settings token policy` / settings selector / allowlist | 1 (gap-fill) |
 | registration | `elastic/oblt-aw` | `Register` / `active repositories` | 2 |
 | settings | `elastic/observability-github-settings` | `branch protection` | 2 |
@@ -348,7 +376,7 @@ Then:
 1. **Never duplicate** — do not open a second PR for a concern that already has an open matching onboard PR. Do not invent `pulls?q=` search links.
 2. **Phase 1 scope** — open or gap-fill **catalog** concerns only. Do **not** open registration, settings, secrets, CODEOWNERS, or Renovate in Phase 1.
 3. **Phase 2 scope** — gap-fill registration, settings, secrets, CODEOWNERS, Renovate. Open a catalog follow-up (`aw_catalog_settings`) only when step **2e** / onboard-selector coverage is still missing after a merged Phase 1 PR.
-4. **Stop only when the active phase is complete** — comment with **exact PR URLs** and what the human should do next (merge catalog, then check Phase 2; or merge remaining PRs in order).
+4. **Stop only when the active phase is complete** — comment with **exact PR URLs** and what the human should do next (merge catalog, wait for vault-realizer, then check Phase 2; or merge remaining PRs in order).
 5. Re-applying the `oblt-aw/onboard/repository` label retries the phase implied by the checkboxes; treat prior open onboard PRs as the source of truth until they merge or close.
 
 ## Authoritative procedure (read and follow — do not invent)
@@ -371,19 +399,11 @@ In the catalog concern PR: (1) add the consumer TokenPolicy for `trigger-<org>-a
 - `token-policy-observability-github-settings-<suffix>.yaml`
 - `token-policy-oblt-aw-onboard-repository.yaml` (onboard agent; required so Phase 2 can open consumer PRs)
 
-(4) **Phase 2 merge bridge (platform, once)** — If any of these are missing on `repos/catalog-info`, copy them from this repository’s `platform/catalog-info/` tree into the catalog PR (same relative paths):
-
-- `.github/workflows/oblt-aw-onboard-phase2-bridge.yml`
-- `.github/scripts/oblt-aw-onboard-phase2-bridge/check_phase2.py`
-- `resources/github-token-policies/token-policy-oblt-aw-onboard-phase2-bridge.yaml`
-
-Do **not** edit them when they already match. That bridge checks Phase 2 on this issue when an `[oblt-aw][onboard]` catalog PR merges.
-
-(5) **Related issue (required on every catalog PR body)** — Every `create-pull-request` targeting `elastic/catalog-info` must include a line exactly like:
+(4) **Related issue (recommended on every catalog PR body)** — Every `create-pull-request` targeting `elastic/catalog-info` should include a line exactly like:
 
 `Related issue: https://github.com/elastic/oblt-aw/issues/<N>`
 
-where `<N>` is this onboard issue number. The catalog-info merge bridge uses that line to find the issue.
+where `<N>` is this onboard issue number (helps humans and reviewers; Phase 2 is started manually in `elastic/oblt-aw` after vault-realizer).
 
 Run `python .github/scripts/update-token-policy-obs-repositories/update_token_policy.py --org <suffix>` (or append sorted selector rows) for the org-scoped policies. For the onboard policy, append a selector row for `elastic/<repo>` when missing (keep existing platform and consumer selectors). Prefer folding into `temporary_id` `aw_catalog`; on retry use `aw_catalog_settings` when the open catalog PR lacks allowlist or onboard-selector coverage. Do **not** invent `-docs` policies or use `ALWAYS_INCLUDE_REPOS`. Never rely on a later weekly job or on `active-repositories.json` alone.
 
@@ -427,7 +447,7 @@ On each `create-pull-request`, set a distinct `temporary_id` (`aw_catalog`, `aw_
 
 - Parsed repository, organization key, and which **phase** ran
 - Checklist of opened or skipped PRs for that phase
-- **Phase 1:** tell the human to merge the catalog-info PR; Phase 2 normally starts automatically on that merge (manual Phase 2 check remains a fallback)
+- **Phase 1:** tell the human to merge the catalog-info PR, wait for vault-realizer, then check **Phase 2** on this issue
 - **Phase 2:** merge order (catalog already merged; then `elastic/oblt-aw`; settings and secrets before relying on automerge / secret-backed workflows; consumer CODEOWNERS and Renovate ignore before or with distribute)
 - That merges are **manual**
 - Pointer to `docs/user-guide/onboard-a-repository.md` for post-merge dashboard enablement
