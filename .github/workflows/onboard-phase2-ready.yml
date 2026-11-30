@@ -9,8 +9,8 @@ name: Onboard Phase 2 ready
 
 on:
   schedule:
-    # Every 10 minutes — vault-realizer lag is usually shorter.
-    - cron: "7,17,27,37,47,57 * * * *"
+    # Every 30 minutes — catalog git lag is usually shorter; Vault wait is separate.
+    - cron: "12,42 * * * *"
   workflow_dispatch:
     inputs:
       dry-run:

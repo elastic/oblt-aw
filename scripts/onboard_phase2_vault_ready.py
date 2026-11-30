@@ -38,8 +38,8 @@ from collections.abc import Callable
 from typing import Any
 
 _DEFAULT_VAULT_ADDR = "https://vault-ci-prod.elastic.dev"
-_DEFAULT_ATTEMPTS = 10
-_DEFAULT_SLEEP_SECONDS = 30
+_DEFAULT_ATTEMPTS = 30
+_DEFAULT_SLEEP_SECONDS = 60
 
 
 class VaultMintError(RuntimeError):

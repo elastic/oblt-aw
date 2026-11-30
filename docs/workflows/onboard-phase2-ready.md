@@ -17,7 +17,7 @@ This is **not** a catalog-info merge bridge. Catalog merge alone does not mean V
 
 Triggers:
 
-- `schedule` about every 10 minutes
+- `schedule` about every 30 minutes
 - `workflow_dispatch` with optional `dry-run`
 
 For each open onboard issue (skip `oblt-aw/onboard/hold`):

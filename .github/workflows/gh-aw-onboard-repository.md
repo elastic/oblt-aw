@@ -143,8 +143,8 @@ steps:
       ORG_KEY: ${{ steps.onboard-phase.outputs.org_key }}
       CATALOG_ROOT: repos/catalog-info
       TOKEN_POLICY: ${{ steps.resolve-token-policy.outputs.token-policy }}
-      PHASE2_VAULT_ATTEMPTS: "10"
-      PHASE2_VAULT_SLEEP_SECONDS: "30"
+      PHASE2_VAULT_ATTEMPTS: "30"
+      PHASE2_VAULT_SLEEP_SECONDS: "60"
     run: |
       set -euo pipefail
       # Trusted host writes must hit api.github.com directly. After Start DIFC Proxy,
