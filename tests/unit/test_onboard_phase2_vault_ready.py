@@ -20,7 +20,6 @@ from __future__ import annotations
 import importlib.util
 import json
 from pathlib import Path
-from typing import Self
 
 import pytest
 
@@ -51,7 +50,7 @@ def test_installation_has_repository_paginates(
     calls = {"n": 0}
 
     class _Resp:
-        def __enter__(self) -> Self:
+        def __enter__(self) -> object:
             return self
 
         def __exit__(self, *_args: object) -> None:
@@ -76,7 +75,7 @@ def test_installation_has_repository_excludes_public_metadata_only(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class _Resp:
-        def __enter__(self) -> Self:
+        def __enter__(self) -> object:
             return self
 
         def __exit__(self, *_args: object) -> None:
