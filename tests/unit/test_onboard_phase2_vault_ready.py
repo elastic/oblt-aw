@@ -18,7 +18,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
+from typing import Self
 
 import pytest
 
@@ -31,6 +33,66 @@ SPEC = importlib.util.spec_from_file_location("onboard_phase2_vault_ready", MODU
 assert SPEC and SPEC.loader
 mod = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(mod)
+
+
+def test_installation_has_repository_paginates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pages: list[object] = [
+        {
+            "total_count": 101,
+            "repositories": [{"full_name": f"elastic/other-{i}"} for i in range(100)],
+        },
+        {
+            "total_count": 101,
+            "repositories": [{"full_name": "elastic/example-repo"}],
+        },
+    ]
+    calls = {"n": 0}
+
+    class _Resp:
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            idx = calls["n"] - 1
+            return json.dumps(pages[idx]).encode("utf-8")
+
+    def fake_urlopen(request: object, timeout: float = 0) -> _Resp:
+        del timeout
+        calls["n"] += 1
+        assert "installation/repositories" in str(getattr(request, "full_url", request))
+        return _Resp()
+
+    monkeypatch.setattr(mod.urllib.request, "urlopen", fake_urlopen)
+    assert mod.installation_has_repository("tok", "elastic/example-repo") is True
+    assert calls["n"] == 2
+
+
+def test_installation_has_repository_excludes_public_metadata_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Resp:
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return b'{"repositories":[{"full_name":"elastic/other"}]}'
+
+    monkeypatch.setattr(
+        mod.urllib.request,
+        "urlopen",
+        lambda *_a, **_k: _Resp(),
+    )
+    assert (
+        mod.installation_has_repository("tok", "elastic/public-but-excluded") is False
+    )
 
 
 def test_wait_remints_until_probe_succeeds() -> None:

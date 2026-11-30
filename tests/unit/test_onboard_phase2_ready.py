@@ -21,6 +21,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
 SCRIPTS = Path(__file__).resolve().parent.parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
@@ -93,6 +95,76 @@ def test_process_issue_dry_run_when_catalog_ready(tmp_path: Path) -> None:
     assert woke is True
     assert "dry-run would" in status
     assert "elastic/example-repo" in status
+
+
+def test_process_issue_skips_legacy_body_without_phase2_checkbox(
+    tmp_path: Path,
+) -> None:
+    _write_all_policies(tmp_path)
+    body = (
+        "### Repository\n"
+        "elastic/example-repo\n"
+        "### Organization key\n"
+        "obs\n"
+        "- [x] **Phase 1 — Catalog**\n"
+    )
+    status, woke = mod.process_issue(
+        "token",
+        "elastic/oblt-aw",
+        {"number": 3, "body": body, "labels": []},
+        catalog_root=tmp_path,
+        event_type="oblt-aw-onboard-phase2",
+        dry_run=True,
+    )
+    assert woke is False
+    assert "legacy/malformed" in status
+
+
+def test_process_issue_rolls_back_when_dispatch_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_all_policies(tmp_path)
+    body = (
+        "### Repository\n"
+        "elastic/example-repo\n"
+        "### Organization key\n"
+        "obs\n"
+        "- [x] **Phase 1 — Catalog**\n"
+        "- [ ] **Phase 2 — Remaining PRs**\n"
+    )
+    calls: list[tuple[str, str]] = []
+
+    def fake_api(
+        _token: str,
+        endpoint: str,
+        *,
+        method: str = "GET",
+        raw_fields: dict[str, str] | None = None,
+        json_body: dict[str, object] | None = None,
+    ) -> object:
+        del raw_fields
+        calls.append((method, endpoint))
+        if endpoint.endswith("/dispatches"):
+            raise RuntimeError("dispatch failed")
+        if method == "PATCH" and json_body is not None:
+            return {"body": json_body.get("body")}
+        if endpoint.endswith("/comments"):
+            return {"id": 1}
+        return {}
+
+    monkeypatch.setattr(mod, "_gh_api", fake_api)
+    status, woke = mod.process_issue(
+        "token",
+        "elastic/oblt-aw",
+        {"number": 44, "body": body, "labels": []},
+        catalog_root=tmp_path,
+        event_type="oblt-aw-onboard-phase2",
+        dry_run=False,
+    )
+    assert woke is False
+    assert "rolled back" in status
+    patch_bodies = [c for c in calls if c[0] == "PATCH" and c[1].endswith("/issues/44")]
+    assert len(patch_bodies) >= 2
 
 
 def test_process_issue_skips_when_catalog_incomplete(tmp_path: Path) -> None:

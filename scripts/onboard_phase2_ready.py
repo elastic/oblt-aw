@@ -60,6 +60,21 @@ def check_phase2_box(body: str) -> tuple[str, bool]:
     return updated, True
 
 
+def uncheck_phase2_box(body: str) -> str:
+    """Uncheck Phase 2 when present; return body unchanged if already unchecked."""
+    normalized = normalize_newlines(body)
+    updated, count = re.subn(
+        r"^(\s*-\s*\[)[xX](\]\s*\*\*Phase 2)",
+        r"\1 \2",
+        normalized,
+        count=1,
+        flags=re.MULTILINE | re.IGNORECASE,
+    )
+    if count != 1:
+        return normalized
+    return updated
+
+
 def _gh_env(token: str) -> dict[str, str]:
     env = os.environ.copy()
     env["GH_TOKEN"] = token
@@ -204,7 +219,13 @@ def process_issue(
             ),
             False,
         )
-    new_body, changed = check_phase2_box(body)
+    try:
+        new_body, changed = check_phase2_box(body)
+    except ValueError:
+        return (
+            f"#{number}: skip legacy/malformed body (no Phase 2 checkbox)",
+            False,
+        )
     if dry_run:
         return (
             (
@@ -214,6 +235,7 @@ def process_issue(
             ),
             True,
         )
+    checked_body = new_body if changed else body
     if changed:
         _gh_api(
             token,
@@ -221,20 +243,35 @@ def process_issue(
             method="PATCH",
             json_body={"body": new_body},
         )
-        comment = (
-            "Phase 1 TokenPolicy selectors are on catalog-info default branch "
-            f"for `{repository}`. Checking **Phase 2 — Remaining PRs** and "
-            "dispatching onboard. The onboard host still remints the "
-            "**onboard agent** TokenPolicy until that mint can access the "
-            "consumer (or aborts and unchecks Phase 2)."
+    try:
+        if changed:
+            comment = (
+                "Phase 1 TokenPolicy selectors are on catalog-info default branch "
+                f"for `{repository}`. Checking **Phase 2 — Remaining PRs** and "
+                "dispatching onboard. The onboard host still remints the "
+                "**onboard agent** TokenPolicy until that mint can access the "
+                "consumer (or aborts and unchecks Phase 2)."
+            )
+            _gh_api(
+                token,
+                f"repos/{repo_full}/issues/{number}/comments",
+                method="POST",
+                json_body={"body": comment},
+            )
+        dispatch_phase2(token, repo_full, number, event_type)
+    except RuntimeError as exc:
+        if changed:
+            rolled = uncheck_phase2_box(checked_body)
+            _gh_api(
+                token,
+                f"repos/{repo_full}/issues/{number}",
+                method="PATCH",
+                json_body={"body": rolled},
+            )
+        return (
+            f"#{number}: rolled back Phase 2 after delivery failure ({exc})",
+            False,
         )
-        _gh_api(
-            token,
-            f"repos/{repo_full}/issues/{number}/comments",
-            method="POST",
-            json_body={"body": comment},
-        )
-    dispatch_phase2(token, repo_full, number, event_type)
     action = "checked+dispatched" if changed else "dispatched"
     return f"#{number}: {action} for {repository}", True
 
@@ -260,14 +297,20 @@ def main(argv: list[str] | None = None) -> int:
 
     started = 0
     for issue in issues:
-        status, woke = process_issue(
-            token,
-            repo_full,
-            issue,
-            catalog_root=catalog_root,
-            event_type=event_type,
-            dry_run=dry_run,
-        )
+        try:
+            status, woke = process_issue(
+                token,
+                repo_full,
+                issue,
+                catalog_root=catalog_root,
+                event_type=event_type,
+                dry_run=dry_run,
+            )
+        except (RuntimeError, ValueError, TypeError, KeyError) as exc:
+            number = issue.get("number", "?")
+            status = f"#{number}: skip error ({exc})"
+            woke = False
+            print(f"::warning::{status}", file=sys.stderr)
         print(status)
         if woke:
             started += 1
@@ -280,6 +323,6 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (RuntimeError, ValueError) as exc:
+    except RuntimeError as exc:
         print(f"::error::{exc}", file=sys.stderr)
         raise SystemExit(1) from exc

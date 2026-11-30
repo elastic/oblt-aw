@@ -4,6 +4,7 @@
 #
 # TokenPolicy: config/onboard-phase2-ready.json → token-policy-19f8047929ad
 # (sha256 of elastic/oblt-aw/.github/workflows/onboard-phase2-ready.yml).
+# Lives in elastic/catalog-info only (schedule infra; not Phase 1 readiness).
 
 name: Onboard Phase 2 ready
 
@@ -35,7 +36,7 @@ jobs:
       id-token: write
     steps:
       - name: Checkout oblt-aw
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Resolve poller token policy
         id: resolve-token-policy
@@ -50,19 +51,19 @@ jobs:
 
       - name: Create ephemeral GitHub token
         id: create-token
-        uses: elastic/oblt-actions/github/create-token@v1
+        uses: elastic/oblt-actions/github/create-token@645d97cb15a7742c25352c2bd4d1e2ea0590c746 # v1
         with:
           token-policy: ${{ steps.resolve-token-policy.outputs.token-policy }}
 
       - name: Checkout catalog-info
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: elastic/catalog-info
           path: repos/catalog-info
           token: ${{ steps.create-token.outputs.token }}
 
       - name: Setup Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
 

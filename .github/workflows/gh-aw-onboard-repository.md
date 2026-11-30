@@ -263,10 +263,28 @@ steps:
       git -C repos/consumer remote set-url origin "https://github.com/${CONSUMER_REPO}.git"
       git -C repos/consumer config --unset-all "http.https://github.com/.extraheader" 2>/dev/null || true
       echo "Checked out ${CONSUMER_REPO} into repos/consumer (no credentials in remote URL)"
+  - name: Resolve agent GitHub token
+    id: agent-github-token
+    env:
+      VAULT_TOKEN: ${{ steps.phase2-gate.outputs.vault_token }}
+      CREATE_TOKEN: ${{ steps.create-token.outputs.token }}
+    run: |
+      set -euo pipefail
+      # Prefer the Phase 2 Vault remint (consumer access) when the gate ran.
+      token="${VAULT_TOKEN:-}"
+      if [[ -z "${token}" ]]; then
+        token="${CREATE_TOKEN:-}"
+      fi
+      if [[ -z "${token}" ]]; then
+        echo "::error::No agent GitHub token from phase2-gate or create-token"
+        exit 1
+      fi
+      echo "::add-mask::${token}"
+      echo "token=${token}" >> "${GITHUB_OUTPUT}"
 tools:
   github:
-    # Prefer OIDC create-token output, then MCP/secret fallbacks (gh-aw >= v0.89.21).
-    github-token: ${{ steps.create-token.outputs.token || secrets.GH_AW_GITHUB_MCP_SERVER_TOKEN || secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
+    # Prefer resolved Phase 2 remint / create-token (gh-aw allows one steps.* then secrets).
+    github-token: ${{ steps.agent-github-token.outputs.token || secrets.GH_AW_GITHUB_MCP_SERVER_TOKEN || secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
     toolsets: [repos, issues, pull_requests, search, actions]
     # Temporary override of obs-defaults `approved`: DIFC tags human-authored
     # onboard issues as `none:public`, so issue_read under min-integrity: approved
@@ -298,8 +316,8 @@ safe-outputs:
     issues: true
     pull-requests: false
     discussions: false
-    # triggering for issue events; "*" keeps add-comment flexible for issue number.
-    target: "*"
+    # Keep comments on the triggering onboard issue (not agent-supplied targets).
+    target: triggering
   create-pull-request:
     draft: false
     # Phase 1: catalog (+ optional allowlist gap-fill).

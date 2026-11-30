@@ -132,32 +132,68 @@ def mint_github_token_via_vault(
     return token
 
 
-def consumer_accessible(token: str, repository: str) -> bool:
-    """Return True when *token* can read ``repos/{repository}`` (HTTP 200)."""
+def _github_headers(token: str) -> dict[str, str]:
+    return {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "oblt-aw-onboard-phase2-vault-ready",
+    }
+
+
+def installation_has_repository(token: str, repository: str) -> bool:
+    """Return True when *repository* is in the installation's accessible repos.
+
+    Public ``GET /repos/{owner}/{repo}`` can succeed even when the App
+    installation excludes that repo. Paginate
+    ``GET /installation/repositories`` instead.
+    """
     repo = repository.strip()
     if not token or not repo:
         return False
-    url = f"https://api.github.com/repos/{repo}"
-    request = urllib.request.Request(
-        url,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "Authorization": f"Bearer {token}",
-            "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "oblt-aw-onboard-phase2-vault-ready",
-        },
-        method="GET",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=30.0) as response:
-            status = int(response.status)
-            return 200 <= status < 300
-    except urllib.error.HTTPError as exc:
-        if exc.code in {401, 403, 404}:
+    target = repo.lower()
+    page = 1
+    while True:
+        url = (
+            f"https://api.github.com/installation/repositories?per_page=100&page={page}"
+        )
+        request = urllib.request.Request(
+            url, headers=_github_headers(token), method="GET"
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30.0) as response:
+                raw = response.read().decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            if exc.code in {401, 403, 404}:
+                return False
+            raise
+        except urllib.error.URLError:
             return False
-        raise
-    except urllib.error.URLError:
-        return False
+        if not raw.strip():
+            return False
+        payload: object = json.loads(raw)
+        if not isinstance(payload, dict):
+            return False
+        repos = payload.get("repositories")
+        if not isinstance(repos, list):
+            return False
+        for item in repos:
+            if not isinstance(item, dict):
+                continue
+            full_name = item.get("full_name")
+            if isinstance(full_name, str) and full_name.lower() == target:
+                return True
+        total = payload.get("total_count")
+        if isinstance(total, int) and page * 100 >= total:
+            return False
+        if len(repos) < 100:
+            return False
+        page += 1
+
+
+def consumer_accessible(token: str, repository: str) -> bool:
+    """Return True when the installation token includes *repository*."""
+    return installation_has_repository(token, repository)
 
 
 def resolve_token(
