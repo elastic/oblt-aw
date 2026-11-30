@@ -405,9 +405,9 @@ In the catalog concern PR: (1) add the consumer TokenPolicy for `trigger-<org>-a
 - `token-policy-observability-github-settings-<suffix>.yaml`
 - `token-policy-oblt-aw-onboard-repository.yaml` (onboard agent; required so Phase 2 can open consumer PRs)
 
-(4) **Phase 2 ready poller TokenPolicy (platform, once)** — If `resources/github-token-policies/token-policy-oblt-aw-onboard-phase2-ready.yaml` is missing on `repos/catalog-info`, copy it from this repository’s `platform/catalog-info/` tree (same relative path). Do **not** edit it when it already matches. That policy backs `onboard-phase2-ready` in `elastic/oblt-aw` (auto-checks Phase 2 when selectors are on catalog-info `main`).
+Do **not** install or edit `token-policy-oblt-aw-onboard-phase2-ready.yaml` here. That policy is platform infrastructure for the `onboard-phase2-ready` schedule (separate catalog-info change). Phase 2 readiness validates **these Phase 1 selectors** on catalog-info `main` and a live Vault mint for the onboard agent — not the poller TokenPolicy.
 
-(5) **Related issue (recommended on every catalog PR body)** — Every `create-pull-request` targeting `elastic/catalog-info` should include a line exactly like:
+(4) **Related issue (recommended on every catalog PR body)** — Every `create-pull-request` targeting `elastic/catalog-info` should include a line exactly like:
 
 `Related issue: https://github.com/elastic/oblt-aw/issues/<N>`
 

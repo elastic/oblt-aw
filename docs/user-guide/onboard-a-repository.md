@@ -51,7 +51,7 @@ Technical registration detail for maintainers and agents: [Registering resources
 
 5. **Merge the catalog-info PR.** Catalog merge alone does not mean Vault has applied the selectors yet.
 
-6. **Phase 2 starts automatically** when `onboard-phase2-ready` sees the Phase 1 selectors on catalog-info `main` (about every 30 minutes). It checks Phase 2 and dispatches onboard. You can also check Phase 2 yourself. The onboard host then **polls** a fresh Vault mint until the token can access your repository (up to about 30 minutes). If git or Vault is not ready, the host **aborts**: it unchecks Phase 2 and comments; the poller retries. Add label `oblt-aw/onboard/hold` to pause auto-start.
+6. **Phase 2 starts automatically** when `onboard-phase2-ready` sees your **Phase 1** TokenPolicy selectors on catalog-info `main` (about every 30 minutes). It checks Phase 2 and dispatches onboard. You can also check Phase 2 yourself. The onboard host then **polls** a fresh mint of the **onboard agent** TokenPolicy until that token can access your repository (up to about 30 minutes). That proves the Phase 1 policy is realized in Vault — not the poller schedule policy. If git or Vault is not ready, the host **aborts**: it unchecks Phase 2 and comments; the poller retries. Add label `oblt-aw/onboard/hold` to pause auto-start.
 
 7. **Phase 2 — wait for the remaining PRs** — The agent opens **separate, normal (non-draft) pull requests**, one concern per PR:
 

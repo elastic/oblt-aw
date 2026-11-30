@@ -34,10 +34,10 @@ There is **no** `workflow_dispatch` path and **no** catalog-info merge bridge: P
 
 | Phase | How it starts | What the agent opens |
 |-------|---------------|----------------------|
-| **1 — Catalog** | Phase 1 checkbox is checked on submit; label applied | `elastic/catalog-info` only (consumer TokenPolicy, step **2e** allowlists, **onboard agent TokenPolicy selector**, Phase 2 ready poller TokenPolicy when missing) |
-| **2 — Remaining PRs** | `onboard-phase2-ready` when selectors are on catalog-info `main` (or a human checks Phase 2) | Registration, settings, secrets (when needed), consumer `CODEOWNERS`, Renovate ignore (when enabled) |
+| **1 — Catalog** | Phase 1 checkbox is checked on submit; label applied | `elastic/catalog-info` only (consumer TokenPolicy, step **2e** allowlists, **onboard agent TokenPolicy selector**) |
+| **2 — Remaining PRs** | `onboard-phase2-ready` when Phase 1 selectors are on catalog-info `main` (or a human checks Phase 2) | Registration, settings, secrets (when needed), consumer `CODEOWNERS`, Renovate ignore (when enabled) |
 
-If Phase 2 is checked while required Phase 1 TokenPolicy selectors still omit the consumer on `catalog-info` default branch, **or** Vault cannot yet mint an onboard token that can read the consumer, a **host** step aborts: it unchecks Phase 2 on the latest issue body and comments why. The host polls OIDC Vault mint + consumer access before allowing Phase 2. The agent does not rewrite the issue body.
+If Phase 2 is checked while required Phase 1 TokenPolicy selectors still omit the consumer on `catalog-info` default branch, **or** Vault cannot yet mint an onboard-agent token that can read the consumer, a **host** step aborts: it unchecks Phase 2 on the latest issue body and comments why. The host remints the **onboard agent** TokenPolicy (the Phase 1 policy) and probes consumer access — not the poller schedule TokenPolicy. The agent does not rewrite the issue body.
 
 Behavior:
 

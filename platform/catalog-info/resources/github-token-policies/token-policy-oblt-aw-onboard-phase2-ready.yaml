@@ -1,8 +1,10 @@
 # yaml-language-server: $schema=https://gist.githubusercontent.com/elasticmachine/988b80dae436cafea07d9a4a460a011d/raw/rre.schema.json
 
 # TokenPolicy for elastic/oblt-aw/.github/workflows/onboard-phase2-ready.yml
-# (Phase 2 auto-start poller). Source of truth lives in elastic/oblt-aw under
-# platform/catalog-info/; mirror into elastic/catalog-info.
+# (Phase 2 auto-start poller — schedule infra only). Reference copy in
+# elastic/oblt-aw under platform/catalog-info/; install via a one-off PR into
+# elastic/catalog-info. Not part of onboard Phase 1; not what Phase 2 readiness
+# validates (that is the consumer's Phase 1 / onboard-agent TokenPolicies).
 #
 # Role name token-policy-19f8047929ad is the first 12 hex chars of
 # sha256("elastic/oblt-aw/.github/workflows/onboard-phase2-ready.yml").

@@ -224,8 +224,9 @@ def process_issue(
         comment = (
             "Phase 1 TokenPolicy selectors are on catalog-info default branch "
             f"for `{repository}`. Checking **Phase 2 — Remaining PRs** and "
-            "dispatching onboard. The onboard host still polls Vault until a "
-            "fresh mint can access the consumer (or aborts and unchecks Phase 2)."
+            "dispatching onboard. The onboard host still remints the "
+            "**onboard agent** TokenPolicy until that mint can access the "
+            "consumer (or aborts and unchecks Phase 2)."
         )
         _gh_api(
             token,
