@@ -33,6 +33,12 @@ mod = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(mod)
 
 _SELECTOR = "            spec.implementation.spec.repository: elastic/example-repo\n"
+_AWAITING = "oblt-aw/onboard/awaiting-catalog"
+_ONBOARD = "oblt-aw/onboard/repository"
+
+
+def _labels(*names: str) -> list[dict[str, str]]:
+    return [{"name": name} for name in names]
 
 
 def _write_all_policies(catalog: Path) -> None:
@@ -57,6 +63,23 @@ def test_check_phase2_box_checks_unchecked_line() -> None:
     assert "- [x] **Phase 2" in updated
 
 
+def test_process_issue_skips_without_awaiting_label(tmp_path: Path) -> None:
+    status, woke = mod.process_issue(
+        "token",
+        "elastic/oblt-aw",
+        {
+            "number": 12,
+            "body": "### Repository\nelastic/example-repo\n",
+            "labels": _labels(_ONBOARD),
+        },
+        catalog_root=tmp_path,
+        event_type="oblt-aw-onboard-phase2",
+        dry_run=True,
+    )
+    assert woke is False
+    assert "awaiting-catalog" in status
+
+
 def test_process_issue_skips_hold_label(tmp_path: Path) -> None:
     status, woke = mod.process_issue(
         "token",
@@ -64,7 +87,7 @@ def test_process_issue_skips_hold_label(tmp_path: Path) -> None:
         {
             "number": 12,
             "body": "### Repository\nelastic/example-repo\n",
-            "labels": [{"name": "oblt-aw/onboard/hold"}],
+            "labels": _labels(_ONBOARD, _AWAITING, "oblt-aw/onboard/hold"),
         },
         catalog_root=tmp_path,
         event_type="oblt-aw-onboard-phase2",
@@ -87,7 +110,7 @@ def test_process_issue_dry_run_when_catalog_ready(tmp_path: Path) -> None:
     status, woke = mod.process_issue(
         "token",
         "elastic/oblt-aw",
-        {"number": 99, "body": body, "labels": []},
+        {"number": 99, "body": body, "labels": _labels(_ONBOARD, _AWAITING)},
         catalog_root=tmp_path,
         event_type="oblt-aw-onboard-phase2",
         dry_run=True,
@@ -111,7 +134,7 @@ def test_process_issue_skips_legacy_body_without_phase2_checkbox(
     status, woke = mod.process_issue(
         "token",
         "elastic/oblt-aw",
-        {"number": 3, "body": body, "labels": []},
+        {"number": 3, "body": body, "labels": _labels(_ONBOARD, _AWAITING)},
         catalog_root=tmp_path,
         event_type="oblt-aw-onboard-phase2",
         dry_run=True,
@@ -152,11 +175,15 @@ def test_process_issue_rolls_back_when_dispatch_fails(
             return {"id": 1}
         return {}
 
-    monkeypatch.setattr(mod, "_gh_api", fake_api)
+    monkeypatch.setattr(mod, "gh_api", fake_api)
     status, woke = mod.process_issue(
         "token",
         "elastic/oblt-aw",
-        {"number": 44, "body": body, "labels": []},
+        {
+            "number": 44,
+            "body": body,
+            "labels": _labels(_ONBOARD, _AWAITING),
+        },
         catalog_root=tmp_path,
         event_type="oblt-aw-onboard-phase2",
         dry_run=False,
@@ -178,10 +205,40 @@ def test_process_issue_skips_when_catalog_incomplete(tmp_path: Path) -> None:
     status, woke = mod.process_issue(
         "token",
         "elastic/oblt-aw",
-        {"number": 7, "body": body, "labels": []},
+        {"number": 7, "body": body, "labels": _labels(_ONBOARD, _AWAITING)},
         catalog_root=tmp_path,
         event_type="oblt-aw-onboard-phase2",
         dry_run=True,
     )
     assert woke is False
     assert "catalog not ready" in status
+
+
+def test_process_issue_disarms_when_phase2_already_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    removed: list[str] = []
+
+    def fake_remove(_token: str, _repo: str, number: int, label: str) -> bool:
+        removed.append(f"{number}:{label}")
+        return True
+
+    monkeypatch.setattr(mod, "remove_label", fake_remove)
+    body = (
+        "### Repository\n"
+        "elastic/example-repo\n"
+        "### Organization key\n"
+        "obs\n"
+        "- [x] **Phase 2 — Remaining PRs**\n"
+    )
+    status, woke = mod.process_issue(
+        "token",
+        "elastic/oblt-aw",
+        {"number": 8, "body": body, "labels": _labels(_ONBOARD, _AWAITING)},
+        catalog_root=tmp_path,
+        event_type="oblt-aw-onboard-phase2",
+        dry_run=False,
+    )
+    assert woke is False
+    assert "disarmed" in status
+    assert removed == [f"8:{_AWAITING}"]

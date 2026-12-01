@@ -1,6 +1,7 @@
-# Auto-start onboard Phase 2 when Phase 1 TokenPolicy selectors are on
-# catalog-info main. Vault readiness is verified by gh-aw-onboard-repository
-# after this workflow checks Phase 2 and dispatches.
+# Auto-start onboard Phase 2 for issues armed after Phase 1 opens the
+# catalog-info PR (label oblt-aw/onboard/awaiting-catalog). Vault readiness
+# is verified by gh-aw-onboard-repository after this workflow checks Phase 2
+# and dispatches.
 #
 # TokenPolicy: config/onboard-phase2-ready.json → token-policy-19f8047929ad
 # (sha256 of elastic/oblt-aw/.github/workflows/onboard-phase2-ready.yml).
@@ -9,8 +10,11 @@
 name: Onboard Phase 2 ready
 
 on:
+  # Armed when Phase 1 opens the catalog-info PR (safe_outputs host step).
+  repository_dispatch:
+    types: [oblt-aw-onboard-watch-catalog]
   schedule:
-    # Every 30 minutes — catalog git lag is usually shorter; Vault wait is separate.
+    # Continuation wake-ups for armed issues waiting on catalog merge / main.
     - cron: "12,42 * * * *"
   workflow_dispatch:
     inputs:
@@ -18,6 +22,10 @@ on:
         description: Log actions without checking Phase 2 or dispatching
         type: boolean
         default: false
+      issue-number:
+        description: Optional single onboard issue to evaluate
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -73,6 +81,7 @@ jobs:
           OBLT_AW_REPO: ${{ github.repository }}
           CATALOG_ROOT: repos/catalog-info
           DISPATCH_EVENT_TYPE: oblt-aw-onboard-phase2
+          ISSUE_NUMBER: ${{ github.event.client_payload.issue_number || inputs.issue-number || '' }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run && 'true' || 'false' }}
           PYTHONPATH: scripts
         run: python3 scripts/onboard_phase2_ready.py

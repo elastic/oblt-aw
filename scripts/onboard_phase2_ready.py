@@ -14,30 +14,36 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""Auto-start onboard Phase 2 when catalog TokenPolicy selectors are on main.
+"""Auto-start onboard Phase 2 for armed catalog watchers.
 
 Runs from ``.github/workflows/onboard-phase2-ready.yml`` in ``elastic/oblt-aw``.
-For each open onboard issue with Phase 2 unchecked (and without the hold
-label), require Phase 1 selectors on catalog-info default branch, check Phase
-2, then ``repository_dispatch`` so the onboard agent can Vault-poll and open
-remaining PRs. Catalog merge alone is not enough; Vault readiness stays in
-the onboard host gate.
+Only issues labeled ``oblt-aw/onboard/awaiting-catalog`` (armed when Phase 1
+opens the catalog-info PR) are considered. When Phase 1 selectors are on
+catalog-info default branch and Phase 2 is unchecked, check Phase 2,
+``repository_dispatch`` onboard, and remove the awaiting label. Vault
+readiness stays in the onboard host gate.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 
 from onboard_parse_issue_fields import normalize_newlines, parse_onboard_fields
 from onboard_phase1_catalog_ready import missing_phase1_selectors
+from onboard_phase2_labels import (
+    AWAITING_CATALOG_LABEL,
+    HOLD_LABEL,
+    ONBOARD_LABEL,
+    PHASE2_DISPATCH,
+    dispatch_event,
+    gh_api,
+    label_names,
+    remove_label,
+)
 
-_ONBOARD_LABEL = "oblt-aw/onboard/repository"
-_HOLD_LABEL = "oblt-aw/onboard/hold"
 _PHASE2_UNCHECKED_RE = re.compile(
     r"^(\s*-\s*\[)[ ](\]\s*\*\*Phase 2)",
     re.MULTILINE | re.IGNORECASE,
@@ -46,7 +52,6 @@ _PHASE2_CHECKED_RE = re.compile(
     r"^\s*-\s*\[[xX]\]\s*\*\*Phase 2",
     re.MULTILINE | re.IGNORECASE,
 )
-_DEFAULT_DISPATCH = "oblt-aw-onboard-phase2"
 
 
 def check_phase2_box(body: str) -> tuple[str, bool]:
@@ -75,73 +80,17 @@ def uncheck_phase2_box(body: str) -> str:
     return updated
 
 
-def _gh_env(token: str) -> dict[str, str]:
-    env = os.environ.copy()
-    env["GH_TOKEN"] = token
-    env["GITHUB_TOKEN"] = token
-    env["GITHUB_API_URL"] = "https://api.github.com"
-    return env
-
-
-def _gh_api(
-    token: str,
-    endpoint: str,
-    *,
-    method: str = "GET",
-    raw_fields: dict[str, str] | None = None,
-    json_body: dict[str, object] | None = None,
-) -> object:
-    cmd = ["gh", "api", endpoint, "--method", method]
-    stdin = None
-    if json_body is not None:
-        cmd.extend(["--input", "-"])
-        stdin = json.dumps(json_body)
-    elif raw_fields:
-        for key, value in raw_fields.items():
-            cmd.extend(["-f", f"{key}={value}"])
-    proc = subprocess.run(
-        cmd,
-        check=False,
-        capture_output=True,
-        text=True,
-        env=_gh_env(token),
-        input=stdin,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"gh api {method} {endpoint} failed ({proc.returncode}): "
-            f"{proc.stderr.strip()}"
-        )
-    if not proc.stdout.strip():
-        return {}
-    return json.loads(proc.stdout)
-
-
-def label_names(issue: dict[str, object]) -> set[str]:
-    """Return label names on an issue payload."""
-    labels = issue.get("labels") or []
-    if not isinstance(labels, list):
-        return set()
-    names: set[str] = set()
-    for item in labels:
-        if isinstance(item, dict):
-            name = item.get("name")
-            if isinstance(name, str) and name:
-                names.add(name)
-    return names
-
-
-def list_open_onboard_issues(token: str, repo_full: str) -> list[dict[str, object]]:
-    """Return open issues with the onboard label (paginated)."""
+def list_awaiting_catalog_issues(token: str, repo_full: str) -> list[dict[str, object]]:
+    """Return open issues with the awaiting-catalog label (paginated)."""
     issues: list[dict[str, object]] = []
     page = 1
     while True:
-        result = _gh_api(
+        result = gh_api(
             token,
             f"repos/{repo_full}/issues",
             raw_fields={
                 "state": "open",
-                "labels": _ONBOARD_LABEL,
+                "labels": AWAITING_CATALOG_LABEL,
                 "per_page": "100",
                 "page": str(page),
             },
@@ -151,8 +100,10 @@ def list_open_onboard_issues(token: str, repo_full: str) -> list[dict[str, objec
         for item in result:
             if not isinstance(item, dict):
                 continue
-            # GitHub includes PRs in /issues; skip those.
             if "pull_request" in item:
+                continue
+            names = label_names(item)
+            if ONBOARD_LABEL not in names:
                 continue
             issues.append(item)
         if len(result) < 100:
@@ -161,29 +112,19 @@ def list_open_onboard_issues(token: str, repo_full: str) -> list[dict[str, objec
     return issues
 
 
-def dispatch_phase2(
-    token: str, repo_full: str, issue_number: int, event_type: str
-) -> None:
-    """Wake onboard via repository_dispatch (App-safe vs issues edited)."""
-    aw_context = json.dumps(
-        {
-            "event_type": "issues",
-            "item_type": "issue",
-            "item_number": issue_number,
-        }
-    )
-    _gh_api(
-        token,
-        f"repos/{repo_full}/dispatches",
-        method="POST",
-        json_body={
-            "event_type": event_type,
-            "client_payload": {
-                "issue_number": issue_number,
-                "aw_context": aw_context,
-            },
-        },
-    )
+def fetch_issue(
+    token: str, repo_full: str, issue_number: int
+) -> dict[str, object] | None:
+    """Fetch one issue; return None when missing or not an issue."""
+    try:
+        result = gh_api(token, f"repos/{repo_full}/issues/{issue_number}")
+    except RuntimeError as exc:
+        if "404" in str(exc):
+            return None
+        raise
+    if not isinstance(result, dict) or "pull_request" in result:
+        return None
+    return result
 
 
 def process_issue(
@@ -195,17 +136,23 @@ def process_issue(
     event_type: str,
     dry_run: bool,
 ) -> tuple[str, bool]:
-    """Evaluate one issue. Return ``(status, started_phase2)``."""
+    """Evaluate one armed issue. Return ``(status, started_phase2)``."""
     number = issue.get("number")
     if not isinstance(number, int):
         return "skip: missing issue number", False
     names = label_names(issue)
-    if _HOLD_LABEL in names:
-        return f"#{number}: skip hold label {_HOLD_LABEL}", False
+    if AWAITING_CATALOG_LABEL not in names:
+        return f"#{number}: skip (not labeled {AWAITING_CATALOG_LABEL})", False
+    if HOLD_LABEL in names:
+        return f"#{number}: skip hold label {HOLD_LABEL}", False
+    if ONBOARD_LABEL not in names:
+        return f"#{number}: skip missing {ONBOARD_LABEL}", False
     body = str(issue.get("body") or "")
     fields = parse_onboard_fields(body)
     if int(fields["phase2_checked"]) == 1:
-        return f"#{number}: Phase 2 already checked", False
+        if not dry_run:
+            remove_label(token, repo_full, number, AWAITING_CATALOG_LABEL)
+        return f"#{number}: Phase 2 already checked (disarmed watcher)", False
     repository = str(fields["repository"])
     org_key = str(fields["org_key"])
     if not repository or not org_key:
@@ -237,7 +184,7 @@ def process_issue(
         )
     checked_body = new_body if changed else body
     if changed:
-        _gh_api(
+        gh_api(
             token,
             f"repos/{repo_full}/issues/{number}",
             method="PATCH",
@@ -252,17 +199,18 @@ def process_issue(
                 "**onboard agent** TokenPolicy until that mint can access the "
                 "consumer (or aborts and unchecks Phase 2)."
             )
-            _gh_api(
+            gh_api(
                 token,
                 f"repos/{repo_full}/issues/{number}/comments",
                 method="POST",
                 json_body={"body": comment},
             )
-        dispatch_phase2(token, repo_full, number, event_type)
+        dispatch_event(token, repo_full, event_type, number)
+        remove_label(token, repo_full, number, AWAITING_CATALOG_LABEL)
     except RuntimeError as exc:
         if changed:
             rolled = uncheck_phase2_box(checked_body)
-            _gh_api(
+            gh_api(
                 token,
                 f"repos/{repo_full}/issues/{number}",
                 method="PATCH",
@@ -273,7 +221,7 @@ def process_issue(
             False,
         )
     action = "checked+dispatched" if changed else "dispatched"
-    return f"#{number}: {action} for {repository}", True
+    return f"#{number}: {action} for {repository} (disarmed watcher)", True
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -284,16 +232,27 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     repo_full = os.environ.get("OBLT_AW_REPO", "elastic/oblt-aw")
     catalog_root = Path(os.environ.get("CATALOG_ROOT", "repos/catalog-info"))
-    event_type = os.environ.get("DISPATCH_EVENT_TYPE", _DEFAULT_DISPATCH)
+    event_type = os.environ.get("DISPATCH_EVENT_TYPE", PHASE2_DISPATCH)
     dry_run = os.environ.get("DRY_RUN", "").strip().lower() in {"1", "true", "yes"}
+    issue_raw = os.environ.get("ISSUE_NUMBER", "").strip()
     if not catalog_root.is_dir():
         print(f"::error::Catalog root missing: {catalog_root}", file=sys.stderr)
         return 1
 
-    issues = list_open_onboard_issues(token, repo_full)
-    if not issues:
-        print("No open onboard issues")
-        return 0
+    if issue_raw:
+        if not issue_raw.isdigit():
+            print("::error::ISSUE_NUMBER must be a positive integer", file=sys.stderr)
+            return 1
+        one = fetch_issue(token, repo_full, int(issue_raw))
+        if one is None:
+            print(f"No issue #{issue_raw}")
+            return 0
+        issues = [one]
+    else:
+        issues = list_awaiting_catalog_issues(token, repo_full)
+        if not issues:
+            print(f"No open issues labeled {AWAITING_CATALOG_LABEL}")
+            return 0
 
     started = 0
     for issue in issues:
@@ -315,7 +274,8 @@ def main(argv: list[str] | None = None) -> int:
         if woke:
             started += 1
     print(
-        f"Processed {len(issues)} open onboard issue(s); started Phase 2 for {started}"
+        f"Processed {len(issues)} awaiting-catalog issue(s); "
+        f"started Phase 2 for {started}"
     )
     return 0
 

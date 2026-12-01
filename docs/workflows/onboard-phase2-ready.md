@@ -2,9 +2,12 @@
 
 ## Overview
 
-Scheduled (and manual) workflow in `elastic/oblt-aw` that starts onboard
-**Phase 2** when the **Phase 1** TokenPolicy selectors for that consumer are
-on `elastic/catalog-info` default branch.
+Workflow in `elastic/oblt-aw` that starts onboard **Phase 2** for issues
+**armed** after Phase 1 opens the catalog-info PR. Arming applies label
+`oblt-aw/onboard/awaiting-catalog` and may dispatch
+`oblt-aw-onboard-watch-catalog`. This workflow only evaluates those armed
+issues. When **Phase 1** TokenPolicy selectors for that consumer are on
+`elastic/catalog-info` default branch, it checks Phase 2 and wakes onboard.
 
 Source: [`.github/workflows/onboard-phase2-ready.yml`](https://github.com/elastic/oblt-aw/blob/main/.github/workflows/onboard-phase2-ready.yml)
 
@@ -26,22 +29,26 @@ readiness validates.
   id in
   [`config/onboard-phase2-ready.json`](https://github.com/elastic/oblt-aw/blob/main/config/onboard-phase2-ready.json)).
   Not installed by onboard Phase 1.
-- Open onboard issues labeled `oblt-aw/onboard/repository`.
+- Repository label `oblt-aw/onboard/awaiting-catalog` (create once if missing).
+- Onboard issues armed after Phase 1 opens the catalog-info PR.
 
 ## Usage
 
 Triggers:
 
-- `schedule` about every 30 minutes
-- `workflow_dispatch` with optional `dry-run`
+- `repository_dispatch` type `oblt-aw-onboard-watch-catalog` (from Phase 1 arming)
+- `schedule` about every 30 minutes (continuation for armed issues only)
+- `workflow_dispatch` with optional `dry-run` and `issue-number`
 
-For each open onboard issue (skip `oblt-aw/onboard/hold`):
+For each open issue labeled `oblt-aw/onboard/awaiting-catalog` (and
+`oblt-aw/onboard/repository`; skip `oblt-aw/onboard/hold`):
 
-1. Parse Repository and Organization key; skip if Phase 2 is already checked.
+1. Parse Repository and Organization key; skip if Phase 2 is already checked
+   (and remove the awaiting label).
 2. Require full **Phase 1** selectors on catalog-info `main`
    (`onboard_phase1_catalog_ready`).
-3. Check **Phase 2**, comment, and `repository_dispatch` type
-   `oblt-aw-onboard-phase2`.
+3. Check **Phase 2**, comment, `repository_dispatch` type
+   `oblt-aw-onboard-phase2`, and remove `awaiting-catalog`.
 4. `gh-aw-onboard-repository` runs Phase 2 (Vault poll of the **onboard agent**
    mint, then remaining PRs).
 

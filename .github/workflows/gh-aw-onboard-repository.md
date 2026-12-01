@@ -19,7 +19,8 @@ on:
   # labeled: issue-form applies the onboard label after create (Phase 1).
   # edited: Phase 2 checkbox (human or onboard-phase2-ready poller); idempotent.
   # No workflow_dispatch: this agent requires the triggering issue for parse/comment.
-  # No catalog-info merge bridge: merge ≠ Vault-ready. Auto-start is oblt-aw poller.
+  # No catalog-info merge bridge: merge ≠ Vault-ready. Phase 1 safe_outputs arms
+  # awaiting-catalog; onboard-phase2-ready watches only armed issues.
   issues:
     types: [labeled, edited]
     names: [oblt-aw/onboard/repository]
@@ -473,7 +474,7 @@ On each `create-pull-request`, set a distinct `temporary_id` (`aw_catalog`, `aw_
 
 - Parsed repository, organization key, and which **phase** ran
 - Checklist of opened or skipped PRs for that phase
-- **Phase 1:** tell the human to merge the catalog-info PR; after selectors are on `main`, `onboard-phase2-ready` normally checks Phase 2 (manual check remains a fallback; label `oblt-aw/onboard/hold` pauses auto-start)
+- **Phase 1:** tell the human to merge the catalog-info PR. Host arming adds `oblt-aw/onboard/awaiting-catalog` after the catalog PR opens; `onboard-phase2-ready` then watches only that issue and checks Phase 2 when selectors are on `main` (manual check remains a fallback; label `oblt-aw/onboard/hold` pauses auto-start)
 - **Phase 2:** merge order (catalog already merged; then `elastic/oblt-aw`; settings and secrets before relying on automerge / secret-backed workflows; consumer CODEOWNERS and Renovate ignore before or with distribute)
 - That merges are **manual**
 - Pointer to `docs/user-guide/onboard-a-repository.md` for post-merge dashboard enablement

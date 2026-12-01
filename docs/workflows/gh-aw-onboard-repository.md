@@ -28,14 +28,14 @@ Triggers:
 - `issues` `edited` when the issue still has that label (human or `onboard-phase2-ready` checks Phase 2) — **Phase 2** or no-op when nothing to do
 - `repository_dispatch` type `oblt-aw-onboard-phase2` from [`onboard-phase2-ready`](onboard-phase2-ready.md) (`client_payload.issue_number`) — **Phase 2** after the poller checks Phase 2 (App actors cannot reliably pass the issues `edited` collaborator check)
 
-There is **no** `workflow_dispatch` path and **no** catalog-info merge bridge: Phase 2 auto-start lives in `elastic/oblt-aw` (`onboard-phase2-ready`). Catalog merge ≠ Vault-ready; the onboard host still polls Vault after Phase 2 is checked.
+There is **no** `workflow_dispatch` path and **no** catalog-info merge bridge: Phase 2 auto-start lives in `elastic/oblt-aw` (`onboard-phase2-ready`). After Phase 1 opens the catalog-info PR, safe_outputs arms `oblt-aw/onboard/awaiting-catalog` and dispatches `oblt-aw-onboard-watch-catalog`. Catalog merge ≠ Vault-ready; the onboard host still polls Vault after Phase 2 is checked.
 
 ### Two phases
 
 | Phase | How it starts | What the agent opens |
 |-------|---------------|----------------------|
-| **1 — Catalog** | Phase 1 checkbox is checked on submit; label applied | `elastic/catalog-info` only (consumer TokenPolicy, step **2e** allowlists, **onboard agent TokenPolicy selector**) |
-| **2 — Remaining PRs** | `onboard-phase2-ready` when Phase 1 selectors are on catalog-info `main` (or a human checks Phase 2) | Registration, settings, secrets (when needed), consumer `CODEOWNERS`, Renovate ignore (when enabled) |
+| **1 — Catalog** | Phase 1 checkbox is checked on submit; label applied | `elastic/catalog-info` only (consumer TokenPolicy, step **2e** allowlists, **onboard agent TokenPolicy selector**); host arms awaiting-catalog |
+| **2 — Remaining PRs** | `onboard-phase2-ready` for armed issues when Phase 1 selectors are on catalog-info `main` (or a human checks Phase 2) | Registration, settings, secrets (when needed), consumer `CODEOWNERS`, Renovate ignore (when enabled) |
 
 If Phase 2 is checked while required Phase 1 TokenPolicy selectors still omit the consumer on `catalog-info` default branch, **or** Vault cannot yet mint an onboard-agent token that can read the consumer, a **host** step aborts: it unchecks Phase 2 on the latest issue body and comments why. The host remints the **onboard agent** TokenPolicy (the Phase 1 policy) and probes consumer access — not the poller schedule TokenPolicy. The agent does not rewrite the issue body.
 
@@ -65,7 +65,7 @@ Safe outputs:
 
 Concurrency uses `cancel-in-progress: false` so a host Phase 2 abort uncheck (which emits `edited`) does not cancel the abort run.
 
-`make compile-aw` runs `scripts/patch_aw_onboard_edited_label.py` so job `if:` conditions require **exact** label membership for `oblt-aw/onboard/repository` on `edited` (gh-aw’s `names` filter is labeled-only; do not use `join`+substring `contains`). A host step fails closed as defense in depth.
+`make compile-aw` runs `scripts/patch_aw_onboard_edited_label.py` so job `if:` conditions require **exact** label membership for `oblt-aw/onboard/repository` on `edited` (gh-aw’s `names` filter is labeled-only; do not use `join`+substring `contains`). A host step fails closed as defense in depth. It also runs `scripts/patch_aw_onboard_arm_phase2.py` so safe_outputs arms the Phase 2 catalog watcher after Phase 1.
 
 ## Related exclusions
 

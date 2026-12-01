@@ -7,13 +7,14 @@ Use this guide when you want OBLT Agentic Workflows (`oblt-aw`) in a repository 
 ```mermaid
 flowchart TD
   A[Open onboard issue] --> B[Phase 1: agent opens catalog-info PR]
-  B --> C[Merge catalog-info PR]
-  C --> D[oblt-aw poller sees selectors on main]
-  D --> E[Poller checks Phase 2]
-  E --> F[Onboard Vault-poll then remaining PRs]
-  F --> G[Merge registration settings secrets CODEOWNERS]
-  G --> H[Merge client triggers PR in your repo]
-  H --> I[Enable workflows on Control Plane dashboard]
+  B --> C[Host arms awaiting-catalog watcher]
+  C --> D[Merge catalog-info PR]
+  D --> E[Armed poller sees selectors on main]
+  E --> F[Poller checks Phase 2]
+  F --> G[Onboard Vault-poll then remaining PRs]
+  G --> H[Merge registration settings secrets CODEOWNERS]
+  H --> I[Merge client triggers PR in your repo]
+  I --> J[Enable workflows on Control Plane dashboard]
 ```
 
 Technical registration detail for maintainers and agents: [Registering resources](../onboarding/registering-a-repository.md).
@@ -34,7 +35,7 @@ Technical registration detail for maintainers and agents: [Registering resources
    :::
 
 2. **Fill the fields and keep the phase triggers**
-   - **Phase triggers** — Leave the pre-filled task list as-is on submit (**Phase 1** checked, **Phase 2** unchecked). After the catalog-info PR merges, the `onboard-phase2-ready` poller in `elastic/oblt-aw` normally checks Phase 2; you can still check it manually.
+   - **Phase triggers** — Leave the pre-filled task list as-is on submit (**Phase 1** checked, **Phase 2** unchecked). After Phase 1 opens the catalog-info PR, the host arms `oblt-aw/onboard/awaiting-catalog`. When that PR merges and selectors are on `main`, `onboard-phase2-ready` checks Phase 2; you can still check it manually.
    - **Repository** — `elastic/<repo>` (example: `elastic/my-repo`).
    - **Organization key** — `docs`, `obs`, or `security` (matches a `config/<org-key>/` folder in `elastic/oblt-aw`).
 
@@ -47,11 +48,11 @@ Technical registration detail for maintainers and agents: [Registering resources
 
 3. **Submit** — The form applies the label `oblt-aw/onboard/repository`. That starts Phase 1 of the in-repo agent `gh-aw-onboard-repository` in `elastic/oblt-aw` only (this is **not** a consumer catalog / Control Plane dashboard agentic workflow). A 👀 reaction appears on the issue when the agent starts.
 
-4. **Phase 1 — wait for the catalog PR** — The agent opens **only** the `elastic/catalog-info` pull request (consumer TokenPolicy, org-scoped sync/distribute/settings allowlists, and the onboard agent TokenPolicy selector for your repository). It comments on the issue with the PR link.
+4. **Phase 1 — wait for the catalog PR** — The agent opens **only** the `elastic/catalog-info` pull request (consumer TokenPolicy, org-scoped sync/distribute/settings allowlists, and the onboard agent TokenPolicy selector for your repository). It comments on the issue with the PR link. The host then labels the issue `oblt-aw/onboard/awaiting-catalog` so Phase 2 auto-start watches **this** onboarding only.
 
 5. **Merge the catalog-info PR.** Catalog merge alone does not mean Vault has applied the selectors yet.
 
-6. **Phase 2 starts automatically** when `onboard-phase2-ready` sees your **Phase 1** TokenPolicy selectors on catalog-info `main` (about every 30 minutes). It checks Phase 2 and dispatches onboard. You can also check Phase 2 yourself. The onboard host then **polls** a fresh mint of the **onboard agent** TokenPolicy until that token can access your repository (up to about 30 minutes). That proves the Phase 1 policy is realized in Vault — not the poller schedule policy. If git or Vault is not ready, the host **aborts**: it unchecks Phase 2 and comments; the poller retries. Add label `oblt-aw/onboard/hold` to pause auto-start.
+6. **Phase 2 starts automatically** when `onboard-phase2-ready` sees your **Phase 1** TokenPolicy selectors on catalog-info `main` for an armed issue (watch dispatch after arming, plus about every 30 minutes while armed). It checks Phase 2 and dispatches onboard. You can also check Phase 2 yourself. The onboard host then **polls** a fresh mint of the **onboard agent** TokenPolicy until that token can access your repository (up to about 30 minutes). That proves the Phase 1 policy is realized in Vault — not the poller schedule policy. If git or Vault is not ready, the host **aborts**: it unchecks Phase 2 and comments; the armed poller retries. Add label `oblt-aw/onboard/hold` to pause auto-start.
 
 7. **Phase 2 — wait for the remaining PRs** — The agent opens **separate, normal (non-draft) pull requests**, one concern per PR:
 
