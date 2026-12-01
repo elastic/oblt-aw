@@ -13,15 +13,19 @@
 # specific language governing permissions and limitations
 # under the License.
 
+from __future__ import annotations
+
 import json
 import os
 import pathlib
 import subprocess
 import sys
+from typing import Any
 
 from client_workflow_pin import load_release_pointers, resolve_control_plane_pin
 from common import (
     CONTROL_PLANE_ORG_KEY_ALIASES,
+    PIN_CLASS_PRODUCTION,
     PR_ACTIONS_DETECTIVE_TRIGGER_DST,
     discover_repo_org_assignments,
     merge_repository_pin_classes_from_org_trees,
@@ -30,6 +34,7 @@ from common import (
     parse_historical_repository_names,
     write_outputs,
 )
+from release_pointers import DEFAULT_POINTERS_PATH, pointer_sha
 
 REMOTE_TEMPLATE_DIR = pathlib.Path(".github/remote-workflow-template")
 ZERO_SHA = "0000000000000000000000000000000000000000"
@@ -41,6 +46,11 @@ RELEVANT_DIFF_PATHS = (
     "scripts/build_target_operations.py",
     "scripts/client_workflow_pin.py",
     "scripts/common.py",
+)
+
+TIP_TEMPLATE_REF = ""
+SKIP_PRODUCTION_REASON = (
+    "tip template/script change gated until promote updates pointers.current.sha"
 )
 
 
@@ -114,6 +124,21 @@ def list_org_template_files_at_ref(org_key: str, ref: str) -> list[dict[str, str
     return sorted(files, key=lambda f: f["src"])
 
 
+def require_resolvable_git_ref(ref: str, *, label: str) -> None:
+    """Fail closed when ``ref`` does not resolve to a commit in this clone."""
+    try:
+        subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        raise SystemExit(
+            f"{label} {ref!r} is not resolvable in this clone; refuse tip fallback"
+        ) from exc
+
+
 def read_previous_repo_org_assignments(base_ref: str) -> dict[str, list[str]]:
     """Repo→sorted-org-keys mapping at ``base_ref``, recovered from git history.
 
@@ -155,6 +180,32 @@ def read_previous_repo_org_assignments(base_ref: str) -> dict[str, list[str]]:
     return {repo: sorted(orgs) for repo, orgs in assignments.items()}
 
 
+def read_pointer_sha_at_ref(base_ref: str, name: str = "current") -> str:
+    """Return ``pointers.<name>.sha`` from release-pointers.json at ``base_ref``."""
+    if not base_ref or base_ref == ZERO_SHA:
+        return ""
+    path = DEFAULT_POINTERS_PATH.as_posix()
+    try:
+        content = subprocess.run(
+            ["git", "show", f"{base_ref}:{path}"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        data = json.loads(content)
+        if not isinstance(data, dict):
+            return ""
+        return pointer_sha(data, name)
+    except (
+        OSError,
+        subprocess.CalledProcessError,
+        TypeError,
+        ValueError,
+        json.JSONDecodeError,
+    ):
+        return ""
+
+
 def parse_bool(value: str) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
@@ -168,8 +219,13 @@ def has_relevant_git_changes(base_ref: str) -> bool:
     modified, or deleted). Includes pin-rewrite scripts so source-only updates
     still produce installation PRs.
     """
+    return bool(list_changed_distribute_paths(base_ref))
+
+
+def list_changed_distribute_paths(base_ref: str) -> list[str]:
+    """Paths under distribute inputs that differ between ``base_ref`` and HEAD."""
     if not base_ref or base_ref == ZERO_SHA:
-        return False
+        return []
     try:
         result = subprocess.run(
             [
@@ -186,8 +242,67 @@ def has_relevant_git_changes(base_ref: str) -> bool:
             text=True,
         )
     except subprocess.CalledProcessError:
-        return False
-    return bool(result.stdout.strip())
+        return []
+    return [line for line in result.stdout.splitlines() if line.strip()]
+
+
+def classify_distribute_change_kinds(changed_paths: list[str]) -> frozenset[str]:
+    """Classify changed paths for the production template gate."""
+    kinds: set[str] = set()
+    for path in changed_paths:
+        normalized = path.strip()
+        if not normalized:
+            continue
+        if normalized == DEFAULT_POINTERS_PATH.as_posix():
+            kinds.add("pointers")
+        elif normalized.endswith("/active-repositories.json"):
+            kinds.add("active_repositories")
+        elif normalized.startswith(f"{REMOTE_TEMPLATE_DIR.as_posix()}/"):
+            kinds.add("templates")
+        elif normalized.startswith("scripts/"):
+            kinds.add("scripts")
+        elif normalized.startswith("config/"):
+            kinds.add("other_config")
+        else:
+            kinds.add("other")
+    return frozenset(kinds)
+
+
+def production_install_allowed(
+    *,
+    force: bool,
+    changed_paths: list[str],
+    pin_sha: str,
+) -> tuple[bool, str]:
+    """
+    Decide whether a production install/update may run.
+
+    When ``pointers.current.sha`` is set, tip-only template/script redistributes
+    are skipped until promote (or an active-repositories / force path).
+    """
+    if not pin_sha:
+        return True, "production pin uninitialized; use tip templates"
+    if force:
+        return True, "force distribution"
+    kinds = classify_distribute_change_kinds(changed_paths)
+    if not kinds:
+        # Missing BASE_REF or empty diff classification: still allow pin-SHA content.
+        return True, f"production templates from pointers.current.sha={pin_sha}"
+    if "pointers" in kinds or "active_repositories" in kinds:
+        return True, "release pointers or active-repositories changed"
+    return False, (
+        f"{SKIP_PRODUCTION_REASON} (currently {pin_sha}; change kinds={sorted(kinds)})"
+    )
+
+
+def resolve_template_ref(pin_class: str, pointers: dict[str, Any]) -> str:
+    """Git ref for template file content; empty means working-tree tip."""
+    if pin_class != PIN_CLASS_PRODUCTION:
+        return TIP_TEMPLATE_REF
+    try:
+        return pointer_sha(pointers, "current")
+    except (TypeError, ValueError) as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 def should_run_distribution(
@@ -233,7 +348,8 @@ def main() -> int:
     force_distribution = parse_bool(os.getenv("FORCE_DISTRIBUTION", "false"))
     base_ref = os.getenv("BASE_REF", "").strip()
     org_key = os.getenv("ORG_KEY", "").strip()
-    git_relevant = has_relevant_git_changes(base_ref)
+    changed_paths = list_changed_distribute_paths(base_ref)
+    git_relevant = bool(changed_paths)
 
     if not should_run_distribution(changed_files_count, force_distribution, base_ref):
         write_outputs(
@@ -244,6 +360,9 @@ def main() -> int:
                 "remove_count": "0",
                 "total_count": "0",
                 "relevant_git_changes": "false",
+                "skipped_production_count": "0",
+                "skipped_production": "[]",
+                "production_template_ref": "",
             }
         )
         return 0
@@ -258,24 +377,36 @@ def main() -> int:
     )
     pin_classes = merge_repository_pin_classes_from_org_trees(config_dir)
     pointers = load_release_pointers()
+    production_template_ref = resolve_template_ref(PIN_CLASS_PRODUCTION, pointers)
+    previous_production_template_ref = read_pointer_sha_at_ref(base_ref, "current")
 
     previous_assignments = read_previous_repo_org_assignments(base_ref)
 
-    current_files_by_org: dict[str, list[dict[str, str]]] = {}
-    previous_files_by_org: dict[str, list[dict[str, str]]] = {}
+    # Cache key: (org, ref) where ref TIP_TEMPLATE_REF means working tree.
+    files_cache: dict[tuple[str, str], list[dict[str, str]]] = {}
 
-    def files_for_orgs(orgs: list[str], at_base_ref: bool) -> list[dict[str, str]]:
-        cache = previous_files_by_org if at_base_ref else current_files_by_org
+    def files_for_orgs(
+        orgs: list[str],
+        *,
+        template_ref: str,
+        require_ref: bool = False,
+    ) -> list[dict[str, str]]:
         seen_dst: set[str] = set()
         out: list[dict[str, str]] = []
         for org in orgs:
-            if org not in cache:
-                cache[org] = (
-                    list_org_template_files_at_ref(org, base_ref)
-                    if at_base_ref
-                    else list_org_template_files(org)
-                )
-            for entry in cache[org]:
+            cache_key = (org, template_ref)
+            if cache_key not in files_cache:
+                if template_ref:
+                    if require_ref:
+                        require_resolvable_git_ref(
+                            template_ref, label="production template ref"
+                        )
+                    files_cache[cache_key] = list_org_template_files_at_ref(
+                        org, template_ref
+                    )
+                else:
+                    files_cache[cache_key] = list_org_template_files(org)
+            for entry in files_cache[cache_key]:
                 dst = entry["dst"]
                 if dst in seen_dst:
                     prior = next(item for item in out if item["dst"] == dst)
@@ -297,9 +428,20 @@ def main() -> int:
     # Validate destination conflicts against each repo's complete org membership
     # before narrowing to this entrypoint. Filtering first would skip the check.
     for repo in sorted(current_assignments):
-        files_for_orgs(current_assignments[repo], at_base_ref=False)
+        pin_class = pin_classes[repo]
+        template_ref = resolve_template_ref(pin_class, pointers)
+        files_for_orgs(
+            current_assignments[repo],
+            template_ref=template_ref,
+            require_ref=bool(template_ref),
+        )
     for repo in sorted(previous_assignments):
-        files_for_orgs(previous_assignments[repo], at_base_ref=True)
+        # Historical conflict check uses BASE_REF tip inventory (membership only).
+        files_for_orgs(
+            previous_assignments[repo],
+            template_ref=base_ref or TIP_TEMPLATE_REF,
+            require_ref=False,
+        )
 
     if org_key:
         available = {org for orgs in current_assignments.values() for org in orgs} | {
@@ -316,13 +458,55 @@ def main() -> int:
             previous_assignments, entrypoint_keys
         )
 
+    allow_production, production_gate_reason = production_install_allowed(
+        force=force_distribution,
+        changed_paths=changed_paths,
+        pin_sha=production_template_ref,
+    )
+
     operations: list[dict[str, object]] = []
+    skipped_production: list[dict[str, str]] = []
 
     for repo in sorted(current_assignments):
-        files = files_for_orgs(current_assignments[repo], at_base_ref=False)
-        previous_files = files_for_orgs(
-            previous_assignments.get(repo, []), at_base_ref=True
+        pin_class = pin_classes[repo]
+        template_ref = resolve_template_ref(pin_class, pointers)
+        if (
+            pin_class == PIN_CLASS_PRODUCTION
+            and production_template_ref
+            and not allow_production
+        ):
+            skipped_production.append(
+                {"repository": repo, "reason": production_gate_reason}
+            )
+            continue
+
+        files = files_for_orgs(
+            current_assignments[repo],
+            template_ref=template_ref,
+            require_ref=bool(template_ref),
         )
+        previous_orgs = previous_assignments.get(repo, [])
+        if pin_class == PIN_CLASS_PRODUCTION and production_template_ref:
+            previous_ref = previous_production_template_ref or base_ref
+            previous_files = (
+                files_for_orgs(
+                    previous_orgs,
+                    template_ref=previous_ref,
+                    require_ref=bool(previous_production_template_ref),
+                )
+                if previous_orgs and previous_ref
+                else []
+            )
+        else:
+            previous_files = (
+                files_for_orgs(
+                    previous_orgs,
+                    template_ref=base_ref or TIP_TEMPLATE_REF,
+                    require_ref=False,
+                )
+                if previous_orgs
+                else []
+            )
         current_dsts = dst_paths(files)
         remove_files = sorted(dst_paths(previous_files) - current_dsts)
         allowlist = list(detective_workflows.get(repo, ()))
@@ -345,7 +529,6 @@ def main() -> int:
                     "allowlist."
                 )
             allowlist = []
-        pin_class = pin_classes[repo]
         operations.append(
             {
                 "repository": repo,
@@ -355,14 +538,22 @@ def main() -> int:
                 "workflow-token-policy": token_policies.get(repo, ""),
                 "pin-class": pin_class,
                 "control-plane-pin": resolve_control_plane_pin(pin_class, pointers),
+                "template-ref": template_ref,
                 "pr-actions-detective-workflows": allowlist,
             }
         )
 
     removed_repositories = sorted(set(previous_assignments) - set(current_assignments))
     for repo in removed_repositories:
-        files = files_for_orgs(previous_assignments[repo], at_base_ref=True)
+        files = files_for_orgs(
+            previous_assignments[repo],
+            template_ref=base_ref or TIP_TEMPLATE_REF,
+            require_ref=False,
+        )
         pin_class = pin_classes.get(repo, "")
+        template_ref = (
+            resolve_template_ref(pin_class, pointers) if pin_class else TIP_TEMPLATE_REF
+        )
         operations.append(
             {
                 "repository": repo,
@@ -373,11 +564,12 @@ def main() -> int:
                 "control-plane-pin": (
                     resolve_control_plane_pin(pin_class, pointers) if pin_class else ""
                 ),
+                "template-ref": template_ref,
                 "pr-actions-detective-workflows": [],
             }
         )
 
-    install_count = len(current_assignments)
+    install_count = sum(1 for op in operations if op["operation"] == "install")
     remove_count = len(removed_repositories)
     total_count = len(operations)
 
@@ -389,8 +581,20 @@ def main() -> int:
             "remove_count": str(remove_count),
             "total_count": str(total_count),
             "relevant_git_changes": "true" if git_relevant else "false",
+            "skipped_production_count": str(len(skipped_production)),
+            "skipped_production": json.dumps(skipped_production),
+            "production_template_ref": production_template_ref,
         }
     )
+
+    if skipped_production:
+        print(
+            f"Skipped {len(skipped_production)} production install(s): "
+            f"{production_gate_reason}",
+            file=sys.stderr,
+        )
+        for item in skipped_production:
+            print(f"  - {item['repository']}", file=sys.stderr)
 
     return 0
 

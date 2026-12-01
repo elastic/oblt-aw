@@ -103,6 +103,48 @@ class TestParseRepositories:
 # ── parse_bool ────────────────────────────────────────────────────────────────
 
 
+class TestProductionInstallGate:
+    def test_classify_distribute_change_kinds(self) -> None:
+        kinds = bto.classify_distribute_change_kinds(
+            [
+                "config/release-pointers.json",
+                "config/obs/active-repositories.json",
+                ".github/remote-workflow-template/obs/.github/workflows/a.yml",
+                "scripts/build_target_operations.py",
+                "config/obs/workflow-registry.json",
+            ]
+        )
+        assert kinds == frozenset(
+            {
+                "active_repositories",
+                "other_config",
+                "pointers",
+                "scripts",
+                "templates",
+            }
+        )
+
+    def test_production_install_allowed_skips_template_only(self) -> None:
+        allowed, reason = bto.production_install_allowed(
+            force=False,
+            changed_paths=[
+                ".github/remote-workflow-template/obs/.github/workflows/a.yml"
+            ],
+            pin_sha="a" * 40,
+        )
+        assert allowed is False
+        assert "gated until promote" in reason
+
+    def test_production_install_allowed_for_pointers(self) -> None:
+        allowed, reason = bto.production_install_allowed(
+            force=False,
+            changed_paths=["config/release-pointers.json"],
+            pin_sha="a" * 40,
+        )
+        assert allowed is True
+        assert "pointers" in reason or "active-repositories" in reason
+
+
 class TestHasRelevantGitChanges:
     def test_detects_non_empty_git_diff(self, monkeypatch: pytest.MonkeyPatch) -> None:
         def fake_run(
@@ -425,13 +467,28 @@ class TestMain:
                 "elastic/oblt-aw": "development",
             },
         )
+        pin_sha = "a" * 40
         pointers = json.loads(
             (tmp_path / "config" / "release-pointers.json").read_text(encoding="utf-8")
         )
-        pointers["pointers"]["current"]["sha"] = "a" * 40
+        pointers["pointers"]["current"]["sha"] = pin_sha
         pointers["pointers"]["current"]["semver"] = "v0.0.0"
         (tmp_path / "config" / "release-pointers.json").write_text(
             json.dumps(pointers), encoding="utf-8"
+        )
+        monkeypatch.setattr(bto, "require_resolvable_git_ref", lambda *a, **k: None)
+        monkeypatch.setattr(
+            bto,
+            "list_org_template_files_at_ref",
+            lambda org_key, ref: [
+                {
+                    "src": (
+                        ".github/remote-workflow-template/obs/"
+                        ".github/workflows/trigger-obs-aw-pull-request.yml"
+                    ),
+                    "dst": ".github/workflows/trigger-obs-aw-pull-request.yml",
+                }
+            ],
         )
         rc = bto.main()
         assert rc == 0
@@ -446,6 +503,135 @@ class TestMain:
         pins = {t["repository"]: t["control-plane-pin"] for t in targets}
         assert pins["elastic/foo"] == "v0"
         assert pins["elastic/oblt-aw"] == "main"
+        by_repo = {t["repository"]: t for t in targets}
+        assert by_repo["elastic/foo"]["template-ref"] == pin_sha
+        assert by_repo["elastic/oblt-aw"]["template-ref"] == ""
+
+    def test_template_only_change_skips_production_when_pin_set(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        monkeypatch.setattr(cwp, "published_moving_tag_exists", lambda tag: True)
+        output_file = self._setup_env(
+            monkeypatch,
+            tmp_path,
+            changed_files_count=1,
+            base_ref="base-sha",
+            repos=["elastic/foo", "elastic/oblt-aw"],
+            pin_classes={
+                "elastic/foo": "production",
+                "elastic/oblt-aw": "development",
+            },
+        )
+        pin_sha = "b" * 40
+        pointers = json.loads(
+            (tmp_path / "config" / "release-pointers.json").read_text(encoding="utf-8")
+        )
+        pointers["pointers"]["current"]["sha"] = pin_sha
+        pointers["pointers"]["current"]["semver"] = "v0.1.0"
+        (tmp_path / "config" / "release-pointers.json").write_text(
+            json.dumps(pointers), encoding="utf-8"
+        )
+        monkeypatch.setattr(
+            bto,
+            "list_changed_distribute_paths",
+            lambda _: [
+                ".github/remote-workflow-template/obs/.github/workflows/trigger-obs-aw-pull-request.yml"
+            ],
+        )
+        monkeypatch.setattr(bto, "require_resolvable_git_ref", lambda *a, **k: None)
+        monkeypatch.setattr(
+            bto,
+            "list_org_template_files_at_ref",
+            lambda org_key, ref: [
+                {
+                    "src": (
+                        ".github/remote-workflow-template/obs/"
+                        ".github/workflows/trigger-obs-aw-pull-request.yml"
+                    ),
+                    "dst": ".github/workflows/trigger-obs-aw-pull-request.yml",
+                }
+            ],
+        )
+        monkeypatch.setattr(bto, "read_previous_repo_org_assignments", lambda _: {})
+        monkeypatch.setattr(bto, "read_pointer_sha_at_ref", lambda *a, **k: pin_sha)
+
+        rc = bto.main()
+        assert rc == 0
+        content = output_file.read_text()
+        assert "skipped_production_count=1" in content
+        targets = json.loads(
+            next(
+                line.split("=", 1)[1]
+                for line in content.splitlines()
+                if line.startswith("targets=")
+            )
+        )
+        repos = {t["repository"] for t in targets}
+        assert repos == {"elastic/oblt-aw"}
+        assert all(t["pin-class"] == "development" for t in targets)
+
+    def test_pointers_change_allows_production_pin_templates(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        monkeypatch.setattr(cwp, "published_moving_tag_exists", lambda tag: True)
+        output_file = self._setup_env(
+            monkeypatch,
+            tmp_path,
+            changed_files_count=1,
+            base_ref="base-sha",
+            repos=["elastic/foo", "elastic/oblt-aw"],
+            pin_classes={
+                "elastic/foo": "production",
+                "elastic/oblt-aw": "development",
+            },
+        )
+        pin_sha = "c" * 40
+        pointers = json.loads(
+            (tmp_path / "config" / "release-pointers.json").read_text(encoding="utf-8")
+        )
+        pointers["pointers"]["current"]["sha"] = pin_sha
+        pointers["pointers"]["current"]["semver"] = "v0.2.0"
+        (tmp_path / "config" / "release-pointers.json").write_text(
+            json.dumps(pointers), encoding="utf-8"
+        )
+        monkeypatch.setattr(
+            bto,
+            "list_changed_distribute_paths",
+            lambda _: ["config/release-pointers.json"],
+        )
+        monkeypatch.setattr(bto, "require_resolvable_git_ref", lambda *a, **k: None)
+
+        def fake_list_at_ref(org_key: str, ref: str) -> list[dict[str, str]]:
+            assert ref == pin_sha
+            return [
+                {
+                    "src": (
+                        ".github/remote-workflow-template/obs/"
+                        ".github/workflows/trigger-obs-aw-pull-request.yml"
+                    ),
+                    "dst": ".github/workflows/trigger-obs-aw-pull-request.yml",
+                }
+            ]
+
+        monkeypatch.setattr(bto, "list_org_template_files_at_ref", fake_list_at_ref)
+        monkeypatch.setattr(bto, "read_previous_repo_org_assignments", lambda _: {})
+        monkeypatch.setattr(bto, "read_pointer_sha_at_ref", lambda *a, **k: "d" * 40)
+
+        rc = bto.main()
+        assert rc == 0
+        content = output_file.read_text()
+        assert "skipped_production_count=0" in content
+        targets = json.loads(
+            next(
+                line.split("=", 1)[1]
+                for line in content.splitlines()
+                if line.startswith("targets=")
+            )
+        )
+        by_repo = {t["repository"]: t for t in targets}
+        assert by_repo["elastic/foo"]["template-ref"] == pin_sha
+        assert by_repo["elastic/foo"]["control-plane-pin"] == "v0"
+        assert by_repo["elastic/oblt-aw"]["template-ref"] == ""
 
     def test_force_distribution(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path

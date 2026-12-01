@@ -45,6 +45,8 @@ jobs:
       install_count: ${{ steps.targets.outputs.install_count }}
       remove_count: ${{ steps.targets.outputs.remove_count }}
       total_count: ${{ steps.targets.outputs.total_count }}
+      skipped_production_count: ${{ steps.targets.outputs.skipped_production_count }}
+      production_template_ref: ${{ steps.targets.outputs.production_template_ref }}
     steps:
       - name: Checkout source repository
         uses: actions/checkout@v7
@@ -76,6 +78,9 @@ jobs:
           RELEVANT_GIT_CHANGES: ${{ steps.targets.outputs.relevant_git_changes || 'false' }}
           FORCE_DISTRIBUTION: ${{ inputs.force && 'true' || 'false' }}
           ORG_KEY: ${{ inputs.org-key }}
+          SKIPPED_PRODUCTION_COUNT: ${{ steps.targets.outputs.skipped_production_count || '0' }}
+          PRODUCTION_TEMPLATE_REF: ${{ steps.targets.outputs.production_template_ref || '' }}
+          SKIPPED_PRODUCTION_JSON: ${{ steps.targets.outputs.skipped_production || '[]' }}
         run: |
           {
             echo "## Distribution target summary"
@@ -87,6 +92,14 @@ jobs:
             echo "- Install/update targets: ${INSTALL_COUNT}"
             echo "- Removal targets: ${REMOVE_COUNT}"
             echo "- Total target operations: ${TOTAL_COUNT}"
+            echo "- Production template ref (pointers.current.sha): ${PRODUCTION_TEMPLATE_REF:-"(tip / uninitialized)"}"
+            echo "- Skipped production installs: ${SKIPPED_PRODUCTION_COUNT}"
+            if [ "${SKIPPED_PRODUCTION_COUNT}" != "0" ]; then
+              echo
+              echo "### Skipped production repositories"
+              echo
+              printf '%s' "${SKIPPED_PRODUCTION_JSON}" | jq -r '.[] | "- `\(.repository)` — \(.reason)"'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
   create-prs:
@@ -106,6 +119,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           path: source
+          fetch-depth: 0
 
       - name: Create ephemeral GitHub token
         id: create-token
@@ -125,15 +139,20 @@ jobs:
         env:
           FILES_JSON: ${{ toJSON(matrix.target.files) }}
           CONTROL_PLANE_PIN: ${{ matrix.target.control-plane-pin }}
+          TEMPLATE_REF: ${{ matrix.target.template-ref }}
           TARGET_ROOT: ${{ github.workspace }}/target
         run: |
           set -euo pipefail
 
           printf '%s' "$FILES_JSON" | jq -c '.[]' | while IFS= read -r entry; do
-            src="$GITHUB_WORKSPACE/source/$(printf '%s' "$entry" | jq -r '.src')"
+            rel_src="$(printf '%s' "$entry" | jq -r '.src')"
             dst="$GITHUB_WORKSPACE/target/$(printf '%s' "$entry" | jq -r '.dst')"
             mkdir -p "$(dirname "$dst")"
-            cp "$src" "$dst"
+            if [ -n "${TEMPLATE_REF:-}" ]; then
+              git -C "$GITHUB_WORKSPACE/source" show "${TEMPLATE_REF}:${rel_src}" > "$dst"
+            else
+              cp "$GITHUB_WORKSPACE/source/${rel_src}" "$dst"
+            fi
           done
 
           python3 "$GITHUB_WORKSPACE/source/scripts/client_workflow_pin.py"
