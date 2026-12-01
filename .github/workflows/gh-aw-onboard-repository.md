@@ -317,8 +317,9 @@ safe-outputs:
     issues: true
     pull-requests: false
     discussions: false
-    # Keep comments on the triggering onboard issue (not agent-supplied targets).
-    target: triggering
+    # Issue events use github.event.issue.number; Phase 2 poller dispatch uses
+    # client_payload. "triggering" is rejected outside issue/PR context.
+    target: ${{ github.event.issue.number || github.event.client_payload.issue_number }}
   create-pull-request:
     draft: false
     # Phase 1: catalog (+ optional allowlist gap-fill).

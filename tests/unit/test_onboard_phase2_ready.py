@@ -20,6 +20,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -35,6 +36,7 @@ SPEC.loader.exec_module(mod)
 _SELECTOR = "            spec.implementation.spec.repository: elastic/example-repo\n"
 _AWAITING = "oblt-aw/onboard/awaiting-catalog"
 _ONBOARD = "oblt-aw/onboard/repository"
+_REPO = Path(__file__).resolve().parent.parent.parent
 
 
 def _labels(*names: str) -> list[dict[str, str]]:
@@ -56,6 +58,36 @@ def _write_all_policies(catalog: Path) -> None:
         )
 
 
+def _open_issue(
+    number: int,
+    body: str,
+    *,
+    labels: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    return {
+        "number": number,
+        "state": "open",
+        "body": body,
+        "labels": labels or _labels(_ONBOARD, _AWAITING),
+    }
+
+
+def _patch_fetch(
+    monkeypatch: pytest.MonkeyPatch, issue: dict[str, Any]
+) -> dict[str, Any]:
+    """Keep fetch_issue returning *issue* (mutated in place by tests)."""
+
+    def fake_fetch(
+        _token: str, _repo: str, issue_number: int
+    ) -> dict[str, object] | None:
+        if issue_number != issue["number"]:
+            return None
+        return issue
+
+    monkeypatch.setattr(mod, "fetch_issue", fake_fetch)
+    return issue
+
+
 def test_check_phase2_box_checks_unchecked_line() -> None:
     body = "- [ ] **Phase 2 — Remaining PRs**\n"
     updated, changed = mod.check_phase2_box(body)
@@ -63,15 +95,39 @@ def test_check_phase2_box_checks_unchecked_line() -> None:
     assert "- [x] **Phase 2" in updated
 
 
-def test_process_issue_skips_without_awaiting_label(tmp_path: Path) -> None:
+def test_add_comment_target_supports_repository_dispatch() -> None:
+    """Phase 2 dispatch has no issue context; target must use client_payload."""
+    source = (_REPO / ".github/workflows/gh-aw-onboard-repository.md").read_text(
+        encoding="utf-8"
+    )
+    lock = (_REPO / ".github/workflows/gh-aw-onboard-repository.lock.yml").read_text(
+        encoding="utf-8"
+    )
+    expected = (
+        "${{ github.event.issue.number || github.event.client_payload.issue_number }}"
+    )
+    assert f"target: {expected}" in source
+    assert (
+        "target: triggering"
+        not in source.split("add-comment:", 1)[1].split("create-pull-request:", 1)[0]
+    )
+    assert expected in lock
+    assert '"target":"triggering"' not in lock
+
+
+def test_process_issue_skips_without_awaiting_label(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    issue = _open_issue(
+        12,
+        "### Repository\nelastic/example-repo\n",
+        labels=_labels(_ONBOARD),
+    )
+    _patch_fetch(monkeypatch, issue)
     status, woke = mod.process_issue(
         "token",
         "elastic/oblt-aw",
-        {
-            "number": 12,
-            "body": "### Repository\nelastic/example-repo\n",
-            "labels": _labels(_ONBOARD),
-        },
+        {"number": 12},
         catalog_root=tmp_path,
         event_type="oblt-aw-onboard-phase2",
         dry_run=True,
@@ -80,15 +136,19 @@ def test_process_issue_skips_without_awaiting_label(tmp_path: Path) -> None:
     assert "awaiting-catalog" in status
 
 
-def test_process_issue_skips_hold_label(tmp_path: Path) -> None:
+def test_process_issue_skips_hold_label(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    issue = _open_issue(
+        12,
+        "### Repository\nelastic/example-repo\n",
+        labels=_labels(_ONBOARD, _AWAITING, "oblt-aw/onboard/hold"),
+    )
+    _patch_fetch(monkeypatch, issue)
     status, woke = mod.process_issue(
         "token",
         "elastic/oblt-aw",
-        {
-            "number": 12,
-            "body": "### Repository\nelastic/example-repo\n",
-            "labels": _labels(_ONBOARD, _AWAITING, "oblt-aw/onboard/hold"),
-        },
+        {"number": 12},
         catalog_root=tmp_path,
         event_type="oblt-aw-onboard-phase2",
         dry_run=True,
@@ -97,7 +157,9 @@ def test_process_issue_skips_hold_label(tmp_path: Path) -> None:
     assert "hold" in status
 
 
-def test_process_issue_dry_run_when_catalog_ready(tmp_path: Path) -> None:
+def test_process_issue_dry_run_when_catalog_ready(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _write_all_policies(tmp_path)
     body = (
         "### Repository\n"
@@ -107,10 +169,11 @@ def test_process_issue_dry_run_when_catalog_ready(tmp_path: Path) -> None:
         "- [x] **Phase 1 — Catalog**\n"
         "- [ ] **Phase 2 — Remaining PRs**\n"
     )
+    _patch_fetch(monkeypatch, _open_issue(99, body))
     status, woke = mod.process_issue(
         "token",
         "elastic/oblt-aw",
-        {"number": 99, "body": body, "labels": _labels(_ONBOARD, _AWAITING)},
+        {"number": 99},
         catalog_root=tmp_path,
         event_type="oblt-aw-onboard-phase2",
         dry_run=True,
@@ -121,7 +184,7 @@ def test_process_issue_dry_run_when_catalog_ready(tmp_path: Path) -> None:
 
 
 def test_process_issue_skips_legacy_body_without_phase2_checkbox(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_all_policies(tmp_path)
     body = (
@@ -131,16 +194,57 @@ def test_process_issue_skips_legacy_body_without_phase2_checkbox(
         "obs\n"
         "- [x] **Phase 1 — Catalog**\n"
     )
+    _patch_fetch(monkeypatch, _open_issue(3, body))
     status, woke = mod.process_issue(
         "token",
         "elastic/oblt-aw",
-        {"number": 3, "body": body, "labels": _labels(_ONBOARD, _AWAITING)},
+        {"number": 3},
         catalog_root=tmp_path,
         event_type="oblt-aw-onboard-phase2",
         dry_run=True,
     )
     assert woke is False
     assert "legacy/malformed" in status
+
+
+def test_process_issue_skips_when_repository_changed_before_patch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_all_policies(tmp_path)
+    body = (
+        "### Repository\n"
+        "elastic/example-repo\n"
+        "### Organization key\n"
+        "obs\n"
+        "- [x] **Phase 1 — Catalog**\n"
+        "- [ ] **Phase 2 — Remaining PRs**\n"
+        "notes\n"
+    )
+    issue = _open_issue(55, body)
+    calls = {"n": 0}
+
+    def fake_fetch(
+        _token: str, _repo: str, issue_number: int
+    ) -> dict[str, object] | None:
+        del issue_number
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return dict(issue)
+        changed = dict(issue)
+        changed["body"] = body.replace("elastic/example-repo", "elastic/other-repo", 1)
+        return changed
+
+    monkeypatch.setattr(mod, "fetch_issue", fake_fetch)
+    status, woke = mod.process_issue(
+        "token",
+        "elastic/oblt-aw",
+        {"number": 55},
+        catalog_root=tmp_path,
+        event_type="oblt-aw-onboard-phase2",
+        dry_run=False,
+    )
+    assert woke is False
+    assert "repository changed" in status
 
 
 def test_process_issue_rolls_back_when_dispatch_fails(
@@ -154,8 +258,12 @@ def test_process_issue_rolls_back_when_dispatch_fails(
         "obs\n"
         "- [x] **Phase 1 — Catalog**\n"
         "- [ ] **Phase 2 — Remaining PRs**\n"
+        "maintainer note\n"
     )
+    issue = _open_issue(44, body)
+    _patch_fetch(monkeypatch, issue)
     calls: list[tuple[str, str]] = []
+    patch_bodies: list[str] = []
 
     def fake_api(
         _token: str,
@@ -170,8 +278,15 @@ def test_process_issue_rolls_back_when_dispatch_fails(
         if endpoint.endswith("/dispatches"):
             raise RuntimeError("dispatch failed")
         if method == "PATCH" and json_body is not None:
-            return {"body": json_body.get("body")}
+            new_body = str(json_body.get("body") or "")
+            issue["body"] = new_body
+            patch_bodies.append(new_body)
+            return {"body": new_body}
         if endpoint.endswith("/comments"):
+            # Concurrent edit after check: keep checkbox, change notes.
+            issue["body"] = str(issue["body"]).replace(
+                "maintainer note", "maintainer note updated"
+            )
             return {"id": 1}
         return {}
 
@@ -179,22 +294,21 @@ def test_process_issue_rolls_back_when_dispatch_fails(
     status, woke = mod.process_issue(
         "token",
         "elastic/oblt-aw",
-        {
-            "number": 44,
-            "body": body,
-            "labels": _labels(_ONBOARD, _AWAITING),
-        },
+        {"number": 44},
         catalog_root=tmp_path,
         event_type="oblt-aw-onboard-phase2",
         dry_run=False,
     )
     assert woke is False
     assert "rolled back" in status
-    patch_bodies = [c for c in calls if c[0] == "PATCH" and c[1].endswith("/issues/44")]
     assert len(patch_bodies) >= 2
+    assert "- [ ] **Phase 2" in patch_bodies[-1]
+    assert "maintainer note updated" in patch_bodies[-1]
 
 
-def test_process_issue_skips_when_catalog_incomplete(tmp_path: Path) -> None:
+def test_process_issue_skips_when_catalog_incomplete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     body = (
         "### Repository\n"
         "elastic/example-repo\n"
@@ -202,10 +316,11 @@ def test_process_issue_skips_when_catalog_incomplete(tmp_path: Path) -> None:
         "obs\n"
         "- [ ] **Phase 2 — Remaining PRs**\n"
     )
+    _patch_fetch(monkeypatch, _open_issue(7, body))
     status, woke = mod.process_issue(
         "token",
         "elastic/oblt-aw",
-        {"number": 7, "body": body, "labels": _labels(_ONBOARD, _AWAITING)},
+        {"number": 7},
         catalog_root=tmp_path,
         event_type="oblt-aw-onboard-phase2",
         dry_run=True,
@@ -231,10 +346,11 @@ def test_process_issue_disarms_when_phase2_already_checked(
         "obs\n"
         "- [x] **Phase 2 — Remaining PRs**\n"
     )
+    _patch_fetch(monkeypatch, _open_issue(8, body))
     status, woke = mod.process_issue(
         "token",
         "elastic/oblt-aw",
-        {"number": 8, "body": body, "labels": _labels(_ONBOARD, _AWAITING)},
+        {"number": 8},
         catalog_root=tmp_path,
         event_type="oblt-aw-onboard-phase2",
         dry_run=False,

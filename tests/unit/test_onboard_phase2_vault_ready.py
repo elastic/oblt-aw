@@ -125,6 +125,68 @@ def test_wait_remints_until_probe_succeeds() -> None:
     assert sleeps == [0.01, 0.01]
 
 
+def test_wait_remints_through_real_resolver_http(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Successful --remint path must mint via OIDC+Vault, not reuse GH_TOKEN."""
+    policy = "token-policy-onboard-test"
+    vault = "https://vault.example"
+    oidc_url = "https://oidc.example/token"
+    seen: list[tuple[str, str, object]] = []
+
+    def fake_http(
+        url: str,
+        *,
+        method: str = "GET",
+        headers: dict[str, str] | None = None,
+        body: dict[str, object] | None = None,
+        timeout: float = 30.0,
+    ) -> dict[str, object]:
+        del timeout
+        headers = headers or {}
+        seen.append((method, url, body))
+        if url.startswith(oidc_url):
+            assert "audience=vault" in url
+            assert headers.get("Authorization") == "Bearer req-token"
+            return {"value": "oidc-jwt"}
+        if url == f"{vault}/v1/auth/github-oidc/login":
+            assert method == "POST"
+            assert body == {"jwt": "oidc-jwt", "role": policy}
+            return {"auth": {"client_token": "vault-client"}}
+        if url == f"{vault}/v1/github/token/{policy}":
+            assert headers.get("X-Vault-Token") == "vault-client"
+            return {"data": {"token": "fresh-minted-token"}}
+        raise AssertionError(f"unexpected URL {url}")
+
+    monkeypatch.setattr(mod, "_http_json", fake_http)
+
+    def fake_probe(token: str, repository: str) -> bool:
+        assert repository == "elastic/example-repo"
+        # Stale GH_TOKEN must not be probed as the working credential.
+        assert token != "stale-gh-token"
+        return token == "fresh-minted-token"
+
+    result = mod.wait_until_ready(
+        repository="elastic/example-repo",
+        attempts=1,
+        sleep_seconds=0.0,
+        remint=True,
+        token_policy=policy,
+        static_token="stale-gh-token",
+        vault_addr=vault,
+        oidc_request_url=oidc_url,
+        oidc_request_token="req-token",
+        sleeper=lambda _s: None,
+        resolve=None,
+        probe=fake_probe,
+    )
+    assert result == "fresh-minted-token"
+    assert len(seen) == 3
+    assert seen[0][1].startswith(oidc_url)
+    assert seen[1][1].endswith("/auth/github-oidc/login")
+    assert seen[2][1].endswith(f"/github/token/{policy}")
+
+
 def test_wait_returns_none_when_never_accessible() -> None:
     result = mod.wait_until_ready(
         repository="elastic/example-repo",

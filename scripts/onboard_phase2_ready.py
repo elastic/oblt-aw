@@ -127,6 +127,44 @@ def fetch_issue(
     return result
 
 
+def _fresh_issue_for_start(
+    token: str,
+    repo_full: str,
+    issue_number: int,
+    *,
+    expected_repository: str | None = None,
+    expected_org_key: str | None = None,
+) -> tuple[dict[str, object] | None, str | None]:
+    """Re-fetch and revalidate before mutating. Return ``(issue, skip_reason)``."""
+    fresh = fetch_issue(token, repo_full, issue_number)
+    if fresh is None:
+        return None, f"#{issue_number}: skip (issue missing or not an issue)"
+    if str(fresh.get("state") or "").lower() != "open":
+        return None, f"#{issue_number}: skip (issue not open)"
+    names = label_names(fresh)
+    if AWAITING_CATALOG_LABEL not in names:
+        return None, f"#{issue_number}: skip (not labeled {AWAITING_CATALOG_LABEL})"
+    if HOLD_LABEL in names:
+        return None, f"#{issue_number}: skip hold label {HOLD_LABEL}"
+    if ONBOARD_LABEL not in names:
+        return None, f"#{issue_number}: skip missing {ONBOARD_LABEL}"
+    body = str(fresh.get("body") or "")
+    fields = parse_onboard_fields(body)
+    repository = str(fields["repository"])
+    org_key = str(fields["org_key"])
+    if expected_repository is not None and repository != expected_repository:
+        return (
+            None,
+            f"#{issue_number}: skip (repository changed since evaluation)",
+        )
+    if expected_org_key is not None and org_key != expected_org_key:
+        return (
+            None,
+            f"#{issue_number}: skip (organization key changed since evaluation)",
+        )
+    return fresh, None
+
+
 def process_issue(
     token: str,
     repo_full: str,
@@ -140,14 +178,13 @@ def process_issue(
     number = issue.get("number")
     if not isinstance(number, int):
         return "skip: missing issue number", False
-    names = label_names(issue)
-    if AWAITING_CATALOG_LABEL not in names:
-        return f"#{number}: skip (not labeled {AWAITING_CATALOG_LABEL})", False
-    if HOLD_LABEL in names:
-        return f"#{number}: skip hold label {HOLD_LABEL}", False
-    if ONBOARD_LABEL not in names:
-        return f"#{number}: skip missing {ONBOARD_LABEL}", False
-    body = str(issue.get("body") or "")
+
+    # List/snapshot payloads can lag. Re-fetch before any Phase 2 mutation.
+    fresh, skip = _fresh_issue_for_start(token, repo_full, number)
+    if skip is not None:
+        return skip, False
+    assert fresh is not None
+    body = str(fresh.get("body") or "")
     fields = parse_onboard_fields(body)
     if int(fields["phase2_checked"]) == 1:
         if not dry_run:
@@ -182,7 +219,29 @@ def process_issue(
             ),
             True,
         )
-    checked_body = new_body if changed else body
+    # Re-fetch again immediately before PATCH so concurrent edits are kept.
+    latest, skip = _fresh_issue_for_start(
+        token,
+        repo_full,
+        number,
+        expected_repository=repository,
+        expected_org_key=org_key,
+    )
+    if skip is not None:
+        return skip, False
+    assert latest is not None
+    latest_body = str(latest.get("body") or "")
+    latest_fields = parse_onboard_fields(latest_body)
+    if int(latest_fields["phase2_checked"]) == 1:
+        remove_label(token, repo_full, number, AWAITING_CATALOG_LABEL)
+        return f"#{number}: Phase 2 already checked (disarmed watcher)", False
+    try:
+        new_body, changed = check_phase2_box(latest_body)
+    except ValueError:
+        return (
+            f"#{number}: skip legacy/malformed body (no Phase 2 checkbox)",
+            False,
+        )
     if changed:
         gh_api(
             token,
@@ -209,7 +268,11 @@ def process_issue(
         remove_label(token, repo_full, number, AWAITING_CATALOG_LABEL)
     except RuntimeError as exc:
         if changed:
-            rolled = uncheck_phase2_box(checked_body)
+            rollback_src = new_body
+            rolled_issue = fetch_issue(token, repo_full, number)
+            if rolled_issue is not None:
+                rollback_src = str(rolled_issue.get("body") or new_body)
+            rolled = uncheck_phase2_box(rollback_src)
             gh_api(
                 token,
                 f"repos/{repo_full}/issues/{number}",
