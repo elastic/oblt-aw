@@ -38,6 +38,19 @@ def test_phase2_gate_bypasses_difc_for_issue_writes() -> None:
     assert "onboard_parse_issue_fields.py" in text
 
 
+def test_phase2_host_abort_rearms_awaiting_catalog_for_poller_retry() -> None:
+    """After dispatch removes awaiting-catalog, Vault abort must restore it."""
+    text = LOCK.read_text(encoding="utf-8")
+    assert "abort_phase2()" in text
+    assert "oblt-aw/onboard/awaiting-catalog" in text
+    assert "/labels" in text
+    assert "re-armed awaiting-catalog" in text
+    # Uncheck + re-arm keeps the issue eligible for the next scheduled poll.
+    assert text.index("Phase 2 was aborted on the host") < text.index(
+        "re-armed awaiting-catalog"
+    )
+
+
 def test_phase2_dispatch_from_oblt_aw_poller_not_catalog_bridge() -> None:
     text = LOCK.read_text(encoding="utf-8")
     assert "oblt-aw-onboard-phase2" in text

@@ -186,15 +186,20 @@ steps:
           if [[ -n "${open_pr_url}" ]]; then
             comment+=" Open catalog PR: ${open_pr_url}."
           fi
-          comment+=" Merge the Phase 1 catalog-info PR (onboard + org-scoped sync/distribute/settings TokenPolicy selectors), wait for vault-realizer, then check Phase 2 again."
+          comment+=" Merge the Phase 1 catalog-info PR (onboard + org-scoped sync/distribute/settings TokenPolicy selectors), wait for vault-realizer, then check Phase 2 again (or wait for onboard-phase2-ready to retry)."
           jq -n --arg body "${comment}" '{body:$body}' \
             | gh_host_write gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}/comments" -X POST --input -
         else
           echo "Phase 2 already unchecked; skipping issue rewrite"
         fi
+        # Poller removes awaiting-catalog after a successful dispatch. Re-arm so
+        # scheduled polls can check Phase 2 again once Vault can mint access.
+        jq -n --arg label "oblt-aw/onboard/awaiting-catalog" '{labels:[$label]}' \
+          | gh_host_write gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}/labels" \
+            -X POST --input -
         echo "aborted=true" >> "${GITHUB_OUTPUT}"
         echo "vault_token=" >> "${GITHUB_OUTPUT}"
-        echo "::notice::Phase 2 aborted on host (${reason})"
+        echo "::notice::Phase 2 aborted on host (${reason}); re-armed awaiting-catalog"
       }
       # Full Phase 1: onboard + sync + distribute + settings selectors (not onboard alone).
       if ! python3 scripts/onboard_phase1_catalog_ready.py \

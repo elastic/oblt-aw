@@ -262,8 +262,8 @@ def test_process_issue_rolls_back_when_dispatch_fails(
     )
     issue = _open_issue(44, body)
     _patch_fetch(monkeypatch, issue)
-    calls: list[tuple[str, str]] = []
     patch_bodies: list[str] = []
+    dispatch_calls: list[int] = []
 
     def fake_api(
         _token: str,
@@ -274,9 +274,6 @@ def test_process_issue_rolls_back_when_dispatch_fails(
         json_body: dict[str, object] | None = None,
     ) -> object:
         del raw_fields
-        calls.append((method, endpoint))
-        if endpoint.endswith("/dispatches"):
-            raise RuntimeError("dispatch failed")
         if method == "PATCH" and json_body is not None:
             new_body = str(json_body.get("body") or "")
             issue["body"] = new_body
@@ -290,7 +287,14 @@ def test_process_issue_rolls_back_when_dispatch_fails(
             return {"id": 1}
         return {}
 
+    def fake_dispatch(
+        _token: str, _repo: str, _event_type: str, issue_number: int
+    ) -> None:
+        dispatch_calls.append(issue_number)
+        raise RuntimeError("dispatch failed")
+
     monkeypatch.setattr(mod, "gh_api", fake_api)
+    monkeypatch.setattr(mod, "dispatch_event", fake_dispatch)
     status, woke = mod.process_issue(
         "token",
         "elastic/oblt-aw",
@@ -301,6 +305,7 @@ def test_process_issue_rolls_back_when_dispatch_fails(
     )
     assert woke is False
     assert "rolled back" in status
+    assert dispatch_calls == [44]
     assert len(patch_bodies) >= 2
     assert "- [ ] **Phase 2" in patch_bodies[-1]
     assert "maintainer note updated" in patch_bodies[-1]

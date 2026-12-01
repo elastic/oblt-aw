@@ -50,7 +50,8 @@ For each open issue labeled `oblt-aw/onboard/awaiting-catalog` (and
 3. Check **Phase 2**, comment, `repository_dispatch` type
    `oblt-aw-onboard-phase2`, and remove `awaiting-catalog`.
 4. `gh-aw-onboard-repository` runs Phase 2 (Vault poll of the **onboard agent**
-   mint, then remaining PRs).
+   mint, then remaining PRs). If the host aborts (Vault not ready), it
+   re-arms `awaiting-catalog` so the next schedule can retry.
 
 Manual Phase 2 check remains a fallback.
 
