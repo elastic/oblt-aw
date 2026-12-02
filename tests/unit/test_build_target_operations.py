@@ -20,7 +20,13 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "scripts"))
 
 import build_target_operations as bto
 import client_workflow_pin as cwp
-from common import parse_historical_repository_names, parse_repositories
+from common import (
+    PIN_CLASS_DEVELOPMENT,
+    PIN_CLASS_PRODUCTION,
+    parse_historical_repository_names,
+    parse_historical_repository_pin_classes,
+    parse_repositories,
+)
 
 UNINITIALIZED_RELEASE_POINTERS = {
     "schema_version": 1,
@@ -99,8 +105,59 @@ class TestParseRepositories:
         content = json.dumps({"repositories": [{"repository": "elastic/foo"}]})
         assert parse_historical_repository_names(content) == ["elastic/foo"]
 
+    def test_historical_pin_classes_default_and_parse(self) -> None:
+        content = json.dumps(
+            {
+                "repositories": [
+                    "elastic/legacy",
+                    {
+                        "repository": "elastic/foo",
+                        "pin-class": "production",
+                        "workflow-token-policy": "",
+                        "ai-assets-token-policy": "",
+                    },
+                    {
+                        "repository": "elastic/bar",
+                        "workflow-token-policy": "",
+                        "ai-assets-token-policy": "",
+                    },
+                ]
+            }
+        )
+        assert parse_historical_repository_pin_classes(content) == {
+            "elastic/bar": PIN_CLASS_DEVELOPMENT,
+            "elastic/foo": PIN_CLASS_PRODUCTION,
+            "elastic/legacy": PIN_CLASS_DEVELOPMENT,
+        }
 
-# ── parse_bool ────────────────────────────────────────────────────────────────
+
+class TestCleanupTemplateRef:
+    def test_production_uses_previous_pin_sha(self) -> None:
+        ref, require = bto.cleanup_template_ref(
+            PIN_CLASS_PRODUCTION,
+            previous_production_template_ref="a" * 40,
+            base_ref="base",
+        )
+        assert ref == "a" * 40
+        assert require is True
+
+    def test_development_uses_base_ref_tip(self) -> None:
+        ref, require = bto.cleanup_template_ref(
+            PIN_CLASS_DEVELOPMENT,
+            previous_production_template_ref="a" * 40,
+            base_ref="base",
+        )
+        assert ref == "base"
+        assert require is False
+
+    def test_production_without_pin_sha_falls_back_to_base(self) -> None:
+        ref, require = bto.cleanup_template_ref(
+            PIN_CLASS_PRODUCTION,
+            previous_production_template_ref="",
+            base_ref="base",
+        )
+        assert ref == "base"
+        assert require is False
 
 
 class TestProductionInstallGate:
@@ -1052,3 +1109,172 @@ class TestMain:
             match="pr-actions-detective-workflows is non-empty but .* missing",
         ):
             bto.main()
+
+    def test_pin_class_transition_cleans_previous_tip_inventory(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        """Dev→prod after unpromoted rename must remove tip filenames."""
+        monkeypatch.setattr(cwp, "published_moving_tag_exists", lambda tag: True)
+        pin_sha = "d" * 40
+        output_file = self._setup_env(
+            monkeypatch,
+            tmp_path,
+            changed_files_count=1,
+            base_ref="base-sha",
+            repos=["elastic/foo"],
+            pin_classes={"elastic/foo": "production"},
+        )
+        pointers = json.loads(
+            (tmp_path / "config" / "release-pointers.json").read_text(encoding="utf-8")
+        )
+        pointers["pointers"]["current"]["sha"] = pin_sha
+        pointers["pointers"]["current"]["semver"] = "v0.3.0"
+        (tmp_path / "config" / "release-pointers.json").write_text(
+            json.dumps(pointers), encoding="utf-8"
+        )
+        monkeypatch.setattr(
+            bto,
+            "list_changed_distribute_paths",
+            lambda _: ["config/obs/active-repositories.json"],
+        )
+        monkeypatch.setattr(bto, "require_resolvable_git_ref", lambda *a, **k: None)
+        monkeypatch.setattr(
+            bto,
+            "read_previous_repo_org_assignments",
+            lambda _: {"elastic/foo": ["obs"]},
+        )
+        monkeypatch.setattr(
+            bto,
+            "read_previous_repo_pin_classes",
+            lambda _: {"elastic/foo": PIN_CLASS_DEVELOPMENT},
+        )
+        monkeypatch.setattr(bto, "read_pointer_sha_at_ref", lambda *a, **k: pin_sha)
+
+        def fake_list_at_ref(org_key: str, ref: str) -> list[dict[str, str]]:
+            assert org_key == "obs"
+            if ref == "base-sha":
+                return [
+                    {
+                        "src": (
+                            ".github/remote-workflow-template/obs/"
+                            ".github/workflows/trigger-obs-aw-renamed.yml"
+                        ),
+                        "dst": ".github/workflows/trigger-obs-aw-renamed.yml",
+                    }
+                ]
+            if ref == pin_sha:
+                return [
+                    {
+                        "src": (
+                            ".github/remote-workflow-template/obs/"
+                            ".github/workflows/trigger-obs-aw-pull-request.yml"
+                        ),
+                        "dst": ".github/workflows/trigger-obs-aw-pull-request.yml",
+                    }
+                ]
+            raise AssertionError(f"unexpected ref {ref!r}")
+
+        monkeypatch.setattr(bto, "list_org_template_files_at_ref", fake_list_at_ref)
+
+        assert bto.main() == 0
+        targets = json.loads(
+            next(
+                line.split("=", 1)[1]
+                for line in output_file.read_text().splitlines()
+                if line.startswith("targets=")
+            )
+        )
+        install = next(t for t in targets if t["repository"] == "elastic/foo")
+        assert install["operation"] == "install"
+        assert ".github/workflows/trigger-obs-aw-renamed.yml" in install["remove_files"]
+        assert {f["dst"] for f in install["files"]} == {
+            ".github/workflows/trigger-obs-aw-pull-request.yml"
+        }
+
+    def test_deregistration_uses_previous_production_inventory(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        """Remove ops for former production repos walk the pin SHA inventory."""
+        monkeypatch.setattr(cwp, "published_moving_tag_exists", lambda tag: True)
+        pin_sha = "e" * 40
+        output_file = self._setup_env(
+            monkeypatch,
+            tmp_path,
+            changed_files_count=1,
+            base_ref="base-sha",
+            repos=["elastic/kept"],
+            pin_classes={"elastic/kept": "development"},
+        )
+        pointers = json.loads(
+            (tmp_path / "config" / "release-pointers.json").read_text(encoding="utf-8")
+        )
+        pointers["pointers"]["current"]["sha"] = pin_sha
+        pointers["pointers"]["current"]["semver"] = "v0.4.0"
+        (tmp_path / "config" / "release-pointers.json").write_text(
+            json.dumps(pointers), encoding="utf-8"
+        )
+        monkeypatch.setattr(
+            bto,
+            "list_changed_distribute_paths",
+            lambda _: ["config/obs/active-repositories.json"],
+        )
+        monkeypatch.setattr(bto, "require_resolvable_git_ref", lambda *a, **k: None)
+        monkeypatch.setattr(
+            bto,
+            "read_previous_repo_org_assignments",
+            lambda _: {
+                "elastic/kept": ["obs"],
+                "elastic/gone": ["obs"],
+            },
+        )
+        monkeypatch.setattr(
+            bto,
+            "read_previous_repo_pin_classes",
+            lambda _: {
+                "elastic/kept": PIN_CLASS_DEVELOPMENT,
+                "elastic/gone": PIN_CLASS_PRODUCTION,
+            },
+        )
+        monkeypatch.setattr(bto, "read_pointer_sha_at_ref", lambda *a, **k: pin_sha)
+
+        def fake_list_at_ref(org_key: str, ref: str) -> list[dict[str, str]]:
+            assert org_key == "obs"
+            if ref == "base-sha":
+                return [
+                    {
+                        "src": (
+                            ".github/remote-workflow-template/obs/"
+                            ".github/workflows/trigger-obs-aw-renamed.yml"
+                        ),
+                        "dst": ".github/workflows/trigger-obs-aw-renamed.yml",
+                    }
+                ]
+            if ref == pin_sha:
+                return [
+                    {
+                        "src": (
+                            ".github/remote-workflow-template/obs/"
+                            ".github/workflows/trigger-obs-aw-pull-request.yml"
+                        ),
+                        "dst": ".github/workflows/trigger-obs-aw-pull-request.yml",
+                    }
+                ]
+            raise AssertionError(f"unexpected ref {ref!r}")
+
+        monkeypatch.setattr(bto, "list_org_template_files_at_ref", fake_list_at_ref)
+
+        assert bto.main() == 0
+        targets = json.loads(
+            next(
+                line.split("=", 1)[1]
+                for line in output_file.read_text().splitlines()
+                if line.startswith("targets=")
+            )
+        )
+        by_repo = {t["repository"]: t for t in targets}
+        assert by_repo["elastic/gone"]["operation"] == "remove"
+        assert by_repo["elastic/gone"]["pin-class"] == "production"
+        assert by_repo["elastic/gone"]["template-ref"] == pin_sha
+        assert {f["dst"] for f in by_repo["elastic/gone"]["files"]} == {
+            ".github/workflows/trigger-obs-aw-pull-request.yml"
+        }

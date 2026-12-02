@@ -25,6 +25,7 @@ from typing import Any
 from client_workflow_pin import load_release_pointers, resolve_control_plane_pin
 from common import (
     CONTROL_PLANE_ORG_KEY_ALIASES,
+    PIN_CLASS_DEVELOPMENT,
     PIN_CLASS_PRODUCTION,
     PR_ACTIONS_DETECTIVE_TRIGGER_DST,
     discover_repo_org_assignments,
@@ -32,6 +33,7 @@ from common import (
     merge_repository_pr_actions_detective_workflows_from_org_trees,
     merge_repository_workflow_token_policies_from_org_trees,
     parse_historical_repository_names,
+    parse_historical_repository_pin_classes,
     write_outputs,
 )
 from release_pointers import DEFAULT_POINTERS_PATH, pointer_sha
@@ -139,15 +141,10 @@ def require_resolvable_git_ref(ref: str, *, label: str) -> None:
         ) from exc
 
 
-def read_previous_repo_org_assignments(base_ref: str) -> dict[str, list[str]]:
-    """Repo→sorted-org-keys mapping at ``base_ref``, recovered from git history.
-
-    Historical files may lack ``pin-class``; names are extracted without
-    current-config validation.
-    """
+def _iter_active_repositories_at_ref(base_ref: str) -> list[tuple[str, str]]:
+    """Yield ``(org_key, file_content)`` for each ``active-repositories.json`` at ref."""
     if not base_ref or base_ref == ZERO_SHA:
-        return {}
-    assignments: dict[str, set[str]] = {}
+        return []
     try:
         lst = subprocess.run(
             ["git", "ls-tree", "-r", "--name-only", base_ref, "config"],
@@ -156,7 +153,8 @@ def read_previous_repo_org_assignments(base_ref: str) -> dict[str, list[str]]:
             text=True,
         )
     except subprocess.CalledProcessError:
-        return {}
+        return []
+    results: list[tuple[str, str]] = []
     for line in lst.stdout.splitlines():
         parts = line.split("/")
         if (
@@ -175,9 +173,55 @@ def read_previous_repo_org_assignments(base_ref: str) -> dict[str, list[str]]:
             ).stdout
         except subprocess.CalledProcessError:
             continue
+        results.append((org_key, content))
+    return results
+
+
+def read_previous_repo_org_assignments(base_ref: str) -> dict[str, list[str]]:
+    """Repo→sorted-org-keys mapping at ``base_ref``, recovered from git history.
+
+    Historical files may lack ``pin-class``; names are extracted without
+    current-config validation.
+    """
+    assignments: dict[str, set[str]] = {}
+    for org_key, content in _iter_active_repositories_at_ref(base_ref):
         for repo in parse_historical_repository_names(content):
             assignments.setdefault(repo, set()).add(org_key)
     return {repo: sorted(orgs) for repo, orgs in assignments.items()}
+
+
+def read_previous_repo_pin_classes(base_ref: str) -> dict[str, str]:
+    """Repo→pin-class mapping at ``base_ref`` for cleanup inventory selection."""
+    classes: dict[str, str] = {}
+    for org_key, content in _iter_active_repositories_at_ref(base_ref):
+        for repo, pin_class in parse_historical_repository_pin_classes(content).items():
+            previous = classes.get(repo)
+            if previous is not None and previous != pin_class:
+                raise SystemExit(
+                    f"Conflicting historical pin-class for {repo!r} across org "
+                    f"config at {base_ref}: {previous!r} vs {pin_class!r} "
+                    f"(org {org_key!r})"
+                )
+            classes[repo] = pin_class
+    return classes
+
+
+def cleanup_template_ref(
+    previous_pin_class: str,
+    *,
+    previous_production_template_ref: str,
+    base_ref: str,
+) -> tuple[str, bool]:
+    """
+    Template ref and ``require_ref`` for previously installed trigger inventory.
+
+    Uses the **historical** pin class so pin-class transitions and deregistration
+    still delete files installed under the prior class (including tip filenames
+    after an unpromoted rename).
+    """
+    if previous_pin_class == PIN_CLASS_PRODUCTION and previous_production_template_ref:
+        return previous_production_template_ref, True
+    return (base_ref or TIP_TEMPLATE_REF), False
 
 
 def read_pointer_sha_at_ref(base_ref: str, name: str = "current") -> str:
@@ -381,6 +425,7 @@ def main() -> int:
     previous_production_template_ref = read_pointer_sha_at_ref(base_ref, "current")
 
     previous_assignments = read_previous_repo_org_assignments(base_ref)
+    previous_pin_classes = read_previous_repo_pin_classes(base_ref)
 
     # Cache key: (org, ref) where ref TIP_TEMPLATE_REF means working tree.
     files_cache: dict[tuple[str, str], list[dict[str, str]]] = {}
@@ -486,27 +531,21 @@ def main() -> int:
             require_ref=bool(template_ref),
         )
         previous_orgs = previous_assignments.get(repo, [])
-        if pin_class == PIN_CLASS_PRODUCTION and production_template_ref:
-            previous_ref = previous_production_template_ref or base_ref
-            previous_files = (
-                files_for_orgs(
-                    previous_orgs,
-                    template_ref=previous_ref,
-                    require_ref=bool(previous_production_template_ref),
-                )
-                if previous_orgs and previous_ref
-                else []
+        previous_pin = previous_pin_classes.get(repo, PIN_CLASS_DEVELOPMENT)
+        previous_ref, previous_require_ref = cleanup_template_ref(
+            previous_pin,
+            previous_production_template_ref=previous_production_template_ref,
+            base_ref=base_ref,
+        )
+        previous_files = (
+            files_for_orgs(
+                previous_orgs,
+                template_ref=previous_ref,
+                require_ref=previous_require_ref,
             )
-        else:
-            previous_files = (
-                files_for_orgs(
-                    previous_orgs,
-                    template_ref=base_ref or TIP_TEMPLATE_REF,
-                    require_ref=False,
-                )
-                if previous_orgs
-                else []
-            )
+            if previous_orgs
+            else []
+        )
         current_dsts = dst_paths(files)
         remove_files = sorted(dst_paths(previous_files) - current_dsts)
         allowlist = list(detective_workflows.get(repo, ()))
@@ -545,14 +584,16 @@ def main() -> int:
 
     removed_repositories = sorted(set(previous_assignments) - set(current_assignments))
     for repo in removed_repositories:
+        previous_pin = previous_pin_classes.get(repo, PIN_CLASS_DEVELOPMENT)
+        previous_ref, previous_require_ref = cleanup_template_ref(
+            previous_pin,
+            previous_production_template_ref=previous_production_template_ref,
+            base_ref=base_ref,
+        )
         files = files_for_orgs(
             previous_assignments[repo],
-            template_ref=base_ref or TIP_TEMPLATE_REF,
-            require_ref=False,
-        )
-        pin_class = pin_classes.get(repo, "")
-        template_ref = (
-            resolve_template_ref(pin_class, pointers) if pin_class else TIP_TEMPLATE_REF
+            template_ref=previous_ref,
+            require_ref=previous_require_ref,
         )
         operations.append(
             {
@@ -560,11 +601,9 @@ def main() -> int:
                 "operation": "remove",
                 "files": files,
                 "workflow-token-policy": token_policies.get(repo, ""),
-                "pin-class": pin_class,
-                "control-plane-pin": (
-                    resolve_control_plane_pin(pin_class, pointers) if pin_class else ""
-                ),
-                "template-ref": template_ref,
+                "pin-class": previous_pin,
+                "control-plane-pin": resolve_control_plane_pin(previous_pin, pointers),
+                "template-ref": previous_ref,
                 "pr-actions-detective-workflows": [],
             }
         )

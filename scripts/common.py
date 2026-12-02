@@ -294,6 +294,44 @@ def parse_historical_repository_names(content: str) -> list[str]:
     return sorted(names)
 
 
+def parse_historical_repository_pin_classes(content: str) -> dict[str, str]:
+    """
+    Extract owner/repo → pin-class from a prior ``active-repositories.json``.
+
+    Objects without ``pin-class`` and legacy string entries default to
+    ``development`` (tip inventory). Invalid values fail closed.
+    """
+    classes: dict[str, str] = {}
+    for item in _load_repositories_list(content):
+        repo = _repository_name_from_entry(item)
+        if isinstance(item, str):
+            pin_class = PIN_CLASS_DEVELOPMENT
+        elif isinstance(item, dict):
+            raw = item.get("pin-class")
+            if raw is None or (isinstance(raw, str) and not raw.strip()):
+                pin_class = PIN_CLASS_DEVELOPMENT
+            elif isinstance(raw, str) and raw.strip() in ALLOWED_PIN_CLASSES:
+                pin_class = raw.strip()
+            else:
+                raise SystemExit(
+                    f"Invalid historical pin-class for {repo!r}: {raw!r}. "
+                    f"Expected {' or '.join(sorted(ALLOWED_PIN_CLASSES))}"
+                )
+        else:
+            raise SystemExit(
+                f"Invalid repository entry: {item!r}. "
+                "Expected 'owner/repo' string or object with 'repository'"
+            )
+        previous = classes.get(repo)
+        if previous is not None and previous != pin_class:
+            raise SystemExit(
+                f"Duplicate repository {repo!r} with conflicting "
+                f"pin-class values: {previous!r} vs {pin_class!r}"
+            )
+        classes[repo] = pin_class
+    return classes
+
+
 def _merge_repository_policy_field_from_org_trees(
     config_dir: Path,
     *,
