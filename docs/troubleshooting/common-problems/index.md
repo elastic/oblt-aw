@@ -10,6 +10,7 @@ Short answers for problems the team has already diagnosed. Each page links to th
 
 | Problem | Start here |
 |---------|------------|
+| Automerge verify rejects a known org member as `CONTRIBUTOR` | [Automerge rejects MEMBER as CONTRIBUTOR](automerge-author-association-contributor.md) |
 | `create-token` / OIDC failures on client runs | [create-token or OIDC failures](create-token-or-oidc-failures.md) |
 | No distribute PR or no Control Plane dashboard after registration | [Missing client template or Control Plane dashboard](missing-client-template-or-dashboard.md) |
 | Onboard agent never comments or opens PRs | [Onboard agent no comment or PRs](onboard-agent-no-comment-or-prs.md) |

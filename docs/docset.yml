@@ -40,6 +40,7 @@ toc:
       - folder: common-problems
         children:
           - file: index.md
+          - file: automerge-author-association-contributor.md
           - file: create-token-or-oidc-failures.md
           - file: missing-client-template-or-dashboard.md
           - file: onboard-agent-no-comment-or-prs.md

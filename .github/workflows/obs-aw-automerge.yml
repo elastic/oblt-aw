@@ -34,7 +34,8 @@ on:
 # Nested GH-AW autoapprove: empty github-token-policy → GITHUB_TOKEN for most
 # authors; Vault when author is github-actions[bot] (avoid self-APPROVE) or the
 # PR is from a fork (pull_request GITHUB_TOKEN is read-only for fork PRs).
-# Merge jobs mint OIDC ephemeral tokens when shared-token-policy is non-empty.
+# verify and merge mint OIDC ephemeral tokens when shared-token-policy is
+# non-empty (verify needs Vault + members:read for private-org MEMBER checks).
 permissions:
   contents: read
 
@@ -47,6 +48,8 @@ jobs:
     permissions:
       actions: read
       contents: read
+      # OIDC mint when shared-token-policy is set (org membership for MEMBER association).
+      id-token: write
       pull-requests: read
     outputs:
       proceed: ${{ steps.validate.outputs.proceed }}
@@ -117,6 +120,15 @@ jobs:
         working-directory: _oblt-aw
         run: npm ci
 
+      # Vault app can resolve private org membership (GITHUB_TOKEN cannot). Needed when
+      # consumer policy uses authors/forks author-association MEMBER.
+      - name: Create ephemeral GitHub token (configured policy)
+        id: create-token-explicit
+        if: ${{ inputs.shared-token-policy != '' }}
+        uses: elastic/oblt-actions/github/create-token@v1
+        with:
+          token-policy: ${{ inputs.shared-token-policy }}
+
       - name: Validate pull request for automerge
         id: validate
         uses: actions/github-script@v9
@@ -125,7 +137,7 @@ jobs:
           SHARED_TOKEN_POLICY: ${{ inputs.shared-token-policy }}
           AUTOMERGE_POLICY_JSON: ${{ steps.policy.outputs.automerge-policy-json }}
         with:
-          github-token: ${{ github.token }}
+          github-token: ${{ steps.create-token-explicit.outputs.token || github.token }}
           script: |
             const path = require('node:path');
             const { createRequire } = require('node:module');
