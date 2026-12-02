@@ -1,15 +1,23 @@
-# Non-dependency Automerge user journeys
+---
+navigation_title: Automerge any PR based on conditions
+description: Enable Automerge for any pull request when all-files and consumer policy conditions match — labels, authors, forks, paths, and weekdays.
+applies_to: {}
+---
+
+# Automerge any PR based on conditions
 
 ## Overview
 
-Use these journeys when you want Automerge for **non-dependency** pull requests (human or automation work that is not a Dependabot-style collection bump). That path needs:
+Use this guide when you want Automerge for **any** pull request whose paths and policy match your conditions — not only Dependabot-style collection bumps. Typical cases are risk-labeled human work or automation PRs outside a specific dependency collection.
+
+That path needs:
 
 1. Parent Automerge and the **All files (non-dependency)** collection (`all-files`) on the Control Plane dashboard.
-2. An effective trigger label on the PR — by default that is `oblt-aw/ai/merge-ready`. Optional consumer policy in root `apm.yml` only when you want extra labels, authors, or forks.
+2. An effective trigger label on the PR — by default that is `oblt-aw/ai/merge-ready`. Optional consumer policy in root `apm.yml` only when you want extra labels, authors, forks, paths, or weekdays.
 
-Control Plane only turns features on or off. Optional label, author, and fork rules live in your repository under `x-oblt-aw.<org>.workflows.automerge.policy` in `apm.yml`. Schema detail stays in [Choose Automerge dependency collections](automerge-services.md#consumer-policy-apmyml). Production pilot enablement is tracked in [#2571](https://github.com/elastic/oblt-aw/issues/2571).
+The **control plane** only turns features on or off. Optional label, author, fork, path, and weekday rules live in your repository under `x-oblt-aw.<org>.workflows.automerge.policy` in `apm.yml`. Schema detail stays in [Choose Automerge dependency collections](automerge-services.md#consumer-policy-apmyml). Production pilot enablement is tracked in [#2571](https://github.com/elastic/oblt-aw/issues/2571).
 
-Prefer a **specific** dependency collection when both that collection and `all-files` match the changed paths. Leave `all-files` off until you agree who may apply the trigger label (and any custom policy).
+Prefer a **specific** dependency collection when both that collection and `all-files` match the changed paths. For Dependabot-style bumps, start with [Automerge dependency PRs](automerge-dependency-prs.md). Leave `all-files` off until you agree who may apply the trigger label (and any custom policy).
 
 ```mermaid
 flowchart TD
@@ -165,6 +173,7 @@ Fix the failing gate, then re-run by labeling, synchronizing, or reopening the P
 
 ## Related
 
+- [Automerge dependency PRs](automerge-dependency-prs.md) — Dependabot-style bumps with parent + collection enablement
 - [Choose Automerge dependency collections](automerge-services.md) — collection catalogue and full policy schema
 - [Define local AI assets](local-ai-assets.md) — where `workflows.automerge.policy` lives
 - [Opt in or opt out of Automerge dependency collections](opt-in-opt-out.md) — dashboard checkboxes
