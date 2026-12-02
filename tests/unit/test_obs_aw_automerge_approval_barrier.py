@@ -27,6 +27,22 @@ def test_automerge_needs_successful_assert_approved_review() -> None:
     assert "needs.assert-approved-review.result == 'success'" in job_if
 
 
+def test_verify_mints_vault_token_for_membership_checks() -> None:
+    """Private org MEMBER association needs Vault + members:read, not GITHUB_TOKEN."""
+    jobs = _load_workflow()
+    verify = jobs["verify"]
+    perms = verify.get("permissions") or {}
+    assert perms.get("id-token") == "write"
+    steps = verify.get("steps") or []
+    mint = next(s for s in steps if s.get("id") == "create-token-explicit")
+    assert mint.get("if") == "${{ inputs.shared-token-policy != '' }}"
+    assert mint.get("uses") == "elastic/oblt-actions/github/create-token@v1"
+    validate = next(s for s in steps if s.get("id") == "validate")
+    assert validate.get("with", {}).get("github-token") == (
+        "${{ steps.create-token-explicit.outputs.token || github.token }}"
+    )
+
+
 def test_assert_approved_review_job_exists() -> None:
     jobs = _load_workflow()
     assert "assert-approved-review" in jobs

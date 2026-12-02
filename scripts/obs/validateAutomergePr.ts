@@ -16,8 +16,10 @@
 /**
  * Validates the triggering pull request for automerge (author policy, trigger
  * labels, draft/fork/ref rules, and non-empty shared-token-policy when the author is
- * github-actions[bot] so approve can use Vault instead of self-APPROVE). Required status
- * checks are enforced by GitHub when auto-merge is enabled, not here.
+ * github-actions[bot] so approve can use Vault instead of self-APPROVE). When policy
+ * allows MEMBER via author-association, private org members reported as CONTRIBUTOR
+ * are upgraded via GET /orgs/{org}/members/{user} (needs Vault + members:read).
+ * Required status checks are enforced by GitHub when auto-merge is enabled, not here.
  *
  * Control-plane bot logins live in `config/obs/allowed_pr_authors.json`, which Prelude
  * loads for ingress and `scripts/sync_allowed_pr_authors_bots.py` syncs onto static GH-AW
@@ -261,6 +263,73 @@ async function resolveLatestLabelAppliers(github, args) {
 
 module.exports.resolveLatestLabelAppliers = resolveLatestLabelAppliers;
 
+/**
+ * Whether any author-association gate in the policy accepts MEMBER.
+ * @param {{ authors?: { mode?: string, authorAssociations?: string[] }, forks?: { mode?: string, authorAssociations?: string[] } }} policy
+ */
+function policyAcceptsMemberAssociation(policy) {
+  const lists = [];
+  if (policy?.authors?.mode === 'author-association') {
+    lists.push(policy.authors.authorAssociations || []);
+  }
+  if (policy?.forks?.mode === 'author-association') {
+    lists.push(policy.forks.authorAssociations || []);
+  }
+  return lists.some((items) =>
+    items.some((item) => String(item).toUpperCase() === 'MEMBER')
+  );
+}
+
+/**
+ * GITHUB_TOKEN often reports CONTRIBUTOR for private org members. When the
+ * consumer policy allows MEMBER, re-check org membership with the current
+ * token (Vault with members:read when minted). Non-members and tokens that
+ * cannot see membership keep the reported association.
+ *
+ * @param {{ rest: { orgs: { checkMembershipForUser: Function } } }} github
+ * @param {{ org: string, username: string, reportedAssociation: string, policy: object, core: { info: Function }, prNumber: number }} args
+ * @returns {Promise<string>}
+ */
+async function resolveEffectiveAuthorAssociation(github, args) {
+  const reported = String(args.reportedAssociation || '');
+  const reportedUpper = reported.toUpperCase();
+  if (reportedUpper === 'MEMBER' || reportedUpper === 'OWNER') {
+    return reportedUpper || reported;
+  }
+  const username = String(args.username || '').trim();
+  if (!username || !policyAcceptsMemberAssociation(args.policy)) {
+    return reported;
+  }
+  try {
+    await github.rest.orgs.checkMembershipForUser({
+      org: args.org,
+      username,
+    });
+    args.core.info(
+      `PR #${args.prNumber}: upgraded author_association '${reported}' → 'MEMBER' via org membership check`
+    );
+    return 'MEMBER';
+  } catch (err) {
+    const status =
+      err && typeof err === 'object' && 'status' in err
+        ? Number(/** @type {{ status?: number }} */ (err).status)
+        : undefined;
+    if (status === 404) {
+      return reported;
+    }
+    const detail = status != null ? `HTTP ${status}` : 'unknown error';
+    args.core.info(
+      `PR #${args.prNumber}: org membership check unavailable (${detail}); ` +
+        `using association='${reported}'`
+    );
+    return reported;
+  }
+}
+
+module.exports.policyAcceptsMemberAssociation = policyAcceptsMemberAssociation;
+module.exports.resolveEffectiveAuthorAssociation =
+  resolveEffectiveAuthorAssociation;
+
 module.exports.run = async function run({
   github,
   context,
@@ -319,7 +388,14 @@ module.exports.run = async function run({
 
   const authorRaw = pr.user?.login || '';
   const author = normalizePrAuthorLogin(authorRaw);
-  const authorAssociation = String(pr.author_association || '');
+  const authorAssociation = await resolveEffectiveAuthorAssociation(github, {
+    org: owner,
+    username: authorRaw,
+    reportedAssociation: String(pr.author_association || ''),
+    policy: effectivePolicy,
+    core,
+    prNumber,
+  });
   const isControlPlaneBot = ALLOWED_PR_AUTHORS.has(author);
 
   if (

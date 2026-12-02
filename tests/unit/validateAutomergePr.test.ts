@@ -21,6 +21,8 @@ const {
   run,
   normalizePrAuthorLogin,
   isAllowedPrAuthor,
+  policyAcceptsMemberAssociation,
+  resolveEffectiveAuthorAssociation,
 } = require('../../scripts/obs/validateAutomergePr.ts');
 
 function makeCore() {
@@ -486,6 +488,11 @@ test('validateAutomergePr allows MEMBER author when authors.mode is author-assoc
           }),
         }),
       },
+      orgs: {
+        checkMembershipForUser: async () => {
+          throw new Error('should not call membership when already MEMBER');
+        },
+      },
     },
   };
   const r = await run({
@@ -501,6 +508,171 @@ test('validateAutomergePr allows MEMBER author when authors.mode is author-assoc
     },
   });
   assert.equal(r.ok, true);
+});
+
+test('policyAcceptsMemberAssociation detects MEMBER in authors or forks gates', () => {
+  assert.equal(policyAcceptsMemberAssociation({}), false);
+  assert.equal(
+    policyAcceptsMemberAssociation({
+      authors: { mode: 'allow-list', authorAssociations: ['MEMBER'] },
+    }),
+    false
+  );
+  assert.equal(
+    policyAcceptsMemberAssociation({
+      authors: {
+        mode: 'author-association',
+        authorAssociations: ['OWNER'],
+      },
+    }),
+    false
+  );
+  assert.equal(
+    policyAcceptsMemberAssociation({
+      authors: {
+        mode: 'author-association',
+        authorAssociations: ['MEMBER', 'OWNER'],
+      },
+    }),
+    true
+  );
+  assert.equal(
+    policyAcceptsMemberAssociation({
+      forks: {
+        mode: 'author-association',
+        authorAssociations: ['MEMBER'],
+      },
+    }),
+    true
+  );
+});
+
+test('resolveEffectiveAuthorAssociation upgrades CONTRIBUTOR when org member', async () => {
+  const { core, infoMessages } = makeCore();
+  const github = {
+    rest: {
+      orgs: {
+        checkMembershipForUser: async () => ({}),
+      },
+    },
+  };
+  const association = await resolveEffectiveAuthorAssociation(github, {
+    org: 'elastic',
+    username: 'syscl',
+    reportedAssociation: 'CONTRIBUTOR',
+    policy: {
+      authors: {
+        mode: 'author-association',
+        authorAssociations: ['MEMBER', 'OWNER'],
+      },
+    },
+    core,
+    prNumber: 529,
+  });
+  assert.equal(association, 'MEMBER');
+  assert.ok(
+    infoMessages.some((msg) => msg.includes("upgraded author_association"))
+  );
+});
+
+test('resolveEffectiveAuthorAssociation keeps CONTRIBUTOR when not an org member', async () => {
+  const { core } = makeCore();
+  const err = Object.assign(new Error('Not Found'), { status: 404 });
+  const github = {
+    rest: {
+      orgs: {
+        checkMembershipForUser: async () => {
+          throw err;
+        },
+      },
+    },
+  };
+  const association = await resolveEffectiveAuthorAssociation(github, {
+    org: 'elastic',
+    username: 'outsider',
+    reportedAssociation: 'CONTRIBUTOR',
+    policy: {
+      authors: {
+        mode: 'author-association',
+        authorAssociations: ['MEMBER'],
+      },
+    },
+    core,
+    prNumber: 1,
+  });
+  assert.equal(association, 'CONTRIBUTOR');
+});
+
+test('resolveEffectiveAuthorAssociation keeps reported value when membership API denied', async () => {
+  const { core, infoMessages } = makeCore();
+  const err = Object.assign(new Error('Forbidden'), { status: 403 });
+  const github = {
+    rest: {
+      orgs: {
+        checkMembershipForUser: async () => {
+          throw err;
+        },
+      },
+    },
+  };
+  const association = await resolveEffectiveAuthorAssociation(github, {
+    org: 'elastic',
+    username: 'syscl',
+    reportedAssociation: 'CONTRIBUTOR',
+    policy: {
+      authors: {
+        mode: 'author-association',
+        authorAssociations: ['MEMBER'],
+      },
+    },
+    core,
+    prNumber: 2,
+  });
+  assert.equal(association, 'CONTRIBUTOR');
+  assert.ok(
+    infoMessages.some((msg) => msg.includes('org membership check unavailable'))
+  );
+});
+
+test('validateAutomergePr allows private org member reported as CONTRIBUTOR', async () => {
+  const { core, infoMessages } = makeCore();
+  const github = {
+    rest: {
+      pulls: {
+        get: async () => ({
+          data: basePr({
+            user: { login: 'syscl' },
+            author_association: 'CONTRIBUTOR',
+          }),
+        }),
+      },
+      orgs: {
+        checkMembershipForUser: async ({ org, username }) => {
+          assert.equal(org, 'elastic');
+          assert.equal(username, 'syscl');
+          return {};
+        },
+      },
+    },
+  };
+  const r = await run({
+    github,
+    context: { repo: { owner: 'elastic', repo: 'r' } },
+    prNumber: 529,
+    core,
+    policy: {
+      authors: {
+        mode: 'author-association',
+        'author-associations': ['MEMBER', 'OWNER'],
+      },
+    },
+  });
+  assert.equal(r.ok, true);
+  assert.ok(
+    infoMessages.some((msg) =>
+      msg.includes("upgraded author_association 'CONTRIBUTOR' → 'MEMBER'")
+    )
+  );
 });
 
 test('validateAutomergePr still rejects untrusted fork under author-association policy', async () => {
