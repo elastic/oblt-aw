@@ -64,7 +64,7 @@ For further details, see [Enable or disable an agentic workflow](user-guide/enab
 
 Browse by what you want to automate: [Agentic workflow catalog by outcome](knowledge-base/agentic-workflows/by-outcome.md).
 
-For Automerge dependency collections: [Choose Automerge dependency collections](user-guide/automerge-services.md).
+For Automerge dependency PRs: [Automerge dependency PRs](user-guide/automerge-dependency-prs.md). For condition-based Automerge: [Automerge any PR based on conditions](user-guide/automerge-user-journeys.md). Collection catalogue: [Choose Automerge dependency collections](user-guide/automerge-services.md).
 
 To customize agent instructions or setup, or to run your own scheduled automations: [Customize in your repository (BYO)](user-guide/index.md#customize-in-your-repository-byo).
 

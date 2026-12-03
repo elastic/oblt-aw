@@ -24,7 +24,7 @@ Required status checks are **not** queried in `verify`; branch protection and th
 
 Ingress selects which events dispatch here; see [Automerge routing](../routing/automerge-routing.md).
 
-If you are choosing which dependency collections to enroll, start with [Automerge dependency collections](../user-guide/automerge-services.md).
+If you want an end-to-end dependency Automerge how-to, start with [Automerge dependency PRs](../user-guide/automerge-dependency-prs.md). For condition-based (`all-files`) Automerge, see [Automerge any PR based on conditions](../user-guide/automerge-user-journeys.md). Collection catalogue: [Automerge dependency collections](../user-guide/automerge-services.md).
 
 ## Prerequisites
 
