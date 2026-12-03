@@ -26,7 +26,10 @@ const {
   loadCollectionsConfig,
   parseEnabledWorkflowsJson,
 } = require('./classifyAutomergeDependencyCollection.ts');
-const { parseAutomergePolicyJson } = require('./automergePolicy.ts');
+const {
+  filesTouchCodeownersPaths,
+  parseAutomergePolicyJson,
+} = require('./automergePolicy.ts');
 
 /**
  * @param {import('@octokit/rest').Octokit} github
@@ -132,6 +135,7 @@ module.exports.run = async function run({
     allowed: false,
     collectionId,
     validatedHeadSha: '',
+    codeownersEnforcement: false,
   });
 
   if (typeof prNumber !== 'number' || !Number.isFinite(prNumber)) {
@@ -149,8 +153,12 @@ module.exports.run = async function run({
   }
 
   let pathPolicy = { allow: [], deny: [] };
+  /** @type {string[]} */
+  let codeownersPaths = [];
   try {
-    pathPolicy = parseAutomergePolicyJson(policyJson).paths;
+    const policy = parseAutomergePolicyJson(policyJson);
+    pathPolicy = policy.paths;
+    codeownersPaths = policy.requiredApprovals?.codeownersPaths || [];
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     core.info(
@@ -256,6 +264,10 @@ module.exports.run = async function run({
   }
 
   const { filenames, pathPolicyNames } = splitFileNamesForGates(listedFiles);
+  const codeownersEnforcement = filesTouchCodeownersPaths(
+    pathPolicyNames,
+    codeownersPaths
+  );
   const outcome = classifyChangedFiles(
     filenames,
     collections,
@@ -268,11 +280,17 @@ module.exports.run = async function run({
     core.info(
       `PR #${prNumber}: dependency collection '${outcome.collectionId}' is enabled for automerge at ${headAfter}`
     );
+    if (codeownersEnforcement) {
+      core.info(
+        `PR #${prNumber}: required-approvals.codeowners-paths matched; merge will skip Vault bypass`
+      );
+    }
     await removeGateCommentIfPresent(github, owner, repo, prNumber);
     return {
       allowed: true,
       collectionId: outcome.collectionId,
       validatedHeadSha: headAfter,
+      codeownersEnforcement,
     };
   }
 
