@@ -341,6 +341,76 @@ def test_squash_merge_at_sha_binds_expected_sha(tmp_path: pathlib.Path) -> None:
     assert "MERGE_RESULT=merged" in result.stdout
 
 
+def test_merge_at_sha_passes_configured_merge_method(tmp_path: pathlib.Path) -> None:
+    """Optional 5th arg must reach gh api -f merge_method=."""
+    seen = tmp_path / "merge-args.txt"
+    reviews = _approved_reviews_json(head_sha=_VALID_SHA)
+    timeline = (
+        '[{"event":"labeled","label":{"name":"oblt-aw/ai/merge-ready"},'
+        '"actor":{"login":"' + _APPROVER + '"}}]'
+    )
+    script = textwrap.dedent(
+        """\
+        #!/usr/bin/env bash
+        set -euo pipefail
+        if [[ "$*" == *"--jq"* && "$*" == *".head.sha"* ]]; then
+          printf '%s\\n' __HEAD_SHA__
+          exit 0
+        fi
+        if [[ "$*" == *"--jq"* && "$*" == *".labels"* ]]; then
+          printf '%s\\n' __LABELS__
+          exit 0
+        fi
+        if [[ "${1:-}" == "api" && "${2:-}" == *"/reviews"* ]]; then
+          printf '%s\\n' __REVIEWS__
+          exit 0
+        fi
+        if [[ "$*" == *"/timeline"* ]]; then
+          printf '%s\\n' __TIMELINE__
+          exit 0
+        fi
+        if [[ "$*" == *"pulls/"*"/merge"* ]]; then
+          printf '%s\\n' "$*" > __SEEN__
+          if [[ "$*" != *"merge_method=merge"* ]]; then
+            echo "expected merge_method=merge; got: $*" >&2
+            exit 2
+          fi
+          if [[ "$*" != *"sha=__HEAD_SHA__"* ]]; then
+            echo "merge must bind asserted sha; got: $*" >&2
+            exit 2
+          fi
+          echo '{"merged":true}'
+          exit 0
+        fi
+        echo "unexpected gh args: $*" >&2
+        exit 99
+        """
+    )
+    script = (
+        script.replace("__HEAD_SHA__", _VALID_SHA)
+        .replace("__LABELS__", shlex.quote(_MERGE_READY_LABELS_JQ))
+        .replace("__REVIEWS__", shlex.quote(reviews))
+        .replace("__TIMELINE__", shlex.quote(timeline))
+        .replace("__SEEN__", shlex.quote(str(seen)))
+    )
+    env = _install_fake_gh(tmp_path, script)
+    result = _bash_merge(f"{_squash()} merge", env=env)
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "MERGE_RESULT=merged" in result.stdout
+    assert "merge_method=merge" in seen.read_text(encoding="utf-8")
+
+
+def test_merge_at_sha_rejects_invalid_merge_method(tmp_path: pathlib.Path) -> None:
+    env = _install_fake_gh(
+        tmp_path,
+        _fake_gh_squash_script(head_sha=_VALID_SHA, allow_merge=False),
+    )
+    result = _bash_merge(f"{_squash()} fast-forward", env=env)
+    assert result.returncode == 1
+    assert "MERGE_RESULT=merge_failed" in result.stdout
+    assert "Invalid merge method" in result.stderr
+
+
 def test_squash_merge_at_sha_rejects_head_drift(tmp_path: pathlib.Path) -> None:
     env = _install_fake_gh(
         tmp_path,

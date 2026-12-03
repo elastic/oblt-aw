@@ -169,7 +169,27 @@ Fix the failing gate, then re-run by labeling, synchronizing, or reopening the P
 | On | Off | any | Collection gate skip (unless a specific enabled collection matches instead) |
 | On | On | Missing | Verify skip (no approve/merge) |
 | On | On | Present, checks pending | Approve, then arm / deferred merge |
-| On | On | Present, merge API ready | Approve + squash-merge |
+| On | On | Present, merge API ready | Approve + merge (default squash; see `merge-method` in [consumer policy](automerge-services.md#consumer-policy-apmyml)) |
+
+### Use a merge commit for main→staging syncs
+
+Goal: keep Dependabot/Renovate on squash while a scoped sync PR uses a merge commit so staging retains main’s history.
+
+1. Allow merge commits on the target branch in GitHub settings (branch protection / allowed merge methods). Automerge fails closed if GitHub rejects the method.
+2. In root `apm.yml`, under `workflows.automerge.policy`, set rules such as:
+
+```yaml
+policy:
+  merge-method:
+    default: squash
+    rules:
+      - when:
+          base-branch: "^staging$"
+          head-branch: "^sync/main-into-staging"
+        method: merge
+```
+
+You can also match on `trigger-labels`, `authors`, or a `title` regex. Rules are first-match; everything else stays on `default` (squash).
 
 ## Related
 

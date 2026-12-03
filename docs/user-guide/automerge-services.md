@@ -114,6 +114,13 @@ x-oblt-aw:
             deny:
               - "**/*.go"
               - helm/**
+          merge-method:                # optional; default squash
+            default: squash
+            rules:
+              - when:
+                  base-branch: "^staging$"
+                  head-branch: "^sync/main-into-staging"
+                method: merge
 ```
 
 - **Trigger labels:** `oblt-aw/ai/merge-ready` is always effective. Listed labels are added; omitting merge-ready does not remove it. Who applies the label ([Dependency Review](dependency-review.md), a repository classifier / bridge, or a maintainer) is up to the repository unless `label-actors` is set.
@@ -122,8 +129,9 @@ x-oblt-aw:
 - **Forks:** Default `disabled` keeps same-repo only. `author-association` allows forks when association matches (for example Elastic employee forks with `MEMBER` / `OWNER`).
 - **Allowed days of week:** Optional list of lowercase English weekday names (`monday` … `sunday`). Evaluated in **UTC** at merge time (and again on the deferred path). Omitted or empty means every day. Unknown names or a non-list value fail policy resolve closed. On a blocked day, Automerge can still approve and arm the PR; merge waits until an allowed UTC day.
 - **Paths (all-files only):** Optional `paths.allow` and `paths.deny` globs. When `all-files` is the matched collection, every changed file (and any rename `previous_filename`) must match `allow` (if set) and none may match `deny` (`deny` wins). Globs support only `*` and `**` (same as collection `file-glob`); `?` and character classes are rejected. Omitted or empty lists leave path scope unrestricted. An invalid `paths` block (unknown keys, blank entries, unsupported syntax) fails closed. Specific dependency collections ignore this block.
-- **Defaults when `policy` is omitted:** merge-ready only, no label-actor gate, forks disabled, authors allow-list with no extras (today’s bot path), no path restriction, all UTC weekdays allowed.
-- **CODEOWNERS / merge queue:** Automerge still squash-merges over REST as the Vault app when `shared-token-policy` is set (bypass classic BP / rulesets). It does not enqueue into a merge queue.
+- **Merge method:** Optional. REST merge uses `squash` unless you set `merge-method`. `default` is `squash`, `merge`, or `rebase`. `rules` are evaluated in order; the first match wins. Each rule needs `method` and a non-empty `when` with one or more of `base-branch` / `head-branch` / `title` (regex), `trigger-labels`, or `authors` (exact logins). Listed matchers in a rule are AND; within `authors` or `trigger-labels`, any entry matches. Unmatched PRs keep `default`. Invalid config fails policy resolve closed. If GitHub rejects the chosen method (branch protection / allowed merge methods), Automerge fails closed and does not try another method.
+- **Defaults when `policy` is omitted:** merge-ready only, no label-actor gate, forks disabled, authors allow-list with no extras (today’s bot path), no path restriction, all UTC weekdays allowed, squash merge.
+- **CODEOWNERS / merge queue:** Automerge merges over REST as the Vault app when `shared-token-policy` is set (bypass classic BP / rulesets), using the resolved merge method. It does not enqueue into a merge queue.
 
 See also [Automerge dependency PRs](automerge-dependency-prs.md), [Automerge any PR based on conditions](automerge-user-journeys.md), [Local AI assets](local-ai-assets.md), and [Automerge routing](../routing/automerge-routing.md).
 
