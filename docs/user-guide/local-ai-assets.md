@@ -27,7 +27,7 @@ Under `x-oblt-aw.<org-key>`, each org block needs a `common` section. Optional `
 | Setup shell | `setup-commands` and optional `setup-commands-file` | Runs in the consumer checkout before the agent engine |
 | Agent model | `inputs.model` | Overrides the framework default for in-repo locks (see [Choose a model](#choose-a-model-for-your-workflow)) |
 | Workflow inputs | other keys under `inputs` | Overrides platform inputs per key (for example `lookback-window` for autodoc or `buildkite-log-tail-lines` for the Buildkite detective) |
-| Automerge policy | `workflows.automerge.policy` | Extra trigger labels, author mode, fork mode, optional `all-files` path allow/deny, and optional UTC weekday allow-list for Automerge verify/approve (see [Automerge services](automerge-services.md#consumer-policy-apmyml); journeys: [Non-dependency Automerge user journeys](automerge-user-journeys.md)) |
+| Automerge policy | `workflows.automerge.policy` | Extra trigger labels, author mode, fork mode, optional `all-files` path allow/deny, and optional UTC weekday allow-list for Automerge verify/approve (see [Automerge services](automerge-services.md#consumer-policy-apmyml); condition journeys: [Automerge any PR based on conditions](automerge-user-journeys.md)) |
 | Dependency Review policy | `workflows.dependency-review.policy` | `max-merge-ready-risk` ceiling for `oblt-aw/ai/merge-ready` (`low`, `low-to-moderate`, `moderate`; default when omitted: `low-to-moderate`) |
 | APM packages | top-level `dependencies.apm` | Installed with `apm install` when `apm.yml` is present |
 

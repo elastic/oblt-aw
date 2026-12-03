@@ -9,7 +9,7 @@
 
 You enable it from the Control Plane dashboard. The **framework** owns the route, agent lock, and labeling rules. The **control plane** only gates whether it runs for your repository.
 
-Dependency Review does **not** merge the PR. Automerge (separate enablement) can use the merge-ready label later. See [Choose Automerge dependency collections](automerge-services.md).
+Dependency Review does **not** merge the PR. Automerge (separate enablement) can use the merge-ready label later. End-to-end Automerge for dependency bots: [Automerge dependency PRs](automerge-dependency-prs.md). Collection catalogue: [Choose Automerge dependency collections](automerge-services.md).
 
 ```mermaid
 flowchart TD
@@ -83,7 +83,7 @@ If the agent run succeeds but produces no analysis `comment_id`, a control-plane
 | Automerge parent (`obs:automerge`) | Turns Automerge on for the repository |
 | Automerge collection (for example `obs:automerge:github-actions`) | Allows that file collection to proceed |
 
-Dependency Review can label a PR even when Automerge is off. Automerge still needs the parent toggle, a matching collection, and its own validation path. Collection meanings: [Choose Automerge dependency collections](automerge-services.md). Dashboard opt-in: [Opt in or opt out of Automerge dependency collections](opt-in-opt-out.md).
+Dependency Review can label a PR even when Automerge is off. Automerge still needs the parent toggle, a matching collection, and its own validation path. How-to: [Automerge dependency PRs](automerge-dependency-prs.md). Collection meanings: [Choose Automerge dependency collections](automerge-services.md). Dashboard opt-in: [Opt in or opt out of Automerge dependency collections](opt-in-opt-out.md).
 
 ## Troubleshooting
 
@@ -100,5 +100,6 @@ Dependency Review can label a PR even when Automerge is off. Automerge still nee
 - Workflow wrapper: [obs-aw-dependency-review](../workflows/obs-aw-dependency-review.md)
 - Routing: [Dependency Review routing](../routing/dependency-review-routing.md)
 - Catalog entry: [Agentic workflow catalog by outcome](../knowledge-base/agentic-workflows/by-outcome.md)
+- Automerge dependency how-to: [Automerge dependency PRs](automerge-dependency-prs.md)
 - Automerge collections: [Choose Automerge dependency collections](automerge-services.md)
 - Local override contract: [Dependency Review policy (`max-merge-ready-risk`)](local-ai-assets.md#dependency-review-policy-max-merge-ready-risk)
