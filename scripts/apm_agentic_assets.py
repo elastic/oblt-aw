@@ -561,6 +561,7 @@ _AUTOMERGE_POLICY_KNOWN_KEYS = frozenset(
         "forks",
         "label-actors",
         "paths",
+        "required-approvals",
         "trigger-labels",
     }
 )
@@ -604,10 +605,16 @@ def default_automerge_policy() -> dict[str, Any]:
         },
         # Empty means unrestricted (all UTC weekdays).
         "allowed-days-of-week": [],
+        # Empty logins / codeowners-paths means no extra external approval gates.
+        "required-approvals": {
+            "logins": [],
+            "codeowners-paths": [],
+        },
     }
 
 
 _AUTOMERGE_PATH_KNOWN_KEYS = frozenset({"allow", "deny"})
+_AUTOMERGE_REQUIRED_APPROVALS_KNOWN_KEYS = frozenset({"codeowners-paths", "logins"})
 _UNSUPPORTED_PATH_GLOB_CHARS = frozenset("?[]")
 
 
@@ -615,39 +622,38 @@ def _assert_supported_path_glob(pattern: str, *, field_name: str) -> None:
     """Path globs only support ``*`` and ``**`` (same as collection file-glob)."""
     if any(ch in pattern for ch in _UNSUPPORTED_PATH_GLOB_CHARS):
         raise ValueError(
-            f"paths.{field_name} pattern {pattern!r} uses unsupported glob syntax "
+            f"{field_name} pattern {pattern!r} uses unsupported glob syntax "
             "(only * and ** are supported)"
         )
 
 
 def _normalize_path_glob_list(raw: Any, *, field_name: str, present: bool) -> list[str]:
     """
-    Normalize a path glob list under ``paths``.
+    Normalize a path glob list (``paths.*`` or ``required-approvals.codeowners-paths``).
 
-    Omitted or ``[]`` means unrestricted for that list. Any non-list value,
+    Omitted or ``[]`` means unrestricted / empty for that list. Any non-list value,
     blank entry, unsupported syntax, or non-string entry raises (fail closed).
+    ``field_name`` is the full dotted key used in error messages.
     """
     if not present:
         return []
     if not isinstance(raw, list):
         raise TypeError(
-            f"paths.{field_name} must be an array of glob strings, or omitted / []"
+            f"{field_name} must be an array of glob strings, or omitted / []"
         )
     seen: set[str] = set()
     out: list[str] = []
     for item in raw:
         if not isinstance(item, str):
             raise TypeError(
-                f"paths.{field_name} entries must be strings; got {type(item).__name__}"
+                f"{field_name} entries must be strings; got {type(item).__name__}"
             )
         if item != item.strip():
             raise ValueError(
-                f"paths.{field_name} entries must not have leading or trailing whitespace"
+                f"{field_name} entries must not have leading or trailing whitespace"
             )
         if not item:
-            raise ValueError(
-                f"paths.{field_name} entries must be non-empty glob strings"
-            )
+            raise ValueError(f"{field_name} entries must be non-empty glob strings")
         _assert_supported_path_glob(item, field_name=field_name)
         if item in seen:
             continue
@@ -671,10 +677,10 @@ def _normalize_paths_policy(raw: Any, *, present: bool) -> dict[str, list[str]]:
         )
     return {
         "allow": _normalize_path_glob_list(
-            raw.get("allow"), field_name="allow", present="allow" in raw
+            raw.get("allow"), field_name="paths.allow", present="allow" in raw
         ),
         "deny": _normalize_path_glob_list(
-            raw.get("deny"), field_name="deny", present="deny" in raw
+            raw.get("deny"), field_name="paths.deny", present="deny" in raw
         ),
     }
 
@@ -713,6 +719,78 @@ def _normalize_allowed_days_of_week(raw: Any, *, present: bool) -> list[str]:
         seen.add(day)
         out.append(day)
     return out
+
+
+def _normalize_review_login(login: str) -> str:
+    """Map GraphQL ``app/<slug>`` to REST ``<slug>[bot]``; otherwise keep as-is."""
+    if login.lower().startswith("app/"):
+        slug = login[4:]
+        if not slug:
+            raise ValueError(
+                "required-approvals.logins entries must not be blank after app/ normalization"
+            )
+        return f"{slug}[bot]"
+    return login
+
+
+def _normalize_required_approval_logins(raw: Any, *, present: bool) -> list[str]:
+    """Normalize required review logins; invalid shapes raise (fail closed)."""
+    if not present:
+        return []
+    if not isinstance(raw, list):
+        raise TypeError(
+            "required-approvals.logins must be an array of login strings, or omitted / []"
+        )
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in raw:
+        if not isinstance(item, str):
+            raise TypeError(
+                "required-approvals.logins entries must be strings; "
+                f"got {type(item).__name__}"
+            )
+        if item != item.strip():
+            raise ValueError(
+                "required-approvals.logins entries must not have leading or trailing whitespace"
+            )
+        if not item:
+            raise ValueError(
+                "required-approvals.logins entries must be non-empty login strings"
+            )
+        normalized = _normalize_review_login(item)
+        if normalized in seen:
+            continue
+        seen.add(normalized)
+        out.append(normalized)
+    return out
+
+
+def _normalize_required_approvals(raw: Any, *, present: bool) -> dict[str, list[str]]:
+    """Normalize ``required-approvals``; invalid shapes raise (fail closed)."""
+    if not present:
+        return {"logins": [], "codeowners-paths": []}
+    if not isinstance(raw, dict):
+        raise TypeError(
+            "required-approvals must be a mapping with optional logins / "
+            "codeowners-paths arrays"
+        )
+    unknown = sorted(set(raw) - _AUTOMERGE_REQUIRED_APPROVALS_KNOWN_KEYS)
+    if unknown:
+        raise ValueError(
+            "required-approvals contains unknown key(s): "
+            + ", ".join(unknown)
+            + " (expected codeowners-paths, logins)"
+        )
+    return {
+        "logins": _normalize_required_approval_logins(
+            raw.get("logins"), present="logins" in raw
+        ),
+        "codeowners-paths": _normalize_path_glob_list(
+            raw.get("codeowners-paths"),
+            field_name="required-approvals.codeowners-paths",
+            present="codeowners-paths" in raw,
+        ),
+    }
 
 
 def normalize_automerge_policy(raw: Any) -> dict[str, Any]:
@@ -763,6 +841,9 @@ def normalize_automerge_policy(raw: Any) -> dict[str, Any]:
     allowed_days = _normalize_allowed_days_of_week(
         raw.get("allowed-days-of-week"), present=days_present
     )
+    required_approvals = _normalize_required_approvals(
+        raw.get("required-approvals"), present="required-approvals" in raw
+    )
 
     result: dict[str, Any] = {
         "trigger-labels": trigger_labels,
@@ -777,6 +858,7 @@ def normalize_automerge_policy(raw: Any) -> dict[str, Any]:
         },
         "allowed-days-of-week": allowed_days,
         "paths": paths,
+        "required-approvals": required_approvals,
     }
 
     if "label-actors" in raw:
@@ -868,6 +950,15 @@ def format_automerge_policy_instructions(policy: dict[str, Any]) -> str:
         ", ".join(f"`{name}`" for name in paths.get("deny") or []) or "_(none)_"
     )
 
+    required = policy.get("required-approvals") or {}
+    required_logins = (
+        ", ".join(f"`{name}`" for name in required.get("logins") or []) or "_(none)_"
+    )
+    required_codeowners_paths = (
+        ", ".join(f"`{name}`" for name in required.get("codeowners-paths") or [])
+        or "_(none)_"
+    )
+
     return "\n".join(
         [
             "## Effective Automerge Policy",
@@ -889,12 +980,15 @@ def format_automerge_policy_instructions(policy: dict[str, Any]) -> str:
             f"- **All-files path allow**: {paths_allow}",
             f"- **All-files path deny**: {paths_deny}",
             f"- **Allowed days of week (UTC, merge-only)**: {allowed_days}",
+            f"- **Required approval logins (merge-only)**: {required_logins}",
+            f"- **CODEOWNERS-enforced paths (merge-only)**: {required_codeowners_paths}",
             "",
             "Approve when the PR matches this policy (labels/authors/forks), is not",
             "draft, and head ref differs from base ref. Do **not** withhold approval",
-            "because of ``allowed-days-of-week`` — that gate is enforced at merge",
-            "time so a blocked UTC day can still get an APPROVED review and arm",
-            "for deferred merge on an allowed day.",
+            "because of ``allowed-days-of-week``, ``required-approvals.logins``, or",
+            "``required-approvals.codeowners-paths`` — those gates are enforced at",
+            "merge time so a blocked UTC day or pending external approval can still",
+            "get an APPROVED review and arm for deferred merge.",
         ]
     )
 

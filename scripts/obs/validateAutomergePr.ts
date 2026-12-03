@@ -48,6 +48,7 @@ function fallbackDefaultAutomergePolicy() {
     forks: { mode: 'disabled', authorAssociations: [] },
     authors: { mode: 'allow-list', allowList: [], authorAssociations: [] },
     paths: { allow: [], deny: [] },
+    requiredApprovals: { logins: [], codeownersPaths: [] },
     labelActors: { allow: [] },
     allowedDaysOfWeek: [],
   };
@@ -279,6 +280,7 @@ module.exports.run = async function run({
     triggerLabels: [],
     labelActorsAllow: [],
     allowedDaysOfWeek: [],
+    requiredApprovalLogins: [],
   };
 
   if (typeof prNumber !== 'number' || !Number.isFinite(prNumber)) {
@@ -303,12 +305,15 @@ module.exports.run = async function run({
   const labelActorsAllow = effectivePolicy.labelActors?.allow || [];
   const when = now instanceof Date ? now : new Date();
   const allowedDaysOfWeek = effectivePolicy.allowedDaysOfWeek || [];
+  const requiredApprovalLogins =
+    effectivePolicy.requiredApprovals?.logins || [];
   const failResult = {
     ok: false,
     weekdayOk: false,
     triggerLabels: effectivePolicy.triggerLabels,
     labelActorsAllow,
     allowedDaysOfWeek,
+    requiredApprovalLogins,
   };
 
   const { data: pr } = await github.rest.pulls.get({
@@ -420,5 +425,6 @@ module.exports.run = async function run({
     triggerLabels: effectivePolicy.triggerLabels,
     labelActorsAllow,
     allowedDaysOfWeek,
+    requiredApprovalLogins,
   };
 };
