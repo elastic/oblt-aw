@@ -87,10 +87,16 @@ class TestAutomergeAutoapproveWrapperLockWiring:
         assert RESOLVE_JOB in needs, (
             f"{AGENT_JOB} must need {RESOLVE_JOB} so needs.*.outputs resolve at runtime"
         )
+        instructions = with_block.get("additional-instructions") or ""
         assert (
-            with_block.get("additional-instructions")
-            == "${{ needs.resolve-apm-assets.outputs.resolved-additional-instructions }}"
-        )
+            "${{ needs.resolve-apm-assets.outputs.resolved-additional-instructions }}"
+            in instructions
+        ), f"{AGENT_JOB} must forward resolved additional-instructions"
+        assert "Verified org membership (from control-plane verify)" in instructions
+        assert "needs.verify.outputs.verified-org-member" in instructions
+        assert "needs.verify.outputs.pr-author-login" in instructions
+        assert "needs.verify.outputs.pr-head-sha" in instructions
+        assert "needs.verify.outputs.reported-author-association" in instructions
         assert with_block.get("github-token-policy") == (
             "${{ (github.event.pull_request.user.login == 'github-actions[bot]' "
             "|| github.event.pull_request.head.repo.full_name != github.repository) "
