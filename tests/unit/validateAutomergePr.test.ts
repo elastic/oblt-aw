@@ -1027,3 +1027,67 @@ test('validateAutomergePr leaves human marker quote untouched when removing bot 
   assert.equal(comments[0].id, 1);
   assert.equal(comments[0].user.login, 'human-debugger');
 });
+
+test('validateAutomergePr resolves merge-method from policy rules', async () => {
+  const { core, infoMessages } = makeCore();
+  const github = {
+    rest: {
+      pulls: {
+        get: async () => ({
+          data: basePr({
+            title: 'Sync main into staging',
+            head: {
+              sha: 'abc',
+              repo: { full_name: 'elastic/r' },
+              ref: 'sync/main-into-staging',
+            },
+            base: { repo: { full_name: 'elastic/r' }, ref: 'staging' },
+          }),
+        }),
+      },
+    },
+  };
+  const r = await run({
+    github,
+    context: { repo: { owner: 'elastic', repo: 'r' } },
+    prNumber: 91,
+    core,
+    policy: {
+      'merge-method': {
+        default: 'squash',
+        rules: [
+          {
+            when: {
+              'base-branch': '^staging$',
+              'head-branch': '^sync/main-into-staging',
+            },
+            method: 'merge',
+          },
+        ],
+      },
+    },
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.mergeMethod, 'merge');
+  assert.ok(
+    infoMessages.some((msg) => msg.includes('merge-method=merge')),
+    infoMessages.join('\n')
+  );
+});
+
+test('validateAutomergePr defaults merge-method to squash', async () => {
+  const { core } = makeCore();
+  const github = {
+    rest: {
+      pulls: { get: async () => ({ data: basePr() }) },
+    },
+  };
+  const r = await run({
+    github,
+    context: { repo: { owner: 'elastic', repo: 'r' } },
+    prNumber: 92,
+    core,
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.mergeMethod, 'squash');
+});

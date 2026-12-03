@@ -63,6 +63,7 @@ jobs:
       pr-head-sha: ${{ steps.validate.outputs.pr-head-sha }}
       reported-author-association: ${{ steps.validate.outputs.reported-author-association }}
       verified-org-member: ${{ steps.validate.outputs.verified-org-member }}
+      merge-method: ${{ steps.validate.outputs.merge-method }}
     steps:
       - name: Checkout consumer repository (apm.yml for automerge policy)
         uses: actions/checkout@v7
@@ -162,6 +163,7 @@ jobs:
               headSha,
               reportedAuthorAssociation,
               verifiedOrgMember,
+              mergeMethod,
             } = await run({
               github,
               context,
@@ -193,6 +195,10 @@ jobs:
             core.setOutput(
               'verified-org-member',
               verifiedOrgMember ? 'true' : 'false'
+            );
+            core.setOutput(
+              'merge-method',
+              typeof mergeMethod === 'string' && mergeMethod ? mergeMethod : 'squash'
             );
 
   # Classify dependency updates by changed file paths (no extra labels in consumer repos).
@@ -451,7 +457,7 @@ jobs:
           token-policy: ${{ inputs.shared-token-policy }}
 
       - id: merge-pull-request
-        name: Squash-merge at asserted head SHA
+        name: Merge at asserted head SHA
         env:
           GH_TOKEN: ${{ steps.create-token-explicit.outputs.token || secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -461,6 +467,7 @@ jobs:
           AUTOMERGE_TRIGGER_LABELS_JSON: ${{ needs.verify.outputs.trigger-labels-json }}
           AUTOMERGE_LABEL_ACTORS_JSON: ${{ needs.verify.outputs.label-actors-json }}
           AUTOMERGE_ALLOWED_DAYS_JSON: ${{ needs.verify.outputs.allowed-days-json }}
+          AUTOMERGE_MERGE_METHOD: ${{ needs.verify.outputs.merge-method }}
         run: |
           set -euo pipefail
           # shellcheck source=../../../scripts/obs/assert_automerge_approved_review.sh
@@ -469,7 +476,8 @@ jobs:
           source _oblt-aw/scripts/obs/automerge_armed_lib.sh
           set +e
           merge_out="$(automerge_squash_merge_at_sha \
-            "${REPO}" "${PR_NUMBER}" "${ASSERTED_SHA}" "${PR_AUTHOR}" 2>&1)"
+            "${REPO}" "${PR_NUMBER}" "${ASSERTED_SHA}" "${PR_AUTHOR}" \
+            "${AUTOMERGE_MERGE_METHOD:-squash}" 2>&1)"
           merge_rc=$?
           set -e
           printf '%s\n' "${merge_out}"
@@ -530,7 +538,7 @@ jobs:
         with:
           token-policy: ${{ inputs.shared-token-policy }}
 
-      - name: Squash-merge via REST once
+      - name: Merge via REST once
         id: merge
         env:
           GH_TOKEN: ${{ steps.create-token-explicit.outputs.token || secrets.GITHUB_TOKEN }}
@@ -541,6 +549,7 @@ jobs:
           AUTOMERGE_TRIGGER_LABELS_JSON: ${{ needs.verify.outputs.trigger-labels-json }}
           AUTOMERGE_LABEL_ACTORS_JSON: ${{ needs.verify.outputs.label-actors-json }}
           AUTOMERGE_ALLOWED_DAYS_JSON: ${{ needs.verify.outputs.allowed-days-json }}
+          AUTOMERGE_MERGE_METHOD: ${{ needs.verify.outputs.merge-method }}
         run: |
           set -euo pipefail
           # shellcheck source=../../../scripts/obs/assert_automerge_approved_review.sh
@@ -549,7 +558,8 @@ jobs:
           source _oblt-aw/scripts/obs/automerge_armed_lib.sh
           set +e
           merge_out="$(automerge_squash_merge_at_sha \
-            "${REPO}" "${PR_NUMBER}" "${HEAD_SHA}" "${PR_AUTHOR}" 2>&1)"
+            "${REPO}" "${PR_NUMBER}" "${HEAD_SHA}" "${PR_AUTHOR}" \
+            "${AUTOMERGE_MERGE_METHOD:-squash}" 2>&1)"
           set -e
           printf '%s\n' "${merge_out}"
           result="$(printf '%s\n' "${merge_out}" | sed -n 's/^MERGE_RESULT=//p' | tail -n 1)"

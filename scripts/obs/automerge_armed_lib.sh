@@ -222,10 +222,12 @@ automerge_pr_has_merge_ready_label() {
   return 2
 }
 
-# Squash-merge via REST bound to expected_sha (fail closed if live head differs).
+# Merge via REST bound to expected_sha (fail closed if live head differs).
+# Optional 5th arg / AUTOMERGE_MERGE_METHOD: squash|merge|rebase (default squash).
 # Prints MERGE_RESULT=merged|not_ready|merge_failed|skipped on stdout for workflow wiring.
 # Exit 0 when the result is classified (including merge_failed / not_ready / skipped);
-# exit 1 on head drift, label lookup errors, approval verify failures, or non-open non-MERGED.
+# exit 1 on head drift, label lookup errors, approval verify failures, invalid method,
+# or non-open non-MERGED. Does not fall back to another merge method when GitHub rejects.
 # Requires automerge_require_pr_head_sha and automerge_assert_pr_has_approved_review
 # from assert_automerge_approved_review.sh.
 automerge_squash_merge_at_sha() {
@@ -233,12 +235,22 @@ automerge_squash_merge_at_sha() {
   local pr_number="${2:?pr number required}"
   local expected_sha="${3:?expected sha required}"
   local author_login="${4:?author login required}"
+  local merge_method="${5:-${AUTOMERGE_MERGE_METHOD:-squash}}"
   local merge_out
   local pr_state
   local label_rc
   local day_rc
   local assert_out
   local assert_rc
+
+  case "${merge_method}" in
+    squash|merge|rebase) ;;
+    *)
+      echo "MERGE_RESULT=merge_failed"
+      echo "Invalid merge method '${merge_method}' (expected squash, merge, or rebase); failing closed." >&2
+      return 1
+      ;;
+  esac
 
   if ! automerge_require_pr_head_sha "${repo}" "${pr_number}" "${expected_sha}"; then
     echo "MERGE_RESULT=merge_failed"
@@ -293,10 +305,10 @@ automerge_squash_merge_at_sha() {
   fi
 
   if merge_out="$(gh api --method PUT "repos/${repo}/pulls/${pr_number}/merge" \
-    -f merge_method=squash \
+    -f merge_method="${merge_method}" \
     -f sha="${expected_sha}" 2>&1)"; then
     echo "MERGE_RESULT=merged"
-    echo "Merged via REST API at ${expected_sha}."
+    echo "Merged via REST API (${merge_method}) at ${expected_sha}."
     return 0
   fi
 
@@ -383,9 +395,9 @@ automerge_upsert_armed_comment() {
   marker="$(automerge_armed_marker_line "${head_sha}")"
   local retry_blurb
   if [[ -n "${token_policy}" ]]; then
-    retry_blurb="This run stays successful. Deferred automerge on the frequent schedule (about every 15 minutes) will retry the squash-merge as the Vault app (CODEOWNERS bypass via classic \`pull_request_bypassers\`) once GitHub reports all required checks green."
+    retry_blurb="This run stays successful. Deferred automerge on the frequent schedule (about every 15 minutes) will retry the merge as the Vault app (CODEOWNERS bypass via classic \`pull_request_bypassers\`) once GitHub reports all required checks green."
   else
-    retry_blurb="This run stays successful. Deferred automerge on the frequent schedule (about every 15 minutes) will retry the squash-merge with the workflow token. Configure a non-empty \`shared-token-policy\` when CODEOWNERS bypass via a Vault app is required."
+    retry_blurb="This run stays successful. Deferred automerge on the frequent schedule (about every 15 minutes) will retry the merge with the workflow token. Configure a non-empty \`shared-token-policy\` when CODEOWNERS bypass via a Vault app is required."
   fi
   local body
   body="$(printf '%s\n\n%s\n\n%s\n\n%s' \

@@ -35,12 +35,31 @@ const KNOWN_POLICY_KEYS = new Set([
   'forks',
   'label-actors',
   'labelActors',
+  'merge-method',
+  'mergeMethod',
   'paths',
   'trigger-labels',
   'triggerLabels',
 ]);
 
 const KNOWN_PATH_KEYS = new Set(['allow', 'deny']);
+
+const KNOWN_MERGE_METHOD_KEYS = new Set(['default', 'rules']);
+
+const KNOWN_MERGE_METHOD_WHEN_KEYS = new Set([
+  'authors',
+  'base-branch',
+  'baseBranch',
+  'head-branch',
+  'headBranch',
+  'title',
+  'trigger-labels',
+  'triggerLabels',
+]);
+
+/** @typedef {'merge' | 'rebase' | 'squash'} AutomergeMergeMethod */
+
+const ALLOWED_MERGE_METHODS = new Set(['merge', 'rebase', 'squash']);
 
 /** Unsupported in path globs (matcher only implements ``*`` / ``**``). */
 const UNSUPPORTED_GLOB_CHARS = /[?[\]]/;
@@ -71,6 +90,24 @@ const ALLOWED_WEEKDAY_SET = new Set(UTC_WEEKDAY_NAMES);
  * @property {string[]} deny Empty means nothing is denied. Deny wins over allow.
  */
 
+/** @typedef {object} AutomergeMergeMethodWhen
+ * @property {string} [baseBranch]
+ * @property {string} [headBranch]
+ * @property {string} [title]
+ * @property {string[]} [triggerLabels]
+ * @property {string[]} [authors]
+ */
+
+/** @typedef {object} AutomergeMergeMethodRule
+ * @property {AutomergeMergeMethodWhen} when
+ * @property {AutomergeMergeMethod} method
+ */
+
+/** @typedef {object} AutomergeMergeMethodPolicy
+ * @property {AutomergeMergeMethod} default
+ * @property {AutomergeMergeMethodRule[]} rules
+ */
+
 /** @typedef {object} AutomergePolicy
  * @property {string[]} triggerLabels
  * @property {{ mode: ForksMode, authorAssociations: string[] }} forks
@@ -78,6 +115,7 @@ const ALLOWED_WEEKDAY_SET = new Set(UTC_WEEKDAY_NAMES);
  * @property {string[]} allowedDaysOfWeek Empty means unrestricted (all UTC weekdays).
  * @property {AutomergePathPolicy} paths Applies only to the ``all-files`` collection.
  * @property {{ allow: string[] }} labelActors
+ * @property {AutomergeMergeMethodPolicy} mergeMethod
  */
 
 /**
@@ -103,6 +141,10 @@ function defaultAutomergePolicy() {
       allow: [],
     },
     allowedDaysOfWeek: [],
+    mergeMethod: {
+      default: 'squash',
+      rules: [],
+    },
   };
 }
 
@@ -270,6 +312,216 @@ function unknownPolicyKeys(obj) {
 }
 
 /**
+ * @param {unknown} value
+ * @param {string} fieldName
+ * @returns {AutomergeMergeMethod}
+ */
+function asMergeMethodValue(value, fieldName) {
+  if (typeof value !== 'string') {
+    throw new TypeError(
+      `${fieldName} must be one of merge, rebase, squash; got ${typeof value}`
+    );
+  }
+  const method = value.trim();
+  if (!ALLOWED_MERGE_METHODS.has(method)) {
+    throw new Error(
+      `${fieldName} must be one of merge, rebase, squash; got ${value.trim()}`
+    );
+  }
+  return /** @type {AutomergeMergeMethod} */ (method);
+}
+
+/**
+ * @param {unknown} pattern
+ * @param {string} fieldName
+ * @returns {string}
+ */
+function asCompilableRegex(pattern, fieldName) {
+  if (typeof pattern !== 'string') {
+    throw new TypeError(`${fieldName} must be a string`);
+  }
+  if (pattern !== pattern.trim() || !pattern) {
+    throw new Error(
+      `${fieldName} must be a non-empty regex without leading/trailing whitespace`
+    );
+  }
+  try {
+    // Validate only; matching happens later with the same pattern string.
+    void new RegExp(pattern);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(`${fieldName} is not a valid regex: ${message}`);
+  }
+  return pattern;
+}
+
+/**
+ * @param {unknown} raw
+ * @param {string} fieldName
+ * @returns {string[]}
+ */
+function asNonEmptyStringList(raw, fieldName) {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new Error(`${fieldName} must be a non-empty array of strings`);
+  }
+  const seen = new Set();
+  /** @type {string[]} */
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') {
+      throw new TypeError(
+        `${fieldName} entries must be strings; got ${typeof item}`
+      );
+    }
+    if (item !== item.trim() || !item) {
+      throw new Error(
+        `${fieldName} entries must be non-empty without leading/trailing whitespace`
+      );
+    }
+    if (seen.has(item)) {
+      continue;
+    }
+    seen.add(item);
+    out.push(item);
+  }
+  return out;
+}
+
+/**
+ * @param {unknown} raw
+ * @param {number} ruleIndex
+ * @returns {AutomergeMergeMethodWhen}
+ */
+function asMergeMethodWhen(raw, ruleIndex) {
+  const field = `merge-method.rules[${ruleIndex}].when`;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new TypeError(`${field} must be a mapping with at least one matcher`);
+  }
+  /** @type {Record<string, unknown>} */
+  const obj = /** @type {Record<string, unknown>} */ (raw);
+  const unknown = Object.keys(obj)
+    .filter((key) => !KNOWN_MERGE_METHOD_WHEN_KEYS.has(key))
+    .sort((a, b) => a.localeCompare(b));
+  if (unknown.length > 0) {
+    throw new Error(
+      `${field} contains unknown key(s): ${unknown.join(', ')} ` +
+        '(expected authors, base-branch, head-branch, title, trigger-labels)'
+    );
+  }
+  if (Object.keys(obj).length === 0) {
+    throw new Error(`${field} must include at least one matcher`);
+  }
+
+  /** @type {AutomergeMergeMethodWhen} */
+  const when = {};
+  if (
+    Object.prototype.hasOwnProperty.call(obj, 'base-branch') ||
+    Object.prototype.hasOwnProperty.call(obj, 'baseBranch')
+  ) {
+    when.baseBranch = asCompilableRegex(
+      obj['base-branch'] ?? obj.baseBranch,
+      `${field}.base-branch`
+    );
+  }
+  if (
+    Object.prototype.hasOwnProperty.call(obj, 'head-branch') ||
+    Object.prototype.hasOwnProperty.call(obj, 'headBranch')
+  ) {
+    when.headBranch = asCompilableRegex(
+      obj['head-branch'] ?? obj.headBranch,
+      `${field}.head-branch`
+    );
+  }
+  if (Object.prototype.hasOwnProperty.call(obj, 'title')) {
+    when.title = asCompilableRegex(obj.title, `${field}.title`);
+  }
+  if (Object.prototype.hasOwnProperty.call(obj, 'authors')) {
+    when.authors = asNonEmptyStringList(obj.authors, `${field}.authors`);
+  }
+  if (
+    Object.prototype.hasOwnProperty.call(obj, 'trigger-labels') ||
+    Object.prototype.hasOwnProperty.call(obj, 'triggerLabels')
+  ) {
+    when.triggerLabels = asNonEmptyStringList(
+      obj['trigger-labels'] ?? obj.triggerLabels,
+      `${field}.trigger-labels`
+    );
+  }
+  return when;
+}
+
+/**
+ * @param {unknown} raw
+ * @returns {AutomergeMergeMethodRule[]}
+ */
+function asMergeMethodRules(raw) {
+  if (!Array.isArray(raw)) {
+    throw new TypeError('merge-method.rules must be an array, or omitted / []');
+  }
+  return raw.map((item, index) => {
+    const field = `merge-method.rules[${index}]`;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new TypeError(`${field} must be a mapping with when and method`);
+    }
+    /** @type {Record<string, unknown>} */
+    const obj = /** @type {Record<string, unknown>} */ (item);
+    const unknown = Object.keys(obj)
+      .filter((key) => key !== 'method' && key !== 'when')
+      .sort((a, b) => a.localeCompare(b));
+    if (unknown.length > 0) {
+      throw new Error(
+        `${field} contains unknown key(s): ${unknown.join(', ')} (expected method, when)`
+      );
+    }
+    if (
+      !Object.prototype.hasOwnProperty.call(obj, 'when') ||
+      !Object.prototype.hasOwnProperty.call(obj, 'method')
+    ) {
+      throw new Error(`${field} requires both when and method`);
+    }
+    return {
+      when: asMergeMethodWhen(obj.when, index),
+      method: asMergeMethodValue(obj.method, `${field}.method`),
+    };
+  });
+}
+
+/**
+ * @param {unknown} raw
+ * @param {boolean} present
+ * @returns {AutomergeMergeMethodPolicy}
+ */
+function asMergeMethodPolicy(raw, present) {
+  if (!present) {
+    return { default: 'squash', rules: [] };
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new TypeError(
+      'merge-method must be a mapping with optional default and rules'
+    );
+  }
+  /** @type {Record<string, unknown>} */
+  const obj = /** @type {Record<string, unknown>} */ (raw);
+  const unknown = Object.keys(obj)
+    .filter((key) => !KNOWN_MERGE_METHOD_KEYS.has(key))
+    .sort((a, b) => a.localeCompare(b));
+  if (unknown.length > 0) {
+    throw new Error(
+      `merge-method contains unknown key(s): ${unknown.join(', ')} (expected default, rules)`
+    );
+  }
+  /** @type {AutomergeMergeMethod} */
+  let defaultMethod = 'squash';
+  if (Object.prototype.hasOwnProperty.call(obj, 'default')) {
+    defaultMethod = asMergeMethodValue(obj.default, 'merge-method.default');
+  }
+  const rules = Object.prototype.hasOwnProperty.call(obj, 'rules')
+    ? asMergeMethodRules(obj.rules)
+    : [];
+  return { default: defaultMethod, rules };
+}
+
+/**
  * Map GraphQL ``app/<slug>`` actor logins to the REST ``<slug>[bot]`` form.
  * @param {unknown} login
  * @returns {string}
@@ -291,7 +543,7 @@ function normalizeActorLogin(login) {
  * Always includes ``oblt-aw/ai/merge-ready`` in trigger labels.
  * When ``label-actors`` is present, always includes
  * ``elastic-vault-github-plugin-prod[bot]`` in the allow list.
- * Invalid ``paths`` values throw (callers must fail closed).
+ * Invalid ``paths`` or ``merge-method`` values throw (callers must fail closed).
  * @param {unknown} raw
  * @returns {AutomergePolicy}
  */
@@ -382,6 +634,14 @@ function normalizeAutomergePolicy(raw) {
     daysPresent
   );
 
+  const mergeMethodPresent =
+    Object.prototype.hasOwnProperty.call(obj, 'merge-method') ||
+    Object.prototype.hasOwnProperty.call(obj, 'mergeMethod');
+  const mergeMethod = asMergeMethodPolicy(
+    obj['merge-method'] ?? obj.mergeMethod,
+    mergeMethodPresent
+  );
+
   return {
     triggerLabels,
     forks: {
@@ -398,6 +658,7 @@ function normalizeAutomergePolicy(raw) {
       allow: labelActorsAllow,
     },
     allowedDaysOfWeek,
+    mergeMethod,
   };
 }
 
@@ -642,11 +903,69 @@ function utcWeekdayName(when = new Date()) {
   return UTC_WEEKDAY_NAMES[when.getUTCDay()];
 }
 
+/**
+ * @param {string} pattern
+ * @param {string} value
+ * @returns {boolean}
+ */
+function regexMatches(pattern, value) {
+  return new RegExp(pattern).test(value);
+}
+
+/**
+ * All listed matchers must match (AND). Within authors / triggerLabels, any
+ * entry matches (OR).
+ * @param {AutomergeMergeMethodWhen} when
+ * @param {{ baseBranch: string, headBranch: string, title: string, authorLogin: string, labelNames: string[] }} ctx
+ * @returns {boolean}
+ */
+function mergeMethodWhenMatches(when, ctx) {
+  if (when.baseBranch !== undefined && !regexMatches(when.baseBranch, ctx.baseBranch)) {
+    return false;
+  }
+  if (when.headBranch !== undefined && !regexMatches(when.headBranch, ctx.headBranch)) {
+    return false;
+  }
+  if (when.title !== undefined && !regexMatches(when.title, ctx.title)) {
+    return false;
+  }
+  if (when.authors !== undefined && when.authors.length > 0) {
+    const authors = new Set(when.authors);
+    if (!authors.has(ctx.authorLogin)) {
+      return false;
+    }
+  }
+  if (when.triggerLabels !== undefined && when.triggerLabels.length > 0) {
+    const labels = new Set(ctx.labelNames);
+    if (!when.triggerLabels.some((name) => labels.has(name))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * First matching rule wins; otherwise ``policy.mergeMethod.default`` (squash).
+ * @param {AutomergePolicy} policy
+ * @param {{ baseBranch: string, headBranch: string, title: string, authorLogin: string, labelNames: string[] }} ctx
+ * @returns {AutomergeMergeMethod}
+ */
+function resolveMergeMethod(policy, ctx) {
+  const mergeMethod = policy.mergeMethod || { default: 'squash', rules: [] };
+  for (const rule of mergeMethod.rules || []) {
+    if (mergeMethodWhenMatches(rule.when, ctx)) {
+      return rule.method;
+    }
+  }
+  return mergeMethod.default || 'squash';
+}
+
 module.exports = {
   MERGE_READY_LABEL,
   KNOWN_POLICY_KEYS,
   DEFAULT_TRUSTED_LABEL_ACTOR,
   UTC_WEEKDAY_NAMES,
+  ALLOWED_MERGE_METHODS,
   defaultAutomergePolicy,
   normalizeAutomergePolicy,
   parseAutomergePolicyJson,
@@ -661,4 +980,5 @@ module.exports = {
   isSafeRepoPathForPolicy,
   isDayAllowedByPolicy,
   utcWeekdayName,
+  resolveMergeMethod,
 };
