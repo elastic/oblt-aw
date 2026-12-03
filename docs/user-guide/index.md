@@ -1,6 +1,6 @@
 ---
 navigation_title: User guide
-description: What Elastic developers do with oblt-aw — onboard and enable platform workflows, get Dependency Review on bot PRs, customize with local AI assets or scheduled automations (BYO), choose Automerge collections, and customize non-dependency Automerge.
+description: What Elastic developers do with oblt-aw — onboard and enable platform workflows, get Dependency Review on bot PRs, configure Automerge and Dependency Review policy, customize with local AI assets or scheduled automations (BYO), and choose Automerge collections.
 applies_to: {}
 ---
 
@@ -29,10 +29,12 @@ Procedures for developers and target repository owners who use OBLT Agentic Work
 
 ### Customize in your repository (BYO)
 
-You bring the behavior: instruction text, optional local AI assets, and (for schedules) which automations run. You turn workflows on from the Control Plane dashboard. You do not own locks, schedule clients, or compilation — oblt-aw does. Both guides use root `apm.yml` under `x-oblt-aw`.
+You bring the behavior: instruction text, optional local AI assets, workflow policy under `apm.yml`, and (for schedules) which automations run. You turn workflows on from the Control Plane dashboard. You do not own locks, schedule clients, or compilation — oblt-aw does. These guides use root `apm.yml` under `x-oblt-aw`.
 
 | Goal | Guide |
 |------|--------|
+| Customize (or configure) the Automerge agentic workflow | [Customize Automerge](configure-automerge.md) |
+| Configure the Dependency Review agentic workflow | [Configure Dependency Review](configure-dependency-review.md) |
 | Define local AI assets for shipped agentic workflows | [Define local AI assets](local-ai-assets.md) |
 | Run your own scheduled automations (`obs:repo-scheduled`) | [Run your own scheduled automations](run-scheduled-automations.md) |
 

@@ -7,7 +7,7 @@ Use these journeys when you want Automerge for **non-dependency** pull requests 
 1. Parent Automerge and the **All files (non-dependency)** collection (`all-files`) on the Control Plane dashboard.
 2. An effective trigger label on the PR — by default that is `oblt-aw/ai/merge-ready`. Optional consumer policy in root `apm.yml` only when you want extra labels, authors, or forks.
 
-Control Plane only turns features on or off. Optional label, author, and fork rules live in your repository under `x-oblt-aw.<org>.workflows.automerge.policy` in `apm.yml`. Schema detail stays in [Choose Automerge dependency collections](automerge-services.md#consumer-policy-apmyml). Production pilot enablement is tracked in [#2571](https://github.com/elastic/oblt-aw/issues/2571).
+Control Plane only turns features on or off. Optional label, author, and fork rules live in your repository under `x-oblt-aw.<org>.workflows.automerge.policy` in `apm.yml`. Full configuration guide: [Customize Automerge](configure-automerge.md). Schema detail stays in [Choose Automerge dependency collections](automerge-services.md#consumer-policy-apmyml). Production pilot enablement is tracked in [#2571](https://github.com/elastic/oblt-aw/issues/2571).
 
 Prefer a **specific** dependency collection when both that collection and `all-files` match the changed paths. Leave `all-files` off until you agree who may apply the trigger label (and any custom policy).
 
@@ -165,8 +165,9 @@ Fix the failing gate, then re-run by labeling, synchronizing, or reopening the P
 
 ## Related
 
-- [Choose Automerge dependency collections](automerge-services.md) — collection catalogue and full policy schema
-- [Define local AI assets](local-ai-assets.md) — where `workflows.automerge.policy` lives
-- [Opt in or opt out of Automerge dependency collections](opt-in-opt-out.md) — dashboard checkboxes
 - [Automerge routing](../routing/automerge-routing.md) — events, gates, deferred merge
 - [Automerge workflow](../workflows/obs-aw-automerge.md) — job-level contract
+- [Choose Automerge dependency collections](automerge-services.md) — collection catalogue and full policy schema
+- [Customize Automerge](configure-automerge.md) — dashboard + all `apm.yml` policy keys
+- [Define local AI assets](local-ai-assets.md) — where `workflows.automerge.policy` lives
+- [Opt in or opt out of Automerge dependency collections](opt-in-opt-out.md) — dashboard checkboxes

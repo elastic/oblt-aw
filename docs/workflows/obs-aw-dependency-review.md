@@ -49,7 +49,7 @@ Observability-owned labeling rules live in [`.github/workflows/gh-aw-dependency-
 
 ### Consumer risk ceiling (`apm.yml`) [consumer-risk-ceiling-apmyml]
 
-Optional under `x-oblt-aw.<org>.workflows.dependency-review.policy` (see [Define local AI assets](../user-guide/local-ai-assets.md)):
+Optional under `x-oblt-aw.<org>.workflows.dependency-review.policy` (user guide: [Configure Dependency Review](../user-guide/configure-dependency-review.md); also [Define local AI assets](../user-guide/local-ai-assets.md)):
 
 | `max-merge-ready-risk` | Meaning | Merge-ready when overall risk is |
 | --- | --- | --- |
