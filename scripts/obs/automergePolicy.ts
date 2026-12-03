@@ -481,10 +481,35 @@ function hasTrustedTriggerLabel(policy, presentLabelNames, latestAppliers) {
 }
 
 /**
+ * Match a reported association, or verified org membership when the gate
+ * allows MEMBER (without rewriting the reported association).
+ * @param {Set<string>} allowedUpper
+ * @param {string} authorAssociation
+ * @param {boolean} [verifiedOrgMember]
+ * @returns {boolean}
+ */
+function associationSatisfiesGate(
+  allowedUpper,
+  authorAssociation,
+  verifiedOrgMember
+) {
+  const assoc = String(authorAssociation || '').toUpperCase();
+  if (allowedUpper.has(assoc)) {
+    return true;
+  }
+  return Boolean(verifiedOrgMember) && allowedUpper.has('MEMBER');
+}
+
+/**
  * Control-plane bots are always allowed. Repo allow-list and/or author
  * association gates apply on top depending on mode.
  * @param {AutomergePolicy} policy
- * @param {{ normalizedLogin: string, authorAssociation: string, isControlPlaneBot: boolean }} args
+ * @param {{
+ *   normalizedLogin: string,
+ *   authorAssociation: string,
+ *   isControlPlaneBot: boolean,
+ *   verifiedOrgMember?: boolean,
+ * }} args
  * @returns {boolean}
  */
 function isAuthorAllowedByPolicy(policy, args) {
@@ -495,7 +520,11 @@ function isAuthorAllowedByPolicy(policy, args) {
     const allowed = new Set(
       policy.authors.authorAssociations.map((item) => item.toUpperCase())
     );
-    return allowed.has(String(args.authorAssociation || '').toUpperCase());
+    return associationSatisfiesGate(
+      allowed,
+      args.authorAssociation,
+      args.verifiedOrgMember
+    );
   }
   const extras = new Set(policy.authors.allowList);
   return extras.has(args.normalizedLogin);
@@ -503,7 +532,12 @@ function isAuthorAllowedByPolicy(policy, args) {
 
 /**
  * @param {AutomergePolicy} policy
- * @param {{ headFull: string, baseFull: string, authorAssociation: string }} args
+ * @param {{
+ *   headFull: string,
+ *   baseFull: string,
+ *   authorAssociation: string,
+ *   verifiedOrgMember?: boolean,
+ * }} args
  * @returns {boolean}
  */
 function isForkAllowedByPolicy(policy, args) {
@@ -516,7 +550,11 @@ function isForkAllowedByPolicy(policy, args) {
   const allowed = new Set(
     policy.forks.authorAssociations.map((item) => item.toUpperCase())
   );
-  return allowed.has(String(args.authorAssociation || '').toUpperCase());
+  return associationSatisfiesGate(
+    allowed,
+    args.authorAssociation,
+    args.verifiedOrgMember
+  );
 }
 
 /** JS line terminators that can split a path segment and bypass globs. */

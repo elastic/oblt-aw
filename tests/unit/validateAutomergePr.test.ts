@@ -21,6 +21,11 @@ const {
   run,
   normalizePrAuthorLogin,
   isAllowedPrAuthor,
+  policyAcceptsMemberAssociation,
+  resolveVerifiedOrgMembership,
+  VERIFY_GATE_COMMENT_MARKER,
+  buildVerifyGateCommentBody,
+  findVerifyGateComment,
 } = require('../../scripts/obs/validateAutomergePr.ts');
 
 function makeCore() {
@@ -486,6 +491,11 @@ test('validateAutomergePr allows MEMBER author when authors.mode is author-assoc
           }),
         }),
       },
+      orgs: {
+        checkMembershipForUser: async () => {
+          throw new Error('should not call membership when already MEMBER');
+        },
+      },
     },
   };
   const r = await run({
@@ -501,6 +511,213 @@ test('validateAutomergePr allows MEMBER author when authors.mode is author-assoc
     },
   });
   assert.equal(r.ok, true);
+});
+
+test('policyAcceptsMemberAssociation detects MEMBER in authors or forks gates', () => {
+  assert.equal(policyAcceptsMemberAssociation({}), false);
+  assert.equal(
+    policyAcceptsMemberAssociation({
+      authors: { mode: 'allow-list', authorAssociations: ['MEMBER'] },
+    }),
+    false
+  );
+  assert.equal(
+    policyAcceptsMemberAssociation({
+      authors: {
+        mode: 'author-association',
+        authorAssociations: ['OWNER'],
+      },
+    }),
+    false
+  );
+  assert.equal(
+    policyAcceptsMemberAssociation({
+      authors: {
+        mode: 'author-association',
+        authorAssociations: ['MEMBER', 'OWNER'],
+      },
+    }),
+    true
+  );
+  assert.equal(
+    policyAcceptsMemberAssociation({
+      forks: {
+        mode: 'author-association',
+        authorAssociations: ['MEMBER'],
+      },
+    }),
+    true
+  );
+});
+
+test('resolveVerifiedOrgMembership is true when org member', async () => {
+  const { core, infoMessages } = makeCore();
+  const github = {
+    rest: {
+      orgs: {
+        checkMembershipForUser: async () => ({}),
+      },
+    },
+  };
+  const verified = await resolveVerifiedOrgMembership(github, {
+    org: 'elastic',
+    username: 'syscl',
+    reportedAssociation: 'CONTRIBUTOR',
+    policy: {
+      authors: {
+        mode: 'author-association',
+        authorAssociations: ['MEMBER', 'OWNER'],
+      },
+    },
+    core,
+    prNumber: 529,
+  });
+  assert.equal(verified, true);
+  assert.ok(infoMessages.some((msg) => msg.includes('verified org membership')));
+});
+
+test('resolveVerifiedOrgMembership is false when not an org member', async () => {
+  const { core } = makeCore();
+  const err = Object.assign(new Error('Not Found'), { status: 404 });
+  const github = {
+    rest: {
+      orgs: {
+        checkMembershipForUser: async () => {
+          throw err;
+        },
+      },
+    },
+  };
+  const verified = await resolveVerifiedOrgMembership(github, {
+    org: 'elastic',
+    username: 'outsider',
+    reportedAssociation: 'CONTRIBUTOR',
+    policy: {
+      authors: {
+        mode: 'author-association',
+        authorAssociations: ['MEMBER'],
+      },
+    },
+    core,
+    prNumber: 1,
+  });
+  assert.equal(verified, false);
+});
+
+test('resolveVerifiedOrgMembership is false when membership API denied', async () => {
+  const { core, infoMessages } = makeCore();
+  const err = Object.assign(new Error('Forbidden'), { status: 403 });
+  const github = {
+    rest: {
+      orgs: {
+        checkMembershipForUser: async () => {
+          throw err;
+        },
+      },
+    },
+  };
+  const verified = await resolveVerifiedOrgMembership(github, {
+    org: 'elastic',
+    username: 'syscl',
+    reportedAssociation: 'CONTRIBUTOR',
+    policy: {
+      authors: {
+        mode: 'author-association',
+        authorAssociations: ['MEMBER'],
+      },
+    },
+    core,
+    prNumber: 2,
+  });
+  assert.equal(verified, false);
+  assert.ok(
+    infoMessages.some((msg) => msg.includes('org membership check unavailable'))
+  );
+});
+
+test('validateAutomergePr allows private org member reported as CONTRIBUTOR', async () => {
+  const { core, infoMessages } = makeCore();
+  const github = {
+    rest: {
+      pulls: {
+        get: async () => ({
+          data: basePr({
+            user: { login: 'syscl' },
+            author_association: 'CONTRIBUTOR',
+            head: { sha: 'abc123', repo: { full_name: 'elastic/r' }, ref: 'feat' },
+          }),
+        }),
+      },
+      orgs: {
+        checkMembershipForUser: async ({ org, username }) => {
+          assert.equal(org, 'elastic');
+          assert.equal(username, 'syscl');
+          return {};
+        },
+      },
+    },
+  };
+  const r = await run({
+    github,
+    context: { repo: { owner: 'elastic', repo: 'r' } },
+    prNumber: 529,
+    core,
+    policy: {
+      authors: {
+        mode: 'author-association',
+        'author-associations': ['MEMBER', 'OWNER'],
+      },
+    },
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.verifiedOrgMember, true);
+  assert.equal(r.reportedAuthorAssociation, 'CONTRIBUTOR');
+  assert.equal(r.authorLogin, 'syscl');
+  assert.equal(r.headSha, 'abc123');
+  assert.ok(infoMessages.some((msg) => msg.includes('verified org membership')));
+});
+
+test('validateAutomergePr mixed authors COLLABORATOR + forks MEMBER keeps same-repo collaborator', async () => {
+  const { core } = makeCore();
+  let membershipCalls = 0;
+  const github = {
+    rest: {
+      pulls: {
+        get: async () => ({
+          data: basePr({
+            user: { login: 'collab-member' },
+            author_association: 'COLLABORATOR',
+          }),
+        }),
+      },
+      orgs: {
+        checkMembershipForUser: async () => {
+          membershipCalls += 1;
+          return {};
+        },
+      },
+    },
+  };
+  const r = await run({
+    github,
+    context: { repo: { owner: 'elastic', repo: 'r' } },
+    prNumber: 700,
+    core,
+    policy: {
+      authors: {
+        mode: 'author-association',
+        'author-associations': ['COLLABORATOR'],
+      },
+      forks: {
+        mode: 'author-association',
+        'author-associations': ['MEMBER'],
+      },
+    },
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.reportedAuthorAssociation, 'COLLABORATOR');
+  assert.equal(r.verifiedOrgMember, true);
+  assert.equal(membershipCalls, 1);
 });
 
 test('validateAutomergePr still rejects untrusted fork under author-association policy', async () => {
@@ -624,4 +841,189 @@ test('validateAutomergePr fails closed on malformed allowed-days-of-week', async
     infoMessages.some((msg) => msg.includes('invalid consumer policy')),
     infoMessages.join('\n')
   );
+});
+
+test('buildVerifyGateCommentBody includes marker and reason', () => {
+  const body = buildVerifyGateCommentBody(
+    'Automerge skipped this pull request because it is still a draft.',
+    'Mark the pull request ready for review, or merge it manually.'
+  );
+  assert.ok(body.includes(VERIFY_GATE_COMMENT_MARKER));
+  assert.ok(body.includes('### Automerge skipped'));
+  assert.ok(body.includes('still a draft'));
+});
+
+test('validateAutomergePr posts verify-gate comment when author blocked', async () => {
+  const { core } = makeCore();
+  /** @type {{ id: number, body: string, user: { login: string } }[]} */
+  const comments = [];
+  let nextId = 1;
+  const github = {
+    paginate: async () => comments.slice(),
+    rest: {
+      pulls: {
+        get: async () => ({
+          data: basePr({
+            user: { login: 'human' },
+            author_association: 'CONTRIBUTOR',
+          }),
+        }),
+      },
+      issues: {
+        listComments: async () => ({ data: comments }),
+        createComment: async ({ body }) => {
+          const created = {
+            id: nextId++,
+            body,
+            user: { login: 'github-actions[bot]' },
+          };
+          comments.push(created);
+          return { data: created };
+        },
+        updateComment: async ({ comment_id, body }) => {
+          const existing = comments.find((c) => c.id === comment_id);
+          if (existing) {
+            existing.body = body;
+          }
+          return { data: existing };
+        },
+        deleteComment: async ({ comment_id }) => {
+          const idx = comments.findIndex((c) => c.id === comment_id);
+          if (idx >= 0) {
+            comments.splice(idx, 1);
+          }
+        },
+      },
+    },
+  };
+  const r = await run({
+    github,
+    context: { repo: { owner: 'elastic', repo: 'r' } },
+    prNumber: 536,
+    core,
+    policy: {
+      authors: {
+        mode: 'author-association',
+        'author-associations': ['MEMBER', 'OWNER'],
+      },
+      'trigger-labels': ['oblt-aw/ai/merge-ready'],
+    },
+  });
+  assert.equal(r.ok, false);
+  assert.equal(r.skipReason, 'author_not_allowed');
+  assert.equal(comments.length, 1);
+  assert.ok(comments[0].body.includes(VERIFY_GATE_COMMENT_MARKER));
+  assert.ok(comments[0].body.includes('association `CONTRIBUTOR`'));
+  assert.ok(comments[0].body.includes('members: read'));
+});
+
+test('validateAutomergePr removes verify-gate comment when validation passes', async () => {
+  const { core } = makeCore();
+  /** @type {{ id: number, body: string, user: { login: string } }[]} */
+  const comments = [
+    {
+      id: 99,
+      body: `${VERIFY_GATE_COMMENT_MARKER}\n\n### Automerge skipped\n\nold`,
+      user: { login: 'github-actions[bot]' },
+    },
+  ];
+  const github = {
+    paginate: async () => comments.slice(),
+    rest: {
+      pulls: { get: async () => ({ data: basePr() }) },
+      issues: {
+        listComments: async () => ({ data: comments }),
+        createComment: async () => {
+          throw new Error('should not create');
+        },
+        updateComment: async () => {
+          throw new Error('should not update');
+        },
+        deleteComment: async ({ comment_id }) => {
+          const idx = comments.findIndex((c) => c.id === comment_id);
+          if (idx >= 0) {
+            comments.splice(idx, 1);
+          }
+        },
+      },
+    },
+  };
+  const r = await run({
+    github,
+    context: { repo: { owner: 'elastic', repo: 'r' } },
+    prNumber: 42,
+    core,
+  });
+  assert.equal(r.ok, true);
+  assert.equal(comments.length, 0);
+});
+
+test('findVerifyGateComment ignores human comments that quote the marker', async () => {
+  /** @type {{ id: number, body: string, user: { login: string } }[]} */
+  const comments = [
+    {
+      id: 1,
+      body: `${VERIFY_GATE_COMMENT_MARKER}\n\nhuman troubleshooting note`,
+      user: { login: 'human-debugger' },
+    },
+    {
+      id: 2,
+      body: `${VERIFY_GATE_COMMENT_MARKER}\n\n### Automerge skipped\n\nbot`,
+      user: { login: 'github-actions[bot]' },
+    },
+  ];
+  const github = {
+    paginate: async () => comments.slice(),
+    rest: { issues: { listComments: async () => ({ data: comments }) } },
+  };
+  const found = await findVerifyGateComment(github, 'elastic', 'r', 1);
+  assert.equal(found?.id, 2);
+});
+
+test('validateAutomergePr leaves human marker quote untouched when removing bot gate comment', async () => {
+  const { core } = makeCore();
+  /** @type {{ id: number, body: string, user: { login: string } }[]} */
+  const comments = [
+    {
+      id: 1,
+      body: `${VERIFY_GATE_COMMENT_MARKER}\n\nhuman quote of the marker`,
+      user: { login: 'human-debugger' },
+    },
+    {
+      id: 2,
+      body: `${VERIFY_GATE_COMMENT_MARKER}\n\n### Automerge skipped\n\nold`,
+      user: { login: 'elastic-vault-github-plugin-prod[bot]' },
+    },
+  ];
+  const github = {
+    paginate: async () => comments.slice(),
+    rest: {
+      pulls: { get: async () => ({ data: basePr() }) },
+      issues: {
+        listComments: async () => ({ data: comments }),
+        createComment: async () => {
+          throw new Error('should not create');
+        },
+        updateComment: async () => {
+          throw new Error('should not update');
+        },
+        deleteComment: async ({ comment_id }) => {
+          const idx = comments.findIndex((c) => c.id === comment_id);
+          if (idx >= 0) {
+            comments.splice(idx, 1);
+          }
+        },
+      },
+    },
+  };
+  const r = await run({
+    github,
+    context: { repo: { owner: 'elastic', repo: 'r' } },
+    prNumber: 43,
+    core,
+  });
+  assert.equal(r.ok, true);
+  assert.equal(comments.length, 1);
+  assert.equal(comments[0].id, 1);
+  assert.equal(comments[0].user.login, 'human-debugger');
 });

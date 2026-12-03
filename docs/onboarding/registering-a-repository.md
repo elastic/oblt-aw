@@ -131,9 +131,14 @@ Manual maintainers may still use draft PRs for early review; the agent path does
 
      ```yaml
      additional_permissions:
-       contents: read
+       contents: write
        issues: write
+       # Automerge verify: private-org MEMBER via GET /orgs/{org}/members/{user}
+       members: read
+       pull_requests: write
      ```
+
+     When Automerge is in the enabled set (or you expect `authors.mode: author-association` with `MEMBER`), **always** include **`members: read`** and the Backstage tag `permission-members-read` on this consumer `workflow-token-policy`. Without it, private Elastic members often stay `CONTRIBUTOR` under `GITHUB_TOKEN` and verify skips approve/merge — see [Automerge rejects MEMBER as CONTRIBUTOR](../troubleshooting/common-problems/automerge-author-association-contributor.md). Do **not** add `members: read` only on control-plane policies (distribute, sync, onboard, release); those never mint the verify membership check.
 
    - **c. `TokenPolicy.metadata.name` (`token-policy-<12-char sha256(workflow ref base)>`)** — Derive the suffix from the **workflow ref base** (the `workflow_ref` value without the `@…` suffix), for example **`elastic/<repo>/.github/workflows/trigger-obs-aw-*.yml`**. Set the nested name to **`token-policy-<12-char sha256(workflow ref base)>`**. Use that exact **`metadata.name`** value in the `elastic/oblt-aw` registration entry’s **`workflow-token-policy`** field once the catalog PR exists.
 
@@ -319,6 +324,7 @@ Short symptom pages: [Common problems](../troubleshooting/common-problems/index.
 - **Ephemeral token / OIDC failures** — See [create-token or OIDC failures](../troubleshooting/common-problems/create-token-or-oidc-failures.md). Confirm `bound_claims.workflow_ref` is the client trigger glob with `@*` (for example `trigger-obs-aw-*.yml@*`) and that `workflow-token-policy` matches the catalog role name; confirm **`id-token: write`** on that client’s `run-obs-aw-<event>` job ([obs-aw-client-template](../workflows/obs-aw-client-template.md)); confirm the catalog policy merged **before** merging **`elastic/oblt-aw`** registration to **`main`**. If minting fails only on release/backport branches, the catalog claim is likely still pinned to `@refs/heads/main`.
 - **Automerge blocked by CODEOWNERS or required reviews** — Confirm step **8a**: [elastic-vault-github-plugin-prod](https://github.com/apps/elastic-vault-github-plugin-prod) is in classic BP `pull_request_bypassers` for the default branch under `resources/<settings-org>/branch-protections/<repo>/` in **`elastic/observability-github-settings`**, `workflow-token-policy` is non-empty so merge uses the Vault app token, and the settings change was applied. See [obs-aw-automerge — CODEOWNERS and ephemeral tokens](../workflows/obs-aw-automerge.md#codeowners-and-ephemeral-tokens).
 - **Automerge blocked by merge queue (“Changes must be made through the merge queue”)** — Confirm step **8b**: the default-branch ruleset that includes `merge_queue` lists the Vault app as an Integration `bypass_actors` entry in **`elastic/observability-github-settings`**, and the settings change was applied. Classic `pull_request_bypassers` alone do not skip ruleset merge-queue enforcement.
+- **Automerge verify skips with a PR comment (`<!-- obs-aw-automerge:verify-gate -->`)** — Read the comment body (author, trigger label, draft, fork, or missing token policy). For `association='CONTRIBUTOR'` on an org member, confirm step **2b** `members: read` — [Automerge rejects MEMBER as CONTRIBUTOR](../troubleshooting/common-problems/automerge-author-association-contributor.md).
 
 ## References
 
