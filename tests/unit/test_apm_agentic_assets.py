@@ -722,7 +722,10 @@ x-oblt-aw:
                         "app/claude",
                         "copilot-pull-request-reviewer[bot]",
                     ],
-                    "codeowners-paths": ["**/*.go", "helm/**", "**/*.go"],
+                    "codeowners": {
+                        "require": True,
+                        "paths": ["**/*.go", "helm/**", "**/*.go"],
+                    },
                 }
             }
         )
@@ -731,14 +734,18 @@ x-oblt-aw:
                 "copilot-pull-request-reviewer[bot]",
                 "claude[bot]",
             ],
-            "codeowners-paths": ["**/*.go", "helm/**"],
+            "codeowners": {
+                "require": True,
+                "paths": ["**/*.go", "helm/**"],
+            },
         }
         text = aaa.format_automerge_policy_instructions(policy)
         assert "copilot-pull-request-reviewer[bot]" in text
         assert "claude[bot]" in text
         assert "`**/*.go`" in text
         assert "Required approval logins" in text
-        assert "CODEOWNERS-enforced paths" in text
+        assert "CODEOWNERS require" in text
+        assert "`true`" in text
 
     def test_normalize_automerge_policy_required_approvals_fail_closed(
         self,
@@ -755,7 +762,15 @@ x-oblt-aw:
             aaa.normalize_automerge_policy({"required-approvals": {"logins": [""]}})
         with pytest.raises(ValueError, match="unsupported glob"):
             aaa.normalize_automerge_policy(
-                {"required-approvals": {"codeowners-paths": ["helm/?.yaml"]}}
+                {
+                    "required-approvals": {
+                        "codeowners": {"require": True, "paths": ["helm/?.yaml"]}
+                    }
+                }
+            )
+        with pytest.raises(TypeError, match="require must be a boolean"):
+            aaa.normalize_automerge_policy(
+                {"required-approvals": {"codeowners": {"require": "yes"}}}
             )
         with pytest.raises(ValueError, match="unknown key"):
             aaa.normalize_automerge_policy(
@@ -768,7 +783,7 @@ x-oblt-aw:
         policy = aaa.default_automerge_policy()
         assert policy["required-approvals"] == {
             "logins": [],
-            "codeowners-paths": [],
+            "codeowners": {"require": False, "paths": []},
         }
 
     def test_resolve_dependency_review_policy_from_apm(

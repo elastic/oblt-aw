@@ -27,8 +27,8 @@ const {
   parseEnabledWorkflowsJson,
 } = require('./classifyAutomergeDependencyCollection.ts');
 const {
-  filesTouchCodeownersPaths,
   parseAutomergePolicyJson,
+  requiresCodeownersEnforcement,
 } = require('./automergePolicy.ts');
 
 /**
@@ -145,12 +145,15 @@ module.exports.run = async function run({
   }
 
   let pathPolicy = { allow: [], deny: [] };
-  /** @type {string[]} */
-  let codeownersPaths = [];
+  /** @type {{ require: boolean, paths: string[] }} */
+  let codeownersPolicy = { require: false, paths: [] };
   try {
     const policy = parseAutomergePolicyJson(policyJson);
     pathPolicy = policy.paths;
-    codeownersPaths = policy.requiredApprovals?.codeownersPaths || [];
+    codeownersPolicy = policy.requiredApprovals?.codeowners || {
+      require: false,
+      paths: [],
+    };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     core.info(
@@ -194,9 +197,9 @@ module.exports.run = async function run({
   }
 
   const { filenames, pathPolicyNames } = splitFileNamesForGates(listedFiles);
-  const codeownersEnforcement = filesTouchCodeownersPaths(
+  const codeownersEnforcement = requiresCodeownersEnforcement(
     pathPolicyNames,
-    codeownersPaths
+    codeownersPolicy
   );
   const outcome = classifyChangedFiles(
     filenames,
@@ -212,7 +215,7 @@ module.exports.run = async function run({
     );
     if (codeownersEnforcement) {
       core.info(
-        `PR #${prNumber}: required-approvals.codeowners-paths matched; merge will skip Vault bypass`
+        `PR #${prNumber}: required-approvals.codeowners.require applies; merge will skip Vault bypass`
       );
     }
     await removeGateCommentIfPresent(github, owner, repo, prNumber);
