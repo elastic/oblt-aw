@@ -133,7 +133,7 @@ x-oblt-aw:
             Focus suggestions on CI and Buildkite failures.
 ```
 
-Optional APM package dependencies (skills, plugins, MCP servers) use the standard APM `dependencies.apm` list in the same file. Private GitHub packages need `ai-assets-token-policy` set for the repo in `config/<org-key>/active-repositories.json` (maintainer change); otherwise install uses the job `GITHUB_TOKEN`.
+Optional APM package dependencies (skills, plugins, MCP servers) use the standard APM `dependencies.apm` list in the same file. Private GitHub packages need a **per-repo** `ai-assets-token-policy` in `config/<org-key>/active-repositories.json` (maintainer change; catalog TokenPolicy bound to that consumer’s caller `workflow_ref` — see [AI-assets TokenPolicy](../admin-guide/use-gh-ephemeral-tokens.md#ai-assets-tokenpolicy)); otherwise install uses the job `GITHUB_TOKEN`.
 
 ### Dependency Review policy (`max-merge-ready-risk`)
 

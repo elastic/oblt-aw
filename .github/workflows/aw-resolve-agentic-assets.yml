@@ -172,11 +172,9 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: _oblt-aw/requirements-runtime.txt
 
       - name: Install Python dependencies for resolver
-        run: pip install -r _oblt-aw/requirements-runtime.txt
+        run: "pip install --no-cache-dir --no-binary=:all: -r _oblt-aw/requirements-runtime.txt"
 
       - name: Create ephemeral GitHub token for APM private dependencies
         id: create-apm-token

@@ -17,7 +17,7 @@ Per-repository entries in `config/<org-key>/active-repositories.json` include:
 
 | Field | Purpose |
 |-------|---------|
-| `ai-assets-token-policy` | Policy for private APM package clones during [aw-resolve-agentic-assets](../workflows/aw-resolve-agentic-assets.md). Use `""` when the job `GITHUB_TOKEN` is sufficient. |
+| `ai-assets-token-policy` | Separate per-repo Backstage policy for private APM package clones during [aw-resolve-agentic-assets](../workflows/aw-resolve-agentic-assets.md). Use `""` when the job `GITHUB_TOKEN` is sufficient. Never reuse a shared `job_workflow_ref` on the public resolve reusable; bind the caller with `workflow_ref` (see [AI-assets TokenPolicy](#ai-assets-tokenpolicy)). |
 | `pin-class` | `development` installs pin client `uses:` at `@main`; `production` installs pin at `tags.current` after the first promote. `elastic/oblt-aw` must be `development`. |
 | `workflow-token-policy` | Explicit Backstage policy name for agentic workflow `create-token` steps (exposed as `shared-token-policy` via [aw-prelude](../workflows/aw-prelude.md)). Use `""` only when callers should skip minting and use the job `GITHUB_TOKEN` (no re-trigger / no Vault app identity). New consumers need a non-empty value plus a catalog TokenPolicy whenever ephemeral tokens are required. |
 
@@ -50,6 +50,19 @@ elastic/<repo>/.github/workflows/trigger-obs-aw-*.yml@refs/heads/main
 ```
 
 Full procedure and YAML template: [Registering resources](../onboarding/registering-a-repository.md).
+
+## AI-assets TokenPolicy
+
+When `apm install` must clone private packages (for example from `elastic/observability-robots`), set a **dedicated** `ai-assets-token-policy` per consumer repository. Do **not** share one Vault role across repos and do **not** bind `job_workflow_ref` to `elastic/oblt-aw/.github/workflows/aw-resolve-agentic-assets.yml` — that public reusable is callable from any GitHub repository, and `job_workflow_ref` is identical for every caller.
+
+Rules:
+
+1. Create a separate catalog TokenPolicy (least privilege: usually `contents: read` on the private package repo only).
+2. Set `bound_claims.workflow_ref` to a **caller** pattern for that consumer (never `job_workflow_ref` on the resolve reusable).
+3. Prefer `elastic/<repo>/.github/workflows/trigger-<org>-aw-*.yml@*` when that path is free. Vault role names are `token-policy-` plus the first 12 hex chars of SHA-256 of the claim path **without** `@ref`. That path is often already used by `workflow-token-policy`; if so, use `elastic/<repo>/.github/workflows/*.yml@*` instead so the AI-assets role name stays unique while remaining scoped to that repository’s workflows.
+4. Pass the new role name in `config/<org-key>/active-repositories.json` as `ai-assets-token-policy` (create-token always passes `token-policy` explicitly for these wildcards).
+
+Current obs examples: `elastic/oblt-cli` → `token-policy-e8b7f519a7b1`, `elastic/oblt-framework` → `token-policy-ea3856b86b85`, `elastic/oblt-robot` → `token-policy-7a3d90ced090`.
 
 ## Framework fixed policies
 
