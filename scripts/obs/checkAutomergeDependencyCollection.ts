@@ -26,7 +26,10 @@ const {
   loadCollectionsConfig,
   parseEnabledWorkflowsJson,
 } = require('./classifyAutomergeDependencyCollection.ts');
-const { parseAutomergePolicyJson } = require('./automergePolicy.ts');
+const {
+  parseAutomergePolicyJson,
+  requiresCodeownersEnforcement,
+} = require('./automergePolicy.ts');
 
 /**
  * @param {import('@octokit/rest').Octokit} github
@@ -129,7 +132,7 @@ module.exports.run = async function run({
 
   if (typeof prNumber !== 'number' || !Number.isFinite(prNumber)) {
     core.info('Automerge collection gate: invalid PR number; skipping.');
-    return { allowed: false, collectionId: '' };
+    return { allowed: false, collectionId: '', codeownersEnforcement: false };
   }
 
   // Released tip-from-main helpers must receive the resolved policy JSON object
@@ -138,18 +141,25 @@ module.exports.run = async function run({
     core.info(
       'Automerge collection gate: missing automerge policy JSON; denying.'
     );
-    return { allowed: false, collectionId: '' };
+    return { allowed: false, collectionId: '', codeownersEnforcement: false };
   }
 
   let pathPolicy = { allow: [], deny: [] };
+  /** @type {{ require: boolean, paths: string[] }} */
+  let codeownersPolicy = { require: false, paths: [] };
   try {
-    pathPolicy = parseAutomergePolicyJson(policyJson).paths;
+    const policy = parseAutomergePolicyJson(policyJson);
+    pathPolicy = policy.paths;
+    codeownersPolicy = policy.requiredApprovals?.codeowners || {
+      require: false,
+      paths: [],
+    };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     core.info(
       `Automerge collection gate: invalid automerge policy (${message}); denying.`
     );
-    return { allowed: false, collectionId: '' };
+    return { allowed: false, collectionId: '', codeownersEnforcement: false };
   }
 
   const config = loadCollectionsConfig();
@@ -183,10 +193,14 @@ module.exports.run = async function run({
       `PR #${prNumber}: listed ${listedFiles.length} files but PR reports ` +
         `${expectedChangedFiles} changed_files; denying (incomplete file list).`
     );
-    return { allowed: false, collectionId: '' };
+    return { allowed: false, collectionId: '', codeownersEnforcement: false };
   }
 
   const { filenames, pathPolicyNames } = splitFileNamesForGates(listedFiles);
+  const codeownersEnforcement = requiresCodeownersEnforcement(
+    pathPolicyNames,
+    codeownersPolicy
+  );
   const outcome = classifyChangedFiles(
     filenames,
     collections,
@@ -199,8 +213,17 @@ module.exports.run = async function run({
     core.info(
       `PR #${prNumber}: dependency collection '${outcome.collectionId}' is enabled for automerge`
     );
+    if (codeownersEnforcement) {
+      core.info(
+        `PR #${prNumber}: required-approvals.codeowners.require applies; merge will skip Vault bypass`
+      );
+    }
     await removeGateCommentIfPresent(github, owner, repo, prNumber);
-    return { allowed: true, collectionId: outcome.collectionId };
+    return {
+      allowed: true,
+      collectionId: outcome.collectionId,
+      codeownersEnforcement,
+    };
   }
 
   const collectionId =
@@ -233,7 +256,7 @@ module.exports.run = async function run({
     );
   }
 
-  return { allowed: false, collectionId };
+  return { allowed: false, collectionId, codeownersEnforcement: false };
 };
 
 module.exports.listPullRequestFiles = listPullRequestFiles;
