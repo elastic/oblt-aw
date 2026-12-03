@@ -117,7 +117,7 @@ Automerge still squash-merges over REST as the Vault app when `shared-token-poli
 
 ## Optional local AI assets
 
-For repo-specific agent instructions, setup commands, or model overrides on Automerge-related agents, use [Define local AI assets](local-ai-assets.md). Policy keys above are separate from `inputs` / `setup-commands`.
+For repo-specific agent instructions or model overrides on Automerge's approve agent, use [Define local AI assets](local-ai-assets.md). Consumer `setup-commands` are not forwarded to the approve agent because it only needs PR metadata. Policy keys above are separate from `inputs`.
 
 ## Check that policy applied
 
