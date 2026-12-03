@@ -109,14 +109,14 @@
       "ai-assets-token-policy": "",
       "pr-actions-detective-workflows": [
         "CI",
-        "E2E — intentional Actions failure (pr-actions-detective)"
+        "E2E \u2014 intentional Actions failure (pr-actions-detective)"
       ]
     },
     {
       "repository": "elastic/oblt-cli",
       "pin-class": "production",
       "workflow-token-policy": "token-policy-d7a3e6348fbd",
-      "ai-assets-token-policy": "token-policy-1996e31ceab2"
+      "ai-assets-token-policy": "token-policy-e8b7f519a7b1"
     },
     {
       "repository": "elastic/oblt-cli-buildkite-plugin",
@@ -128,7 +128,7 @@
       "repository": "elastic/oblt-framework",
       "pin-class": "production",
       "workflow-token-policy": "token-policy-61df782fbc7e",
-      "ai-assets-token-policy": "token-policy-1996e31ceab2"
+      "ai-assets-token-policy": "token-policy-ea3856b86b85"
     },
     {
       "repository": "elastic/oblt-google-auth-buildkite-plugin",
@@ -146,7 +146,7 @@
       "repository": "elastic/oblt-robot",
       "pin-class": "production",
       "workflow-token-policy": "token-policy-25bd64508dc4",
-      "ai-assets-token-policy": "token-policy-1996e31ceab2"
+      "ai-assets-token-policy": "token-policy-7a3d90ced090"
     },
     {
       "repository": "elastic/obs-execution",

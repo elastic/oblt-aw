@@ -40,8 +40,6 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: _oblt-aw/requirements-runtime.txt
 
       - name: Audit checkbox enablement delta
         if: inputs.mode == 'checkbox-delta'

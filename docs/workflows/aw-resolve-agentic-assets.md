@@ -31,8 +31,10 @@ The APM CLI version comes from the framework pin in [`.apm.version`](https://git
 
 Private GitHub dependencies use one of two auth paths during `apm install`:
 
-- When `ai-assets-token-policy` is set for the consumer repository in `config/<org>/active-repositories.json`, the workflow mints an ephemeral token via `elastic/oblt-actions/github/create-token@v1` and passes it to `apm-action` as `github-token` (forwarded internally as `GITHUB_APM_PAT`).
+- When `ai-assets-token-policy` is set for the consumer repository in `config/<org>/active-repositories.json`, the workflow mints an ephemeral token via `elastic/oblt-actions/github/create-token@v1` and passes it to `apm-action` as `github-token` (forwarded internally as `GITHUB_APM_PAT`). That value must be a **per-repo** catalog TokenPolicy bound to the consumer’s caller `workflow_ref` (not a shared `job_workflow_ref` on this public reusable). See [Use GitHub ephemeral tokens — AI-assets TokenPolicy](../admin-guide/use-gh-ephemeral-tokens.md#ai-assets-tokenpolicy).
 - When `ai-assets-token-policy` is empty, `github-token` falls back to the job `GITHUB_TOKEN` (`contents: read`), which is sufficient for same-repository private path dependencies.
+
+Python setup for the resolver keeps `python-version: "3.14"` and installs `requirements-runtime.txt` with `pip install --no-cache-dir --no-binary=:all:` (PyPI sdists only). This job does not use Actions `cache: pip`, because that cache is scoped to the **calling** repository for a reusable workflow.
 
 If `apm install` fails (invalid skill path, private clone auth, malformed manifest, and so on), the install step emits a workflow warning and continues. Asset resolution still runs so downstream agent jobs are not blocked by APM package install alone.
 
