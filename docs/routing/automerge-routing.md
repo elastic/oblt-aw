@@ -7,7 +7,7 @@ Client template chains:
 - `trigger-obs-aw-pull-request.yml` → `obs-aw-event-pull-request.yml` → `obs-aw-automerge.yml` (validate, approve, try merge, REST retry, **arm** if checks pending)
 - `trigger-obs-aw-schedule-frequent.yml` → `obs-aw-event-schedule.yml` (`schedule-profile: frequent`) → `obs-aw-automerge-deferred.yml` (Vault REST merge for armed PRs)
 
-For the user-facing Automerge dependency collection catalogue, see [Automerge dependency collections](../user-guide/automerge-services.md). For dashboard plus `apm.yml` policy knobs, see [Customize Automerge](../user-guide/configure-automerge.md).
+How-tos: [Automerge dependency PRs](../user-guide/automerge-dependency-prs.md), [Automerge any PR based on conditions](../user-guide/automerge-user-journeys.md). Collection catalogue: [Automerge dependency collections](../user-guide/automerge-services.md). Dashboard and `apm.yml` policy: [Customize Automerge](../user-guide/configure-automerge.md).
 
 Routed workflow sources:
 

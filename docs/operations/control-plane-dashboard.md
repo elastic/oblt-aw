@@ -62,7 +62,7 @@ Every enable or disable of an agentic workflow or sub-feature checkbox produces 
 
 Some agentic workflows expose **indented child checkboxes** under the parent on the Control Plane dashboard. These let you enable or disable individual parts of a composite agentic workflow (for example, specific dependency collections under Automerge).
 
-For Automerge, these child checkboxes are **dependency collections**: first enable Automerge, then choose which collections you want it to merge. See [Automerge dependency collections](../user-guide/automerge-services.md) for the user-facing catalogue.
+For Automerge, these child checkboxes are **dependency collections**: first enable Automerge, then choose which collections you want it to merge. How-to: [Automerge dependency PRs](../user-guide/automerge-dependency-prs.md). Catalogue: [Automerge dependency collections](../user-guide/automerge-services.md).
 
 | Parent checkbox | Sub-feature checkbox | Effect |
 |-----------------|----------------------|--------|
@@ -122,6 +122,8 @@ If the sync workflow could not pin it automatically (e.g. you already have 3 pin
 ## References
 
 - [docs/operations/control-plane-dashboard-format.md](control-plane-dashboard-format.md) — Control Plane dashboard issue format and checkbox syntax
+- [docs/user-guide/automerge-dependency-prs.md](../user-guide/automerge-dependency-prs.md) — Automerge dependency PRs how-to
 - [docs/user-guide/automerge-services.md](../user-guide/automerge-services.md) — What Automerge dependency collections mean
+- [docs/user-guide/automerge-user-journeys.md](../user-guide/automerge-user-journeys.md) — Automerge any PR based on conditions
 - [docs/operations/workflow-maturity.md](workflow-maturity.md) — Maturity level definitions
 - [docs/architecture/overview.md](../architecture/overview.md) — Control Plane dashboard architecture

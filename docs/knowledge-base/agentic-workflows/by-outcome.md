@@ -83,7 +83,7 @@ Related: [Security triage](../../workflows/obs-aw-security-triage.md), [Security
 
 | Agentic workflow | Maturity | What it does | Docs |
 |----------|----------|--------------|------|
-| Automerge | stable | Arms and squash-merges allowed bot PRs when checks are green | [Customize Automerge](../../user-guide/configure-automerge.md), [Choose Automerge dependency collections](../../user-guide/automerge-services.md), [obs-aw-automerge](../../workflows/obs-aw-automerge.md) |
+| Automerge | stable | Arms and squash-merges allowed bot PRs when checks are green | [Customize Automerge](../../user-guide/configure-automerge.md), [Automerge dependency PRs](../../user-guide/automerge-dependency-prs.md), [Automerge any PR based on conditions](../../user-guide/automerge-user-journeys.md), [Choose Automerge dependency collections](../../user-guide/automerge-services.md), [obs-aw-automerge](../../workflows/obs-aw-automerge.md) |
 
 ## Docs
 
