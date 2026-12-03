@@ -29,7 +29,7 @@ const {
   isAuthorAllowedByPolicy,
   isForkAllowedByPolicy,
   filesMatchAllFilesPathPolicy,
-  filesTouchCodeownersPaths,
+  requiresCodeownersEnforcement,
   isDayAllowedByPolicy,
 } = require('../../scripts/obs/automergePolicy.ts');
 
@@ -46,7 +46,7 @@ test('normalizeAutomergePolicy always keeps merge-ready and defaults forks/autho
   assert.deepEqual(policy.paths, { allow: [], deny: [] });
   assert.deepEqual(policy.requiredApprovals, {
     logins: [],
-    codeownersPaths: [],
+    codeowners: { require: false, paths: [] },
   });
   assert.deepEqual(policy.labelActors.allow, []);
   assert.equal(isLabelActorGateEnabled(policy), false);
@@ -416,16 +416,22 @@ test('filesMatchAllFilesPathPolicy allow and deny rules', () => {
   );
 });
 
-test('normalizeAutomergePolicy reads required-approvals logins and codeowners-paths', () => {
+test('normalizeAutomergePolicy reads required-approvals logins and codeowners', () => {
   const policy = normalizeAutomergePolicy({
     'required-approvals': {
       logins: ['copilot-pull-request-reviewer[bot]', 'app/claude', 'copilot-pull-request-reviewer[bot]'],
-      'codeowners-paths': ['**/*.go', 'helm/**', '**/*.go'],
+      codeowners: {
+        require: true,
+        paths: ['**/*.go', 'helm/**', '**/*.go'],
+      },
     },
   });
   assert.deepEqual(policy.requiredApprovals, {
     logins: ['copilot-pull-request-reviewer[bot]', 'claude[bot]'],
-    codeownersPaths: ['**/*.go', 'helm/**'],
+    codeowners: {
+      require: true,
+      paths: ['**/*.go', 'helm/**'],
+    },
   });
 });
 
@@ -451,9 +457,18 @@ test('normalizeAutomergePolicy fails closed on invalid required-approvals', () =
   assert.throws(
     () =>
       normalizeAutomergePolicy({
-        'required-approvals': { 'codeowners-paths': ['helm/values-?.yaml'] },
+        'required-approvals': {
+          codeowners: { require: true, paths: ['helm/values-?.yaml'] },
+        },
       }),
     /unsupported glob/
+  );
+  assert.throws(
+    () =>
+      normalizeAutomergePolicy({
+        'required-approvals': { codeowners: { require: 'yes' } },
+      }),
+    /require must be a boolean/
   );
   assert.throws(
     () =>
@@ -464,22 +479,47 @@ test('normalizeAutomergePolicy fails closed on invalid required-approvals', () =
   );
 });
 
-test('filesTouchCodeownersPaths matches any listed glob', () => {
-  assert.equal(filesTouchCodeownersPaths(['docs/README.md'], []), false);
+test('requiresCodeownersEnforcement respects require flag and paths', () => {
   assert.equal(
-    filesTouchCodeownersPaths(['docs/README.md'], ['**/*.go', 'helm/**']),
+    requiresCodeownersEnforcement(['main.go'], {
+      require: false,
+      paths: ['**/*.go'],
+    }),
     false
   );
   assert.equal(
-    filesTouchCodeownersPaths(['main.go'], ['**/*.go', 'helm/**']),
+    requiresCodeownersEnforcement(['docs/README.md'], {
+      require: true,
+      paths: [],
+    }),
     true
   );
   assert.equal(
-    filesTouchCodeownersPaths(['helm/values.yaml'], ['**/*.go', 'helm/**']),
+    requiresCodeownersEnforcement(['docs/README.md'], {
+      require: true,
+      paths: ['**/*.go', 'helm/**'],
+    }),
+    false
+  );
+  assert.equal(
+    requiresCodeownersEnforcement(['main.go'], {
+      require: true,
+      paths: ['**/*.go', 'helm/**'],
+    }),
     true
   );
   assert.equal(
-    filesTouchCodeownersPaths([' docs/README.md'], ['docs/**']),
+    requiresCodeownersEnforcement(['helm/values.yaml'], {
+      require: true,
+      paths: ['**/*.go', 'helm/**'],
+    }),
+    true
+  );
+  assert.equal(
+    requiresCodeownersEnforcement([' docs/README.md'], {
+      require: true,
+      paths: ['docs/**'],
+    }),
     true
   );
 });

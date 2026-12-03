@@ -51,7 +51,10 @@ function fallbackDefaultAutomergePolicy() {
     forks: { mode: 'disabled', authorAssociations: [] },
     authors: { mode: 'allow-list', allowList: [], authorAssociations: [] },
     paths: { allow: [], deny: [] },
-    requiredApprovals: { logins: [], codeownersPaths: [] },
+    requiredApprovals: {
+      logins: [],
+      codeowners: { require: false, paths: [] },
+    },
     labelActors: { allow: [] },
     allowedDaysOfWeek: [],
   };

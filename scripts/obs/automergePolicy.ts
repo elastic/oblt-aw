@@ -44,11 +44,8 @@ const KNOWN_POLICY_KEYS = new Set([
 ]);
 
 const KNOWN_PATH_KEYS = new Set(['allow', 'deny']);
-const KNOWN_REQUIRED_APPROVALS_KEYS = new Set([
-  'codeowners-paths',
-  'codeownersPaths',
-  'logins',
-]);
+const KNOWN_REQUIRED_APPROVALS_KEYS = new Set(['codeowners', 'logins']);
+const KNOWN_CODEOWNERS_KEYS = new Set(['paths', 'require']);
 
 /** Unsupported in path globs (matcher only implements ``*`` / ``**``). */
 const UNSUPPORTED_GLOB_CHARS = /[?[\]]/;
@@ -79,9 +76,14 @@ const ALLOWED_WEEKDAY_SET = new Set(UTC_WEEKDAY_NAMES);
  * @property {string[]} deny Empty means nothing is denied. Deny wins over allow.
  */
 
+/** @typedef {object} AutomergeCodeownersPolicy
+ * @property {boolean} require When true, skip Vault bypass for matching PRs.
+ * @property {string[]} paths Empty with require true means every file on the PR.
+ */
+
 /** @typedef {object} AutomergeRequiredApprovals
  * @property {string[]} logins Empty means no extra login gates.
- * @property {string[]} codeownersPaths Empty means Vault bypass stays allowed when configured.
+ * @property {AutomergeCodeownersPolicy} codeowners
  */
 
 /** @typedef {object} AutomergePolicy
@@ -115,7 +117,10 @@ function defaultAutomergePolicy() {
     },
     requiredApprovals: {
       logins: [],
-      codeownersPaths: [],
+      codeowners: {
+        require: false,
+        paths: [],
+      },
     },
     labelActors: {
       allow: [],
@@ -328,15 +333,60 @@ function asRequiredApprovalLogins(value, present) {
 /**
  * @param {unknown} raw
  * @param {boolean} present
+ * @returns {AutomergeCodeownersPolicy}
+ */
+function asCodeownersPolicy(raw, present) {
+  if (!present) {
+    return { require: false, paths: [] };
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(
+      'required-approvals.codeowners must be a mapping with optional require / paths'
+    );
+  }
+  /** @type {Record<string, unknown>} */
+  const obj = /** @type {Record<string, unknown>} */ (raw);
+  const unknown = Object.keys(obj)
+    .filter((key) => !KNOWN_CODEOWNERS_KEYS.has(key))
+    .sort((a, b) => a.localeCompare(b));
+  if (unknown.length > 0) {
+    throw new Error(
+      `required-approvals.codeowners contains unknown key(s): ${unknown.join(', ')} ` +
+        '(expected paths, require)'
+    );
+  }
+  let require = false;
+  if (Object.prototype.hasOwnProperty.call(obj, 'require')) {
+    if (typeof obj.require !== 'boolean') {
+      throw new Error(
+        'required-approvals.codeowners.require must be a boolean'
+      );
+    }
+    require = obj.require;
+  }
+  const pathsPresent = Object.prototype.hasOwnProperty.call(obj, 'paths');
+  return {
+    require,
+    paths: asPathGlobList(
+      obj.paths,
+      'required-approvals.codeowners.paths',
+      pathsPresent
+    ),
+  };
+}
+
+/**
+ * @param {unknown} raw
+ * @param {boolean} present
  * @returns {AutomergeRequiredApprovals}
  */
 function asRequiredApprovals(raw, present) {
   if (!present) {
-    return { logins: [], codeownersPaths: [] };
+    return { logins: [], codeowners: { require: false, paths: [] } };
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error(
-      'required-approvals must be a mapping with optional logins / codeowners-paths arrays'
+      'required-approvals must be a mapping with optional logins / codeowners'
     );
   }
   /** @type {Record<string, unknown>} */
@@ -347,20 +397,17 @@ function asRequiredApprovals(raw, present) {
   if (unknown.length > 0) {
     throw new Error(
       `required-approvals contains unknown key(s): ${unknown.join(', ')} ` +
-        '(expected codeowners-paths, logins)'
+        '(expected codeowners, logins)'
     );
   }
   const loginsPresent = Object.prototype.hasOwnProperty.call(obj, 'logins');
-  const pathsPresent =
-    Object.prototype.hasOwnProperty.call(obj, 'codeowners-paths') ||
-    Object.prototype.hasOwnProperty.call(obj, 'codeownersPaths');
+  const codeownersPresent = Object.prototype.hasOwnProperty.call(
+    obj,
+    'codeowners'
+  );
   return {
     logins: asRequiredApprovalLogins(obj.logins, loginsPresent),
-    codeownersPaths: asPathGlobList(
-      obj['codeowners-paths'] ?? obj.codeownersPaths,
-      'required-approvals.codeowners-paths',
-      pathsPresent
-    ),
+    codeowners: asCodeownersPolicy(obj.codeowners, codeownersPresent),
   };
 }
 
@@ -733,21 +780,25 @@ function filesMatchAllFilesPathPolicy(files, paths) {
 }
 
 /**
- * True when any changed path matches ``required-approvals.codeowners-paths``.
- * Empty globs ⇒ false. Unsafe path names with globs configured ⇒ true (fail
- * closed into CODEOWNERS enforcement / no Vault bypass).
+ * True when ``required-approvals.codeowners.require`` applies to these files.
+ * ``require: false`` ⇒ false. ``require: true`` with empty paths ⇒ true for any
+ * non-empty change set. Non-empty paths match with ``*`` / ``**`` globs; unsafe
+ * path names with globs configured ⇒ true (fail closed into no Vault bypass).
  * @param {string[]} files
- * @param {string[]} [codeownersPaths]
+ * @param {AutomergeCodeownersPolicy} [codeowners]
  * @returns {boolean}
  */
-function filesTouchCodeownersPaths(files, codeownersPaths) {
-  const globs = Array.isArray(codeownersPaths) ? codeownersPaths : [];
-  if (globs.length === 0) {
+function requiresCodeownersEnforcement(files, codeowners) {
+  if (!codeowners || codeowners.require !== true) {
     return false;
   }
   const changed = [...new Set(files.filter((f) => typeof f === 'string' && f))];
   if (changed.length === 0) {
     return false;
+  }
+  const globs = Array.isArray(codeowners.paths) ? codeowners.paths : [];
+  if (globs.length === 0) {
+    return true;
   }
   if (changed.some((file) => !isSafeRepoPathForPolicy(file))) {
     return true;
@@ -796,7 +847,7 @@ module.exports = {
   isAuthorAllowedByPolicy,
   isForkAllowedByPolicy,
   filesMatchAllFilesPathPolicy,
-  filesTouchCodeownersPaths,
+  requiresCodeownersEnforcement,
   isSafeRepoPathForPolicy,
   isDayAllowedByPolicy,
   utcWeekdayName,

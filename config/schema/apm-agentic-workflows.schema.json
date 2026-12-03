@@ -351,7 +351,7 @@
         "required-approvals": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Optional external approval gates. Omitted or empty keeps today's non-author APPROVED-only behavior. When set, Automerge still requires that gate and also waits for listed logins and/or disables Vault CODEOWNERS bypass for matched paths.",
+          "description": "Optional external approval gates. Omitted or empty keeps today's non-author APPROVED-only behavior. When set, Automerge still requires that gate and also waits for listed logins and/or disables Vault CODEOWNERS bypass when codeowners.require is true.",
           "properties": {
             "logins": {
               "type": "array",
@@ -361,12 +361,23 @@
                 "minLength": 1
               }
             },
-            "codeowners-paths": {
-              "type": "array",
-              "description": "When any changed file matches these globs (* and ** only), merge uses GITHUB_TOKEN even if shared-token-policy is set so classic CODEOWNERS / required reviews apply. Empty or omitted disables this gate.",
-              "items": {
-                "type": "string",
-                "minLength": 1
+            "codeowners": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Opt-in CODEOWNERS enforcement for Automerge merges. When require is true, merge uses GITHUB_TOKEN (skips Vault bypass) so classic CODEOWNERS / required reviews apply.",
+              "properties": {
+                "require": {
+                  "type": "boolean",
+                  "description": "When true, Automerge skips Vault merge bypass for matching PRs. When false or omitted, Vault bypass stays allowed when shared-token-policy is set."
+                },
+                "paths": {
+                  "type": "array",
+                  "description": "Globs (* and ** only) that select which changed files trigger CODEOWNERS enforcement. Empty or omitted with require true means every file on the PR.",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
               }
             }
           }

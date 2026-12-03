@@ -458,7 +458,7 @@ core.setOutput('pr-author-login', authorLogin || '');
 
       - name: Create ephemeral GitHub token (configured policy)
         id: create-token-explicit
-        # Skip Vault when required-approvals.codeowners-paths matched so GitHub
+        # Skip Vault when required-approvals.codeowners.require applies so GitHub
         # CODEOWNERS / required reviews stay in force (GITHUB_TOKEN merge).
         if: >-
           inputs.shared-token-policy != '' &&

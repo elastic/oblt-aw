@@ -119,9 +119,11 @@ x-oblt-aw:
           required-approvals:          # optional; merge-time external gates
             logins:
               - copilot-pull-request-reviewer[bot]  # example; verify the real review login
-            codeowners-paths:
-              - "**/*.go"
-              - helm/**
+            codeowners:
+              require: true
+              paths:                   # empty / omitted with require true = all files
+                - "**/*.go"
+                - helm/**
 ```
 
 - **Trigger labels:** `oblt-aw/ai/merge-ready` is always effective. Listed labels are added; omitting merge-ready does not remove it. Who applies the label ([Dependency Review](dependency-review.md), a repository classifier / bridge, or a maintainer) is up to the repository unless `label-actors` is set.
@@ -130,9 +132,9 @@ x-oblt-aw:
 - **Forks:** Default `disabled` keeps same-repo only. `author-association` allows forks when association matches (for example Elastic employee forks with `MEMBER` / `OWNER`).
 - **Allowed days of week:** Optional list of lowercase English weekday names (`monday` … `sunday`). Evaluated in **UTC** at merge time (and again on the deferred path). Omitted or empty means every day. Unknown names or a non-list value fail policy resolve closed. On a blocked day, Automerge can still approve and arm the PR; merge waits until an allowed UTC day.
 - **Paths (all-files only):** Optional `paths.allow` and `paths.deny` globs. When `all-files` is the matched collection, every changed file (and any rename `previous_filename`) must match `allow` (if set) and none may match `deny` (`deny` wins). Globs support only `*` and `**` (same as collection `file-glob`); `?` and character classes are rejected. Omitted or empty lists leave path scope unrestricted. An invalid `paths` block (unknown keys, blank entries, unsupported syntax) fails closed. Specific dependency collections ignore this block.
-- **Required approvals:** Optional. `required-approvals.logins` lists exact review `user.login` values that must have latest decisive `APPROVED` on the live head **in addition to** the normal non-author approval. Missing logins soft-defer (arm / frequent schedule retry). `CHANGES_REQUESTED` or `DISMISSED` from a listed login fails closed. `required-approvals.codeowners-paths` are globs (`*` / `**` only); when any changed file matches, merge uses `GITHUB_TOKEN` even if `shared-token-policy` is set so classic CODEOWNERS / required reviews apply (Vault bypass is skipped for that PR). Omitted or empty keeps today’s behavior. Invalid shapes fail policy resolve closed. Related: [#2593](https://github.com/elastic/oblt-aw/issues/2593), [#2639](https://github.com/elastic/oblt-aw/issues/2639).
+- **Required approvals:** Optional. `required-approvals.logins` lists exact review `user.login` values that must have latest decisive `APPROVED` on the live head **in addition to** the normal non-author approval. Missing logins soft-defer (arm / frequent schedule retry). `CHANGES_REQUESTED` or `DISMISSED` from a listed login fails closed. `required-approvals.codeowners.require: true` makes Automerge skip Vault bypass so classic CODEOWNERS / required reviews apply via `GITHUB_TOKEN`. Optional `codeowners.paths` globs (`*` / `**` only) limit that to matching changed files; empty or omitted paths with `require: true` means every file on the PR. Omitted `codeowners` or `require: false` keeps today’s Vault behavior. Invalid shapes fail policy resolve closed. Related: [#2593](https://github.com/elastic/oblt-aw/issues/2593), [#2639](https://github.com/elastic/oblt-aw/issues/2639).
 - **Defaults when `policy` is omitted:** merge-ready only, no label-actor gate, forks disabled, authors allow-list with no extras (today’s bot path), no path restriction, all UTC weekdays allowed, no required external approvals.
-- **CODEOWNERS / merge queue:** Automerge squash-merges over REST as the Vault app when `shared-token-policy` is set **and** `required-approvals.codeowners-paths` did not match. It does not enqueue into a merge queue.
+- **CODEOWNERS / merge queue:** Automerge squash-merges over REST as the Vault app when `shared-token-policy` is set **and** `required-approvals.codeowners.require` is not in force for the PR. It does not enqueue into a merge queue.
 
 See also [Customize Automerge](configure-automerge.md), [Automerge dependency PRs](automerge-dependency-prs.md), [Automerge any PR based on conditions](automerge-user-journeys.md), [Local AI assets](local-ai-assets.md), and [Automerge routing](../routing/automerge-routing.md).
 

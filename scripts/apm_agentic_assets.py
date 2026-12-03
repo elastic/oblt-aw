@@ -605,16 +605,20 @@ def default_automerge_policy() -> dict[str, Any]:
         },
         # Empty means unrestricted (all UTC weekdays).
         "allowed-days-of-week": [],
-        # Empty logins / codeowners-paths means no extra external approval gates.
+        # Empty logins / codeowners.require false means no extra external gates.
         "required-approvals": {
             "logins": [],
-            "codeowners-paths": [],
+            "codeowners": {
+                "require": False,
+                "paths": [],
+            },
         },
     }
 
 
 _AUTOMERGE_PATH_KNOWN_KEYS = frozenset({"allow", "deny"})
-_AUTOMERGE_REQUIRED_APPROVALS_KNOWN_KEYS = frozenset({"codeowners-paths", "logins"})
+_AUTOMERGE_REQUIRED_APPROVALS_KNOWN_KEYS = frozenset({"codeowners", "logins"})
+_AUTOMERGE_CODEOWNERS_KNOWN_KEYS = frozenset({"paths", "require"})
 _UNSUPPORTED_PATH_GLOB_CHARS = frozenset("?[]")
 
 
@@ -629,7 +633,7 @@ def _assert_supported_path_glob(pattern: str, *, field_name: str) -> None:
 
 def _normalize_path_glob_list(raw: Any, *, field_name: str, present: bool) -> list[str]:
     """
-    Normalize a path glob list (``paths.*`` or ``required-approvals.codeowners-paths``).
+    Normalize a path glob list (``paths.*`` or ``required-approvals.codeowners.paths``).
 
     Omitted or ``[]`` means unrestricted / empty for that list. Any non-list value,
     blank entry, unsupported syntax, or non-string entry raises (fail closed).
@@ -765,30 +769,61 @@ def _normalize_required_approval_logins(raw: Any, *, present: bool) -> list[str]
     return out
 
 
-def _normalize_required_approvals(raw: Any, *, present: bool) -> dict[str, list[str]]:
-    """Normalize ``required-approvals``; invalid shapes raise (fail closed)."""
+def _normalize_codeowners_policy(raw: Any, *, present: bool) -> dict[str, Any]:
+    """Normalize ``required-approvals.codeowners``; invalid shapes raise."""
     if not present:
-        return {"logins": [], "codeowners-paths": []}
+        return {"require": False, "paths": []}
     if not isinstance(raw, dict):
         raise TypeError(
-            "required-approvals must be a mapping with optional logins / "
-            "codeowners-paths arrays"
+            "required-approvals.codeowners must be a mapping with optional "
+            "require / paths"
+        )
+    unknown = sorted(set(raw) - _AUTOMERGE_CODEOWNERS_KNOWN_KEYS)
+    if unknown:
+        raise ValueError(
+            "required-approvals.codeowners contains unknown key(s): "
+            + ", ".join(unknown)
+            + " (expected paths, require)"
+        )
+    require = False
+    if "require" in raw:
+        if not isinstance(raw["require"], bool):
+            raise TypeError("required-approvals.codeowners.require must be a boolean")
+        require = raw["require"]
+    return {
+        "require": require,
+        "paths": _normalize_path_glob_list(
+            raw.get("paths"),
+            field_name="required-approvals.codeowners.paths",
+            present="paths" in raw,
+        ),
+    }
+
+
+def _normalize_required_approvals(raw: Any, *, present: bool) -> dict[str, Any]:
+    """Normalize ``required-approvals``; invalid shapes raise (fail closed)."""
+    if not present:
+        return {
+            "logins": [],
+            "codeowners": {"require": False, "paths": []},
+        }
+    if not isinstance(raw, dict):
+        raise TypeError(
+            "required-approvals must be a mapping with optional logins / codeowners"
         )
     unknown = sorted(set(raw) - _AUTOMERGE_REQUIRED_APPROVALS_KNOWN_KEYS)
     if unknown:
         raise ValueError(
             "required-approvals contains unknown key(s): "
             + ", ".join(unknown)
-            + " (expected codeowners-paths, logins)"
+            + " (expected codeowners, logins)"
         )
     return {
         "logins": _normalize_required_approval_logins(
             raw.get("logins"), present="logins" in raw
         ),
-        "codeowners-paths": _normalize_path_glob_list(
-            raw.get("codeowners-paths"),
-            field_name="required-approvals.codeowners-paths",
-            present="codeowners-paths" in raw,
+        "codeowners": _normalize_codeowners_policy(
+            raw.get("codeowners"), present="codeowners" in raw
         ),
     }
 
@@ -954,10 +989,11 @@ def format_automerge_policy_instructions(policy: dict[str, Any]) -> str:
     required_logins = (
         ", ".join(f"`{name}`" for name in required.get("logins") or []) or "_(none)_"
     )
-    required_codeowners_paths = (
-        ", ".join(f"`{name}`" for name in required.get("codeowners-paths") or [])
-        or "_(none)_"
-    )
+    codeowners = required.get("codeowners") or {}
+    codeowners_require = bool(codeowners.get("require"))
+    required_codeowners_paths = ", ".join(
+        f"`{name}`" for name in codeowners.get("paths") or []
+    ) or ("_(all paths)_" if codeowners_require else "_(none)_")
 
     return "\n".join(
         [
@@ -981,12 +1017,13 @@ def format_automerge_policy_instructions(policy: dict[str, Any]) -> str:
             f"- **All-files path deny**: {paths_deny}",
             f"- **Allowed days of week (UTC, merge-only)**: {allowed_days}",
             f"- **Required approval logins (merge-only)**: {required_logins}",
-            f"- **CODEOWNERS-enforced paths (merge-only)**: {required_codeowners_paths}",
+            f"- **CODEOWNERS require (merge-only)**: `{str(codeowners_require).lower()}`",
+            f"- **CODEOWNERS paths (merge-only)**: {required_codeowners_paths}",
             "",
             "Approve when the PR matches this policy (labels/authors/forks), is not",
             "draft, and head ref differs from base ref. Do **not** withhold approval",
             "because of ``allowed-days-of-week``, ``required-approvals.logins``, or",
-            "``required-approvals.codeowners-paths`` — those gates are enforced at",
+            "``required-approvals.codeowners`` — those gates are enforced at",
             "merge time so a blocked UTC day or pending external approval can still",
             "get an APPROVED review and arm for deferred merge.",
         ]
