@@ -30,6 +30,7 @@ const {
   isForkAllowedByPolicy,
   filesMatchAllFilesPathPolicy,
   isDayAllowedByPolicy,
+  resolveMergeMethod,
 } = require('../../scripts/obs/automergePolicy.ts');
 
 test('normalizeAutomergePolicy always keeps merge-ready and defaults forks/authors', () => {
@@ -46,6 +47,7 @@ test('normalizeAutomergePolicy always keeps merge-ready and defaults forks/autho
   assert.deepEqual(policy.labelActors.allow, []);
   assert.equal(isLabelActorGateEnabled(policy), false);
   assert.deepEqual(policy.allowedDaysOfWeek, []);
+  assert.deepEqual(policy.mergeMethod, { default: 'squash', rules: [] });
 });
 
 test('normalizeAutomergePolicy always adds vault bot when label-actors is set', () => {
@@ -363,5 +365,134 @@ test('filesMatchAllFilesPathPolicy allow and deny rules', () => {
       deny: ['helm/**'],
     }),
     false
+  );
+});
+
+test('normalizeAutomergePolicy merge-method defaults to squash with empty rules', () => {
+  assert.deepEqual(defaultAutomergePolicy().mergeMethod, {
+    default: 'squash',
+    rules: [],
+  });
+  const policy = normalizeAutomergePolicy({
+    'merge-method': { default: 'rebase' },
+  });
+  assert.deepEqual(policy.mergeMethod, { default: 'rebase', rules: [] });
+});
+
+test('normalizeAutomergePolicy rejects invalid merge-method values', () => {
+  assert.throws(
+    () => normalizeAutomergePolicy({ 'merge-method': { default: 'fast-forward' } }),
+    /merge-method\.default/
+  );
+  assert.throws(
+    () =>
+      normalizeAutomergePolicy({
+        'merge-method': {
+          rules: [{ when: {}, method: 'merge' }],
+        },
+      }),
+    /at least one matcher/
+  );
+  assert.throws(
+    () =>
+      normalizeAutomergePolicy({
+        'merge-method': {
+          rules: [
+            {
+              when: { 'base-branch': '(' },
+              method: 'merge',
+            },
+          ],
+        },
+      }),
+    /not a valid regex/
+  );
+});
+
+test('resolveMergeMethod uses first matching rule then default', () => {
+  const policy = normalizeAutomergePolicy({
+    'merge-method': {
+      default: 'squash',
+      rules: [
+        {
+          when: {
+            'base-branch': '^staging$',
+            'head-branch': '^sync/main-into-staging',
+          },
+          method: 'merge',
+        },
+        {
+          when: { 'trigger-labels': ['oblt-aw/ai/merge-ready'] },
+          method: 'rebase',
+        },
+      ],
+    },
+  });
+  assert.equal(
+    resolveMergeMethod(policy, {
+      baseBranch: 'staging',
+      headBranch: 'sync/main-into-staging',
+      title: 'Sync main into staging',
+      authorLogin: 'github-actions[bot]',
+      labelNames: [MERGE_READY_LABEL],
+    }),
+    'merge'
+  );
+  assert.equal(
+    resolveMergeMethod(policy, {
+      baseBranch: 'main',
+      headBranch: 'dependabot/npm_and_yarn/left-pad-1.0.0',
+      title: 'Bump left-pad',
+      authorLogin: 'dependabot[bot]',
+      labelNames: [MERGE_READY_LABEL],
+    }),
+    'rebase'
+  );
+  assert.equal(
+    resolveMergeMethod(policy, {
+      baseBranch: 'main',
+      headBranch: 'feature/x',
+      title: 'Feature',
+      authorLogin: 'alice',
+      labelNames: ['unrelated'],
+    }),
+    'squash'
+  );
+});
+
+test('resolveMergeMethod matches authors and title regex', () => {
+  const policy = normalizeAutomergePolicy({
+    'merge-method': {
+      default: 'squash',
+      rules: [
+        {
+          when: {
+            authors: ['sync-bot[bot]'],
+            title: '^chore:\\s*sync main',
+          },
+          method: 'merge',
+        },
+      ],
+    },
+  });
+  assert.equal(
+    resolveMergeMethod(policy, {
+      baseBranch: 'staging',
+      headBranch: 'sync',
+      title: 'chore: sync main into staging',
+      authorLogin: 'sync-bot[bot]',
+      labelNames: [],
+    }),
+    'merge'
+  );
+  assert.equal(
+    resolveMergeMethod(policy, {
+      baseBranch: 'staging',
+      headBranch: 'sync',
+      title: 'chore: sync main into staging',
+      authorLogin: 'other[bot]',
+      labelNames: [],
+    }),
+    'squash'
   );
 });

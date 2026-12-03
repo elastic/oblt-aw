@@ -347,6 +347,74 @@
               }
             }
           }
+        },
+        "merge-method": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Optional REST merge method selection. Default is squash. Rules are evaluated in order; the first match wins. Unmatched PRs use default. GitHub rejection of the chosen method fails closed (no silent fallback).",
+          "properties": {
+            "default": {
+              "type": "string",
+              "enum": ["merge", "rebase", "squash"],
+              "description": "Merge method when no rule matches. Omitted means squash."
+            },
+            "rules": {
+              "type": "array",
+              "description": "Ordered rules. First matching rule wins.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["method", "when"],
+                "properties": {
+                  "method": {
+                    "type": "string",
+                    "enum": ["merge", "rebase", "squash"]
+                  },
+                  "when": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "minProperties": 1,
+                    "description": "All listed matchers must match (AND). Within authors and trigger-labels, any entry matches (OR).",
+                    "properties": {
+                      "authors": {
+                        "type": "array",
+                        "minItems": 1,
+                        "description": "Exact PR author logins (same form as authors.allow-list).",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "base-branch": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Regex matched against the PR base branch ref."
+                      },
+                      "head-branch": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Regex matched against the PR head branch ref."
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Regex matched against the PR title."
+                      },
+                      "trigger-labels": {
+                        "type": "array",
+                        "minItems": 1,
+                        "description": "At least one listed label must be present on the PR.",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
