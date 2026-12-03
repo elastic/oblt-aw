@@ -110,6 +110,34 @@ def test_merge_error_is_already_merged_message_matches(message: str) -> None:
 @pytest.mark.parametrize(
     "message",
     [
+        "At least 1 approving review is required by reviewers with write access.",
+        "Required reviewing from Code Owners is not satisfied.",
+        "Waiting on code owner review from @elastic/team",
+        "Pull request review required before merging",
+        "Changes requested by a reviewer block merge",
+    ],
+)
+def test_merge_error_is_review_required_matches(message: str) -> None:
+    result = _call("automerge_merge_error_is_review_required", message)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Required status checks have not succeeded.",
+        "Resource not accessible by integration",
+        "",
+    ],
+)
+def test_merge_error_is_review_required_rejects_other(message: str) -> None:
+    result = _call("automerge_merge_error_is_review_required", message)
+    assert result.returncode == 1, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
         "Pull Request is not mergeable",
         "Pull request is closed",
         "required status check is pending",

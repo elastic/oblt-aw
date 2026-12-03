@@ -58,11 +58,12 @@ jobs:
       automerge-policy-json: ${{ steps.policy.outputs.automerge-policy-json }}
       label-actors-json: ${{ steps.validate.outputs.label-actors-json }}
       allowed-days-json: ${{ steps.validate.outputs.allowed-days-json }}
-      # Bound membership evidence for approve recheck (GITHUB_TOKEN cannot see private org members).
+# Bound membership evidence for approve recheck (GITHUB_TOKEN cannot see private org members).
       pr-author-login: ${{ steps.validate.outputs.pr-author-login }}
       pr-head-sha: ${{ steps.validate.outputs.pr-head-sha }}
       reported-author-association: ${{ steps.validate.outputs.reported-author-association }}
       verified-org-member: ${{ steps.validate.outputs.verified-org-member }}
+      required-approval-logins-json: ${{ steps.validate.outputs.required-approval-logins-json }}
     steps:
       - name: Checkout consumer repository (apm.yml for automerge policy)
         uses: actions/checkout@v7
@@ -158,10 +159,11 @@ jobs:
               triggerLabels,
               labelActorsAllow,
               allowedDaysOfWeek,
-              authorLogin,
+authorLogin,
               headSha,
               reportedAuthorAssociation,
               verifiedOrgMember,
+              requiredApprovalLogins,
             } = await run({
               github,
               context,
@@ -184,7 +186,7 @@ jobs:
               'allowed-days-json',
               JSON.stringify(Array.isArray(allowedDaysOfWeek) ? allowedDaysOfWeek : [])
             );
-            core.setOutput('pr-author-login', authorLogin || '');
+core.setOutput('pr-author-login', authorLogin || '');
             core.setOutput('pr-head-sha', headSha || '');
             core.setOutput(
               'reported-author-association',
@@ -193,6 +195,12 @@ jobs:
             core.setOutput(
               'verified-org-member',
               verifiedOrgMember ? 'true' : 'false'
+            );
+            core.setOutput(
+              'required-approval-logins-json',
+              JSON.stringify(
+                Array.isArray(requiredApprovalLogins) ? requiredApprovalLogins : []
+              )
             );
 
   # Classify dependency updates by changed file paths (no extra labels in consumer repos).
@@ -207,6 +215,7 @@ jobs:
     outputs:
       allowed: ${{ steps.check-collection.outputs.allowed }}
       collection-id: ${{ steps.check-collection.outputs.collection-id }}
+      codeowners-enforcement: ${{ steps.check-collection.outputs.codeowners-enforcement }}
     steps:
       - name: Checkout elastic/oblt-aw (dependency collection gate only)
         uses: actions/checkout@v7
@@ -253,7 +262,7 @@ jobs:
             rq('tsx/cjs/api').register();
             const { run } = rq('./scripts/obs/checkAutomergeDependencyCollection.ts');
             const prNumber = parseInt(process.env.PR_NUMBER || '', 10);
-            const { allowed, collectionId } = await run({
+            const { allowed, collectionId, codeownersEnforcement } = await run({
               github,
               context,
               prNumber,
@@ -264,6 +273,10 @@ jobs:
             });
             core.setOutput('allowed', allowed ? 'true' : 'false');
             core.setOutput('collection-id', collectionId || '');
+            core.setOutput(
+              'codeowners-enforcement',
+              codeownersEnforcement ? 'true' : 'false'
+            );
 
   # Approve identity must differ from the PR author (GitHub rejects self-APPROVE).
   # Default: GITHUB_TOKEN (github-actions[bot]). When the author is github-actions[bot],
@@ -445,7 +458,11 @@ jobs:
 
       - name: Create ephemeral GitHub token (configured policy)
         id: create-token-explicit
-        if: ${{ inputs.shared-token-policy != '' }}
+        # Skip Vault when required-approvals.codeowners-paths matched so GitHub
+        # CODEOWNERS / required reviews stay in force (GITHUB_TOKEN merge).
+        if: >-
+          inputs.shared-token-policy != '' &&
+          needs.check-dependency-collection.outputs.codeowners-enforcement != 'true'
         uses: elastic/oblt-actions/github/create-token@v1
         with:
           token-policy: ${{ inputs.shared-token-policy }}
@@ -461,6 +478,7 @@ jobs:
           AUTOMERGE_TRIGGER_LABELS_JSON: ${{ needs.verify.outputs.trigger-labels-json }}
           AUTOMERGE_LABEL_ACTORS_JSON: ${{ needs.verify.outputs.label-actors-json }}
           AUTOMERGE_ALLOWED_DAYS_JSON: ${{ needs.verify.outputs.allowed-days-json }}
+          AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON: ${{ needs.verify.outputs.required-approval-logins-json }}
         run: |
           set -euo pipefail
           # shellcheck source=../../../scripts/obs/assert_automerge_approved_review.sh
@@ -493,12 +511,13 @@ jobs:
   # (retry would only re-emit the same reason and confuse outcome messaging).
   # Pending checks → soft-succeed so arm-for-deferred-merge can mark the PR; other errors fail.
   rest-merge:
-    needs: [verify, automerge, assert-approved-review]
+    needs: [verify, automerge, assert-approved-review, check-dependency-collection]
     if: >-
       always() &&
       (needs.automerge.outputs.merge_result == 'merge_failed' ||
        needs.automerge.outputs.merge_result == 'not_ready') &&
       needs.automerge.outputs.merge_assert_reason != 'missing_approval' &&
+      needs.automerge.outputs.merge_assert_reason != 'rejected_required_approval' &&
       needs.automerge.outputs.merge_assert_reason != 'verify_failed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -525,7 +544,9 @@ jobs:
 
       - name: Create ephemeral GitHub token (configured policy)
         id: create-token-explicit
-        if: ${{ inputs.shared-token-policy != '' }}
+        if: >-
+          inputs.shared-token-policy != '' &&
+          needs.check-dependency-collection.outputs.codeowners-enforcement != 'true'
         uses: elastic/oblt-actions/github/create-token@v1
         with:
           token-policy: ${{ inputs.shared-token-policy }}
@@ -541,6 +562,7 @@ jobs:
           AUTOMERGE_TRIGGER_LABELS_JSON: ${{ needs.verify.outputs.trigger-labels-json }}
           AUTOMERGE_LABEL_ACTORS_JSON: ${{ needs.verify.outputs.label-actors-json }}
           AUTOMERGE_ALLOWED_DAYS_JSON: ${{ needs.verify.outputs.allowed-days-json }}
+          AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON: ${{ needs.verify.outputs.required-approval-logins-json }}
         run: |
           set -euo pipefail
           # shellcheck source=../../../scripts/obs/assert_automerge_approved_review.sh
@@ -692,6 +714,7 @@ jobs:
           }
 
           missing_approve_detail="Missing APPROVE review: automerge requires a non-author GitHub review with state APPROVED for the current head (COMMENT-only eligibility is not enough). Re-run after the approve step submits event=APPROVE, or ask a maintainer to approve and merge manually."
+          rejected_required_detail="A required external reviewer (workflows.automerge.policy.required-approvals.logins) left CHANGES_REQUESTED or DISMISSED on the current head. Resolve that review, then re-run automerge, or ask a maintainer to merge manually."
           verify_failed_detail="Could not verify APPROVE review (checkout, API, or head-SHA lookup failed). Check the linked workflow run; do not assume approval is missing."
           stale_head_detail="PR head moved since this workflow event; approval was not re-checked for the new head. Re-run automerge on the current head, or ask a maintainer to merge manually."
 
@@ -699,6 +722,9 @@ jobs:
             case "${1:-}" in
               missing_approval)
                 fail_with_comment "${missing_approve_detail}"
+                ;;
+              rejected_required_approval)
+                fail_with_comment "${rejected_required_detail}"
                 ;;
               stale_head)
                 fail_with_comment "${stale_head_detail}"
@@ -744,9 +770,9 @@ jobs:
             :
           fi
 
-          # Permanent REST failure (CODEOWNERS, rules, etc.) — do not soft-succeed.
+          # Permanent REST failure (rules, etc.) — do not soft-succeed.
           if [ "${REST_RESULT}" = "failure" ]; then
-            fail_with_comment "REST merge failed with a non-retryable repository rule or required-check blocker (for example CODEOWNERS without Vault bypass). Check the linked workflow run for details, or ask a maintainer to merge this pull request manually."
+            fail_with_comment "REST merge failed with a non-retryable repository rule or required-check blocker. Check the linked workflow run for details, or ask a maintainer to merge this pull request manually."
           fi
 
           # not_ready soft-succeeds only when arming succeeded or we can still upsert
@@ -757,7 +783,7 @@ jobs:
               exit 1
             fi
             automerge_upsert_armed_comment "${REPO}" "${PR_NUMBER}" "${HEAD_SHA}" "${RUN_URL}" "${SHARED_TOKEN_POLICY}"
-            echo "PR not ready (pending checks); commented and soft-succeeding for deferred retry."
+            echo "PR not ready (pending checks, required external approval, or CODEOWNERS without bypass); commented and soft-succeeding for deferred retry."
             exit 0
           fi
 

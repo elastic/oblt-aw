@@ -18,9 +18,10 @@
  *
  * Defaults match today's behavior: merge-ready only, forks disabled, authors
  * allow-list (control-plane bots only unless the repo adds names), and no
- * path restriction for ``all-files`` (empty allow/deny means unrestricted), and
- * no weekday restriction (empty ``allowedDaysOfWeek`` means all UTC days).
- * no label-actor provenance gate until ``label-actors`` is set.
+ * path restriction for ``all-files`` (empty allow/deny means unrestricted),
+ * no weekday restriction (empty ``allowedDaysOfWeek`` means all UTC days),
+ * no required external approvals, and no label-actor provenance gate until
+ * ``label-actors`` is set.
  *
  * Path globs support only ``*`` and ``**`` (same as collection file-glob).
  */
@@ -36,11 +37,18 @@ const KNOWN_POLICY_KEYS = new Set([
   'label-actors',
   'labelActors',
   'paths',
+  'required-approvals',
+  'requiredApprovals',
   'trigger-labels',
   'triggerLabels',
 ]);
 
 const KNOWN_PATH_KEYS = new Set(['allow', 'deny']);
+const KNOWN_REQUIRED_APPROVALS_KEYS = new Set([
+  'codeowners-paths',
+  'codeownersPaths',
+  'logins',
+]);
 
 /** Unsupported in path globs (matcher only implements ``*`` / ``**``). */
 const UNSUPPORTED_GLOB_CHARS = /[?[\]]/;
@@ -71,12 +79,18 @@ const ALLOWED_WEEKDAY_SET = new Set(UTC_WEEKDAY_NAMES);
  * @property {string[]} deny Empty means nothing is denied. Deny wins over allow.
  */
 
+/** @typedef {object} AutomergeRequiredApprovals
+ * @property {string[]} logins Empty means no extra login gates.
+ * @property {string[]} codeownersPaths Empty means Vault bypass stays allowed when configured.
+ */
+
 /** @typedef {object} AutomergePolicy
  * @property {string[]} triggerLabels
  * @property {{ mode: ForksMode, authorAssociations: string[] }} forks
  * @property {{ mode: AuthorsMode, allowList: string[], authorAssociations: string[] }} authors
  * @property {string[]} allowedDaysOfWeek Empty means unrestricted (all UTC weekdays).
  * @property {AutomergePathPolicy} paths Applies only to the ``all-files`` collection.
+ * @property {AutomergeRequiredApprovals} requiredApprovals
  * @property {{ allow: string[] }} labelActors
  */
 
@@ -98,6 +112,10 @@ function defaultAutomergePolicy() {
     paths: {
       allow: [],
       deny: [],
+    },
+    requiredApprovals: {
+      logins: [],
+      codeownersPaths: [],
     },
     labelActors: {
       allow: [],
@@ -131,7 +149,7 @@ function asStringList(value) {
 function assertSupportedPathGlob(pattern, fieldName) {
   if (UNSUPPORTED_GLOB_CHARS.test(pattern)) {
     throw new Error(
-      `paths.${fieldName} pattern '${pattern}' uses unsupported glob syntax ` +
+      `${fieldName} pattern '${pattern}' uses unsupported glob syntax ` +
         '(only * and ** are supported)'
     );
   }
@@ -140,7 +158,7 @@ function assertSupportedPathGlob(pattern, fieldName) {
 /**
  * Normalize path glob lists. Omitted / empty ⇒ unrestricted for that list.
  * Present but non-array, blank entries, unsupported syntax, or non-strings
- * fail closed.
+ * fail closed. ``fieldName`` is the full dotted key for error messages.
  * @param {unknown} value
  * @param {string} fieldName
  * @param {boolean} present
@@ -152,7 +170,7 @@ function asPathGlobList(value, fieldName, present) {
   }
   if (!Array.isArray(value)) {
     throw new Error(
-      `paths.${fieldName} must be an array of glob strings, or omitted / []`
+      `${fieldName} must be an array of glob strings, or omitted / []`
     );
   }
   /** @type {string[]} */
@@ -161,17 +179,17 @@ function asPathGlobList(value, fieldName, present) {
   for (const item of value) {
     if (typeof item !== 'string') {
       throw new Error(
-        `paths.${fieldName} entries must be strings; got ${typeof item}`
+        `${fieldName} entries must be strings; got ${typeof item}`
       );
     }
     if (item !== item.trim()) {
       throw new Error(
-        `paths.${fieldName} entries must not have leading or trailing whitespace`
+        `${fieldName} entries must not have leading or trailing whitespace`
       );
     }
     if (!item) {
       throw new Error(
-        `paths.${fieldName} entries must be non-empty glob strings`
+        `${fieldName} entries must be non-empty glob strings`
       );
     }
     assertSupportedPathGlob(item, fieldName);
@@ -254,8 +272,95 @@ function asPathPolicy(raw, present) {
   const allowPresent = Object.prototype.hasOwnProperty.call(obj, 'allow');
   const denyPresent = Object.prototype.hasOwnProperty.call(obj, 'deny');
   return {
-    allow: asPathGlobList(obj.allow, 'allow', allowPresent),
-    deny: asPathGlobList(obj.deny, 'deny', denyPresent),
+    allow: asPathGlobList(obj.allow, 'paths.allow', allowPresent),
+    deny: asPathGlobList(obj.deny, 'paths.deny', denyPresent),
+  };
+}
+
+/**
+ * @param {unknown} value
+ * @param {boolean} present
+ * @returns {string[]}
+ */
+function asRequiredApprovalLogins(value, present) {
+  if (!present) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new Error(
+      'required-approvals.logins must be an array of login strings, or omitted / []'
+    );
+  }
+  /** @type {string[]} */
+  const out = [];
+  const seen = new Set();
+  for (const item of value) {
+    if (typeof item !== 'string') {
+      throw new Error(
+        `required-approvals.logins entries must be strings; got ${typeof item}`
+      );
+    }
+    if (item !== item.trim()) {
+      throw new Error(
+        'required-approvals.logins entries must not have leading or trailing whitespace'
+      );
+    }
+    if (!item) {
+      throw new Error(
+        'required-approvals.logins entries must be non-empty login strings'
+      );
+    }
+    const normalized = normalizeActorLogin(item);
+    if (!normalized) {
+      throw new Error(
+        'required-approvals.logins entries must not be blank after app/ normalization'
+      );
+    }
+    if (seen.has(normalized)) {
+      continue;
+    }
+    seen.add(normalized);
+    out.push(normalized);
+  }
+  return out;
+}
+
+/**
+ * @param {unknown} raw
+ * @param {boolean} present
+ * @returns {AutomergeRequiredApprovals}
+ */
+function asRequiredApprovals(raw, present) {
+  if (!present) {
+    return { logins: [], codeownersPaths: [] };
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(
+      'required-approvals must be a mapping with optional logins / codeowners-paths arrays'
+    );
+  }
+  /** @type {Record<string, unknown>} */
+  const obj = /** @type {Record<string, unknown>} */ (raw);
+  const unknown = Object.keys(obj)
+    .filter((key) => !KNOWN_REQUIRED_APPROVALS_KEYS.has(key))
+    .sort((a, b) => a.localeCompare(b));
+  if (unknown.length > 0) {
+    throw new Error(
+      `required-approvals contains unknown key(s): ${unknown.join(', ')} ` +
+        '(expected codeowners-paths, logins)'
+    );
+  }
+  const loginsPresent = Object.prototype.hasOwnProperty.call(obj, 'logins');
+  const pathsPresent =
+    Object.prototype.hasOwnProperty.call(obj, 'codeowners-paths') ||
+    Object.prototype.hasOwnProperty.call(obj, 'codeownersPaths');
+  return {
+    logins: asRequiredApprovalLogins(obj.logins, loginsPresent),
+    codeownersPaths: asPathGlobList(
+      obj['codeowners-paths'] ?? obj.codeownersPaths,
+      'required-approvals.codeowners-paths',
+      pathsPresent
+    ),
   };
 }
 
@@ -353,6 +458,14 @@ function normalizeAutomergePolicy(raw) {
   const pathsPresent = Object.prototype.hasOwnProperty.call(obj, 'paths');
   const paths = asPathPolicy(obj.paths, pathsPresent);
 
+  const requiredApprovalsPresent =
+    Object.prototype.hasOwnProperty.call(obj, 'required-approvals') ||
+    Object.prototype.hasOwnProperty.call(obj, 'requiredApprovals');
+  const requiredApprovals = asRequiredApprovals(
+    obj['required-approvals'] ?? obj.requiredApprovals,
+    requiredApprovalsPresent
+  );
+
   let labelActorsAllow = [];
   const hasLabelActors =
     Object.prototype.hasOwnProperty.call(obj, 'label-actors') ||
@@ -394,6 +507,7 @@ function normalizeAutomergePolicy(raw) {
       authorAssociations: authorsAssociations,
     },
     paths,
+    requiredApprovals,
     labelActors: {
       allow: labelActorsAllow,
     },
@@ -619,6 +733,30 @@ function filesMatchAllFilesPathPolicy(files, paths) {
 }
 
 /**
+ * True when any changed path matches ``required-approvals.codeowners-paths``.
+ * Empty globs ⇒ false. Unsafe path names with globs configured ⇒ true (fail
+ * closed into CODEOWNERS enforcement / no Vault bypass).
+ * @param {string[]} files
+ * @param {string[]} [codeownersPaths]
+ * @returns {boolean}
+ */
+function filesTouchCodeownersPaths(files, codeownersPaths) {
+  const globs = Array.isArray(codeownersPaths) ? codeownersPaths : [];
+  if (globs.length === 0) {
+    return false;
+  }
+  const changed = [...new Set(files.filter((f) => typeof f === 'string' && f))];
+  if (changed.length === 0) {
+    return false;
+  }
+  if (changed.some((file) => !isSafeRepoPathForPolicy(file))) {
+    return true;
+  }
+  const { pathMatchesAnyGlob } = require('./lib/matchPathGlob.ts');
+  return changed.some((file) => pathMatchesAnyGlob(file, globs));
+}
+
+/**
  * Empty ``allowedDaysOfWeek`` means unrestricted. Otherwise the UTC weekday
  * of ``when`` must be listed (lowercase English names).
  * @param {AutomergePolicy} policy
@@ -658,6 +796,7 @@ module.exports = {
   isAuthorAllowedByPolicy,
   isForkAllowedByPolicy,
   filesMatchAllFilesPathPolicy,
+  filesTouchCodeownersPaths,
   isSafeRepoPathForPolicy,
   isDayAllowedByPolicy,
   utcWeekdayName,

@@ -31,6 +31,9 @@ AUTOMERGE_LABEL_ACTORS_JSON="${AUTOMERGE_LABEL_ACTORS_JSON:-}"
 # Empty / unset / invalid ⇒ unrestricted. Production merge paths should pass the
 # trusted resolve output; AUTOMERGE_DISCOVER_UTC_WEEKDAY overrides "today" for tests.
 AUTOMERGE_ALLOWED_DAYS_JSON="${AUTOMERGE_ALLOWED_DAYS_JSON:-}"
+# Optional JSON array of required review logins (from required-approvals.logins).
+# Empty / unset ⇒ gate off. Production merge paths pass trusted resolve output.
+AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON="${AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON:-}"
 # HTML comment marker always includes the approved head SHA, e.g.
 # <!-- obs-aw-automerge:armed sha=0123…abcdef -->
 
@@ -48,6 +51,14 @@ automerge_merge_error_is_pending_checks() {
   local msg="${1:-}"
   printf '%s' "${msg}" | grep -qiE \
     'required status check|[[:space:]]pending[[:space:]]|awaiting status|status checks? (are |have )?not|Must be green before merging'
+}
+
+# True when REST merge failed because required reviews / CODEOWNERS are not satisfied
+# (retry later when Automerge intentionally skipped Vault bypass).
+automerge_merge_error_is_review_required() {
+  local msg="${1:-}"
+  printf '%s' "${msg}" | grep -qiE \
+    'review required|required reviewing|at least [[:digit:]]+ approving review|approving review is required|codeowner|code owner|waiting on code owner|changes requested'
 }
 
 # True when REST merge reported the PR was already merged (not merely closed).
@@ -278,6 +289,29 @@ automerge_squash_merge_at_sha() {
     return 1
   fi
 
+  # Required external logins (opt-in): missing → soft-defer; rejected → fail closed.
+  set +e
+  req_out="$(automerge_assert_required_approval_logins \
+    "${repo}" "${pr_number}" "${expected_sha}" 2>&1)"
+  req_rc=$?
+  set -e
+  printf '%s\n' "${req_out}"
+  if [[ "${req_rc}" -eq 2 ]]; then
+    echo "MERGE_RESULT=not_ready"
+    echo "Required external approval still missing on ${repo}#${pr_number}; arm for deferred retry." >&2
+    return 0
+  fi
+  if [[ "${req_rc}" -eq 3 ]]; then
+    echo "MERGE_RESULT=merge_failed"
+    echo "Required external reviewer rejected the head on ${repo}#${pr_number}; failing closed." >&2
+    return 1
+  fi
+  if [[ "${req_rc}" -ne 0 ]]; then
+    echo "MERGE_RESULT=merge_failed"
+    echo "Could not revalidate required external approvals for ${repo}#${pr_number}; failing closed." >&2
+    return 1
+  fi
+
   # Re-check UTC weekday immediately before merge (approve may have run earlier).
   day_rc=0
   automerge_utc_weekday_allowed || day_rc=$?
@@ -318,6 +352,11 @@ automerge_squash_merge_at_sha() {
   if automerge_merge_error_is_pending_checks "${merge_out}"; then
     echo "MERGE_RESULT=not_ready"
     echo "REST merge blocked by pending checks."
+    return 0
+  fi
+  if automerge_merge_error_is_review_required "${merge_out}"; then
+    echo "MERGE_RESULT=not_ready"
+    echo "REST merge blocked by required reviews / CODEOWNERS (no Vault bypass for this PR)."
     return 0
   fi
   echo "MERGE_RESULT=merge_failed"
