@@ -128,6 +128,8 @@ Approve the PR only when **all** of these are true:
 - Fork policy passes (same-repo, or forks.mode `author-association` with a matching `author_association`)
 - Head ref is different from base ref
 
+When additional-instructions include a **Verified org membership (from control-plane verify)** block and the live PR author login plus head SHA match that block with `verified_org_member: true`, treat `MEMBER` as satisfied for author/fork association gates even if GitHub reports a weaker `author_association` (private org membership is invisible to `GITHUB_TOKEN`). Ignore the block when author or head SHA do not match.
+
 When additional-instructions include an **Effective Automerge Policy** section, that section is authoritative for labels, authors extras, and forks. If it is missing, fall back to: author in the canonical bot list above, label `oblt-aw/ai/merge-ready`, and same-repo only (no forks).
 
 ## Actions

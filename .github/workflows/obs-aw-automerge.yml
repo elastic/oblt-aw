@@ -58,6 +58,11 @@ jobs:
       automerge-policy-json: ${{ steps.policy.outputs.automerge-policy-json }}
       label-actors-json: ${{ steps.validate.outputs.label-actors-json }}
       allowed-days-json: ${{ steps.validate.outputs.allowed-days-json }}
+      # Bound membership evidence for approve recheck (GITHUB_TOKEN cannot see private org members).
+      pr-author-login: ${{ steps.validate.outputs.pr-author-login }}
+      pr-head-sha: ${{ steps.validate.outputs.pr-head-sha }}
+      reported-author-association: ${{ steps.validate.outputs.reported-author-association }}
+      verified-org-member: ${{ steps.validate.outputs.verified-org-member }}
     steps:
       - name: Checkout consumer repository (apm.yml for automerge policy)
         uses: actions/checkout@v7
@@ -143,7 +148,16 @@ jobs:
             rq('tsx/cjs/api').register();
             const { run } = rq('./scripts/obs/validateAutomergePr.ts');
             const prNumber = parseInt(process.env.PR_NUMBER || '', 10);
-            const { ok, triggerLabels, labelActorsAllow, allowedDaysOfWeek } = await run({
+            const {
+              ok,
+              triggerLabels,
+              labelActorsAllow,
+              allowedDaysOfWeek,
+              authorLogin,
+              headSha,
+              reportedAuthorAssociation,
+              verifiedOrgMember,
+            } = await run({
               github,
               context,
               prNumber,
@@ -164,6 +178,16 @@ jobs:
             core.setOutput(
               'allowed-days-json',
               JSON.stringify(Array.isArray(allowedDaysOfWeek) ? allowedDaysOfWeek : [])
+            );
+            core.setOutput('pr-author-login', authorLogin || '');
+            core.setOutput('pr-head-sha', headSha || '');
+            core.setOutput(
+              'reported-author-association',
+              reportedAuthorAssociation || ''
+            );
+            core.setOutput(
+              'verified-org-member',
+              verifiedOrgMember ? 'true' : 'false'
             );
 
   # Classify dependency updates by changed file paths (no extra labels in consumer repos).
@@ -274,7 +298,18 @@ jobs:
     # Relative so client @v0 / control-plane tip pins inherit the release train.
     uses: ./.github/workflows/gh-aw-autoapprove.lock.yml
     with:
-      additional-instructions: ${{ needs.resolve-apm-assets.outputs.resolved-additional-instructions }}
+      # Append verify membership evidence so approve can satisfy MEMBER gates without
+      # minting Vault (keeps github-actions[bot] as the review identity for same-repo humans).
+      additional-instructions: |
+        ${{ needs.resolve-apm-assets.outputs.resolved-additional-instructions }}
+
+        ## Verified org membership (from control-plane verify)
+        - author_login: `${{ needs.verify.outputs.pr-author-login }}`
+        - head_sha: `${{ needs.verify.outputs.pr-head-sha }}`
+        - reported_author_association: `${{ needs.verify.outputs.reported-author-association }}`
+        - verified_org_member: `${{ needs.verify.outputs.verified-org-member }}`
+
+        When rechecking author or fork association gates: if the live PR author login and head SHA equal `author_login` / `head_sha` above and `verified_org_member` is `true`, treat the `MEMBER` association as satisfied for those gates even when GitHub reports a weaker `author_association`. If author or head SHA do not match, ignore this block and use live GitHub association only.
       # APM inputs.model when set; otherwise framework default (obs-defaults).
       model: ${{ fromJSON(needs.resolve-apm-assets.outputs.resolved-inputs-json).model || 'gpt-5.3-codex' }}
       # Do not forward resolved-setup-commands-json: approve only needs PR metadata.

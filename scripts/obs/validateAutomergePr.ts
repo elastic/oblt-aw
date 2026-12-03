@@ -17,8 +17,9 @@
  * Validates the triggering pull request for automerge (author policy, trigger
  * labels, draft/fork/ref rules, and non-empty shared-token-policy when the author is
  * github-actions[bot] so approve can use Vault instead of self-APPROVE). When policy
- * allows MEMBER via author-association, private org members reported as CONTRIBUTOR
- * are upgraded via GET /orgs/{org}/members/{user} (needs Vault + members:read).
+ * allows MEMBER via author-association, private org membership is verified via
+ * GET /orgs/{org}/members/{user} (needs Vault + members:read) and applied as
+ * extra evidence per gate — the reported author_association is preserved.
  * Required status checks are enforced by GitHub when auto-merge is enabled, not here.
  *
  * Control-plane bot logins live in `config/obs/allowed_pr_authors.json`, which Prelude
@@ -154,6 +155,23 @@ const hasTrustedTriggerLabel =
       return allow.has(normalized);
     });
   });
+/**
+ * @param {Set<string>} allowedUpper
+ * @param {string} authorAssociation
+ * @param {boolean} [verifiedOrgMember]
+ */
+function associationSatisfiesGateFallback(
+  allowedUpper,
+  authorAssociation,
+  verifiedOrgMember
+) {
+  const assoc = String(authorAssociation || '').toUpperCase();
+  if (allowedUpper.has(assoc)) {
+    return true;
+  }
+  return Boolean(verifiedOrgMember) && allowedUpper.has('MEMBER');
+}
+
 const isAuthorAllowedByPolicy =
   policyModule?.isAuthorAllowedByPolicy ||
   ((policy, args) => {
@@ -166,7 +184,11 @@ const isAuthorAllowedByPolicy =
           String(item).toUpperCase()
         )
       );
-      return allowed.has(String(args.authorAssociation || '').toUpperCase());
+      return associationSatisfiesGateFallback(
+        allowed,
+        args.authorAssociation,
+        args.verifiedOrgMember
+      );
     }
     return new Set(policy.authors?.allowList || []).has(args.normalizedLogin);
   });
@@ -184,7 +206,11 @@ const isForkAllowedByPolicy =
         String(item).toUpperCase()
       )
     );
-    return allowed.has(String(args.authorAssociation || '').toUpperCase());
+    return associationSatisfiesGateFallback(
+      allowed,
+      args.authorAssociation,
+      args.verifiedOrgMember
+    );
   });
 const isDayAllowedByPolicy =
   policyModule?.isDayAllowedByPolicy || fallbackIsDayAllowedByPolicy;
@@ -283,22 +309,29 @@ function policyAcceptsMemberAssociation(policy) {
 /**
  * GITHUB_TOKEN often reports CONTRIBUTOR for private org members. When the
  * consumer policy allows MEMBER, re-check org membership with the current
- * token (Vault with members:read when minted). Non-members and tokens that
- * cannot see membership keep the reported association.
+ * token (Vault with members:read when minted). Returns whether membership was
+ * verified; callers keep the reported association and pass this flag into each
+ * association gate.
  *
  * @param {{ rest: { orgs: { checkMembershipForUser: Function } } }} github
- * @param {{ org: string, username: string, reportedAssociation: string, policy: object, core: { info: Function }, prNumber: number }} args
- * @returns {Promise<string>}
+ * @param {{
+ *   org: string,
+ *   username: string,
+ *   reportedAssociation: string,
+ *   policy: object,
+ *   core: { info: Function },
+ *   prNumber: number,
+ * }} args
+ * @returns {Promise<boolean>}
  */
-async function resolveEffectiveAuthorAssociation(github, args) {
-  const reported = String(args.reportedAssociation || '');
-  const reportedUpper = reported.toUpperCase();
+async function resolveVerifiedOrgMembership(github, args) {
+  const reportedUpper = String(args.reportedAssociation || '').toUpperCase();
   if (reportedUpper === 'MEMBER' || reportedUpper === 'OWNER') {
-    return reportedUpper || reported;
+    return true;
   }
   const username = String(args.username || '').trim();
   if (!username || !policyAcceptsMemberAssociation(args.policy)) {
-    return reported;
+    return false;
   }
   try {
     await github.rest.orgs.checkMembershipForUser({
@@ -306,32 +339,52 @@ async function resolveEffectiveAuthorAssociation(github, args) {
       username,
     });
     args.core.info(
-      `PR #${args.prNumber}: upgraded author_association '${reported}' → 'MEMBER' via org membership check`
+      `PR #${args.prNumber}: verified org membership for '${username}' ` +
+        `(reported author_association='${args.reportedAssociation}')`
     );
-    return 'MEMBER';
+    return true;
   } catch (err) {
     const status =
       err && typeof err === 'object' && 'status' in err
         ? Number(/** @type {{ status?: number }} */ (err).status)
         : undefined;
     if (status === 404) {
-      return reported;
+      return false;
     }
     const detail = status != null ? `HTTP ${status}` : 'unknown error';
     args.core.info(
       `PR #${args.prNumber}: org membership check unavailable (${detail}); ` +
-        `using association='${reported}'`
+        `using association='${args.reportedAssociation}' without membership evidence`
     );
-    return reported;
+    return false;
   }
 }
 
 module.exports.policyAcceptsMemberAssociation = policyAcceptsMemberAssociation;
-module.exports.resolveEffectiveAuthorAssociation =
-  resolveEffectiveAuthorAssociation;
+module.exports.resolveVerifiedOrgMembership = resolveVerifiedOrgMembership;
+/** @deprecated Use resolveVerifiedOrgMembership; kept for older callers. */
+module.exports.resolveEffectiveAuthorAssociation = async function (
+  github,
+  args
+) {
+  const verified = await resolveVerifiedOrgMembership(github, args);
+  if (verified) {
+    const reportedUpper = String(args.reportedAssociation || '').toUpperCase();
+    if (reportedUpper === 'MEMBER' || reportedUpper === 'OWNER') {
+      return reportedUpper;
+    }
+    return 'MEMBER';
+  }
+  return String(args.reportedAssociation || '');
+};
 
 /** Marker for verify skip comments (upsert / remove). */
 const VERIFY_GATE_COMMENT_MARKER = '<!-- obs-aw-automerge:verify-gate -->';
+/** Bot logins that may own the verify-gate comment (GITHUB_TOKEN or Vault mint). */
+const VERIFY_GATE_COMMENT_AUTHORS = new Set([
+  'github-actions[bot]',
+  'elastic-vault-github-plugin-prod[bot]',
+]);
 const AUTOMERGE_USER_JOURNEYS_URL =
   'https://codex.elastic.dev/r/oblt-aw/user-guide/automerge-user-journeys';
 const AUTOMERGE_AUTHOR_ASSOCIATION_TROUBLESHOOTING_URL =
@@ -356,6 +409,14 @@ function buildVerifyGateCommentBody(reason, nextStep) {
 }
 
 /**
+ * @param {string | undefined | null} login
+ * @returns {boolean}
+ */
+function isVerifyGateCommentAuthor(login) {
+  return VERIFY_GATE_COMMENT_AUTHORS.has(normalizePrAuthorLogin(login || ''));
+}
+
+/**
  * @param {{ paginate: Function, rest: { issues: { listComments: unknown, updateComment: Function, createComment: Function, deleteComment: Function } } }} github
  * @param {string} owner
  * @param {string} repo
@@ -367,7 +428,13 @@ async function findVerifyGateComment(github, owner, repo, prNumber) {
     repo,
     issue_number: prNumber,
   });
-  return comments.find((c) => (c.body || '').includes(VERIFY_GATE_COMMENT_MARKER)) || null;
+  return (
+    comments.find(
+      (c) =>
+        (c.body || '').includes(VERIFY_GATE_COMMENT_MARKER) &&
+        isVerifyGateCommentAuthor(c.user?.login)
+    ) || null
+  );
 }
 
 /**
@@ -418,7 +485,10 @@ async function removeVerifyGateCommentIfPresent(github, owner, repo, prNumber) {
 }
 
 module.exports.VERIFY_GATE_COMMENT_MARKER = VERIFY_GATE_COMMENT_MARKER;
+module.exports.VERIFY_GATE_COMMENT_AUTHORS = VERIFY_GATE_COMMENT_AUTHORS;
+module.exports.isVerifyGateCommentAuthor = isVerifyGateCommentAuthor;
 module.exports.buildVerifyGateCommentBody = buildVerifyGateCommentBody;
+module.exports.findVerifyGateComment = findVerifyGateComment;
 module.exports.upsertVerifyGateComment = upsertVerifyGateComment;
 module.exports.removeVerifyGateCommentIfPresent =
   removeVerifyGateCommentIfPresent;
@@ -538,39 +608,51 @@ module.exports.run = async function run({
 
   const authorRaw = pr.user?.login || '';
   const author = normalizePrAuthorLogin(authorRaw);
-  const authorAssociation = await resolveEffectiveAuthorAssociation(github, {
+  const reportedAuthorAssociation = String(pr.author_association || '');
+  const headSha = String(pr.head?.sha || '');
+  const verifiedOrgMember = await resolveVerifiedOrgMembership(github, {
     org: owner,
     username: authorRaw,
-    reportedAssociation: String(pr.author_association || ''),
+    reportedAssociation: reportedAuthorAssociation,
     policy: effectivePolicy,
     core,
     prNumber,
   });
   const isControlPlaneBot = ALLOWED_PR_AUTHORS.has(author);
+  const membershipMeta = {
+    authorLogin: authorRaw,
+    headSha,
+    reportedAuthorAssociation,
+    verifiedOrgMember,
+  };
 
   if (
     !isAuthorAllowedByPolicy(effectivePolicy, {
       normalizedLogin: author,
-      authorAssociation,
+      authorAssociation: reportedAuthorAssociation,
       isControlPlaneBot,
+      verifiedOrgMember,
     })
   ) {
     const logMsg =
       `PR #${prNumber}: author '${authorRaw}'` +
       (author !== authorRaw ? ` (normalized '${author}')` : '') +
-      ` association='${authorAssociation}' is not allowed by automerge policy`;
+      ` association='${reportedAuthorAssociation}'` +
+      (verifiedOrgMember ? ' (org member verified)' : '') +
+      ' is not allowed by automerge policy';
     core.info(logMsg);
     const memberHint =
       policyAcceptsMemberAssociation(effectivePolicy) &&
-      String(authorAssociation).toUpperCase() === 'CONTRIBUTOR'
+      String(reportedAuthorAssociation).toUpperCase() === 'CONTRIBUTOR' &&
+      !verifiedOrgMember
         ? ` If this author is an Elastic org member, confirm the consumer TokenPolicy has \`members: read\` ([troubleshooting](${AUTOMERGE_AUTHOR_ASSOCIATION_TROUBLESHOOTING_URL})).`
         : '';
     return settle(
-      { ...failResult, skipReason: 'author_not_allowed' },
+      { ...failResult, skipReason: 'author_not_allowed', ...membershipMeta },
       {
         reason:
           `Automerge skipped this pull request because author \`${authorRaw}\`` +
-          ` (association \`${authorAssociation}\`) is not allowed by the consumer automerge policy.` +
+          ` (association \`${reportedAuthorAssociation}\`) is not allowed by the consumer automerge policy.` +
           memberHint,
         nextStep:
           'Adjust `workflows.automerge.policy.authors` in consumer `apm.yml`, use an allowed author, or merge the pull request manually.',
@@ -584,7 +666,7 @@ module.exports.run = async function run({
       `PR #${prNumber}: author '${GITHUB_ACTIONS_BOT}' requires a non-empty shared-token-policy so approve can use Vault instead of GITHUB_TOKEN`
     );
     return settle(
-      { ...failResult, skipReason: 'missing_shared_token_policy' },
+      { ...failResult, skipReason: 'missing_shared_token_policy', ...membershipMeta },
       {
         reason: `Automerge skipped this pull request because author \`${GITHUB_ACTIONS_BOT}\` requires a non-empty \`workflow-token-policy\` / \`shared-token-policy\` so approve can use Vault instead of self-APPROVE.`,
         nextStep:
@@ -599,7 +681,7 @@ module.exports.run = async function run({
       `PR #${prNumber}: missing trigger label (need one of: ${effectivePolicy.triggerLabels.join(', ')})`
     );
     return settle(
-      { ...failResult, skipReason: 'missing_trigger_label' },
+      { ...failResult, skipReason: 'missing_trigger_label', ...membershipMeta },
       {
         reason: `Automerge skipped this pull request because it is missing a trigger label (need one of: ${effectivePolicy.triggerLabels.map((n) => `\`${n}\``).join(', ')}).`,
         nextStep:
@@ -622,7 +704,11 @@ module.exports.run = async function run({
         `PR #${prNumber}: could not read label timeline (fail closed): ${message}`
       );
       return settle(
-        { ...failResult, skipReason: 'label_timeline_unavailable' },
+        {
+          ...failResult,
+          skipReason: 'label_timeline_unavailable',
+          ...membershipMeta,
+        },
         {
           reason: `Automerge skipped this pull request because it could not read the label timeline (fail closed): ${message}.`,
           nextStep:
@@ -636,7 +722,11 @@ module.exports.run = async function run({
           `(allow: ${labelActorsAllow.join(', ')})`
       );
       return settle(
-        { ...failResult, skipReason: 'untrusted_label_actor' },
+        {
+          ...failResult,
+          skipReason: 'untrusted_label_actor',
+          ...membershipMeta,
+        },
         {
           reason: `Automerge skipped this pull request because no trigger label was applied by an allowed actor (allow: ${labelActorsAllow.map((n) => `\`${n}\``).join(', ')}).`,
           nextStep:
@@ -649,7 +739,7 @@ module.exports.run = async function run({
   if (pr.draft) {
     core.info(`PR #${prNumber}: draft PRs are excluded`);
     return settle(
-      { ...failResult, skipReason: 'draft' },
+      { ...failResult, skipReason: 'draft', ...membershipMeta },
       {
         reason:
           'Automerge skipped this pull request because it is still a draft.',
@@ -665,14 +755,15 @@ module.exports.run = async function run({
     !isForkAllowedByPolicy(effectivePolicy, {
       headFull,
       baseFull,
-      authorAssociation,
+      authorAssociation: reportedAuthorAssociation,
+      verifiedOrgMember,
     })
   ) {
     core.info(
       `PR #${prNumber}: fork PRs are excluded by automerge policy (forks.mode=${effectivePolicy.forks.mode})`
     );
     return settle(
-      { ...failResult, skipReason: 'fork_excluded' },
+      { ...failResult, skipReason: 'fork_excluded', ...membershipMeta },
       {
         reason: `Automerge skipped this pull request because fork pull requests are excluded (\`forks.mode=${effectivePolicy.forks.mode}\`).`,
         nextStep:
@@ -684,7 +775,7 @@ module.exports.run = async function run({
   if ((pr.head?.ref || '') === (pr.base?.ref || '')) {
     core.info(`PR #${prNumber}: head ref equals base ref`);
     return settle(
-      { ...failResult, skipReason: 'head_equals_base' },
+      { ...failResult, skipReason: 'head_equals_base', ...membershipMeta },
       {
         reason:
           'Automerge skipped this pull request because the head ref equals the base ref.',
@@ -713,6 +804,7 @@ module.exports.run = async function run({
       labelActorsAllow,
       allowedDaysOfWeek,
       skipReason: '',
+      ...membershipMeta,
     },
     null
   );

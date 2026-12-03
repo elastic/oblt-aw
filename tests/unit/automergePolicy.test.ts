@@ -199,6 +199,42 @@ test('isAuthorAllowedByPolicy author-association mode', () => {
     }),
     false
   );
+  assert.equal(
+    isAuthorAllowedByPolicy(policy, {
+      normalizedLogin: 'alice',
+      authorAssociation: 'CONTRIBUTOR',
+      isControlPlaneBot: false,
+      verifiedOrgMember: true,
+    }),
+    true
+  );
+});
+
+test('isAuthorAllowedByPolicy keeps COLLABORATOR when MEMBER only via verified membership', () => {
+  const policy = normalizeAutomergePolicy({
+    authors: {
+      mode: 'author-association',
+      'author-associations': ['COLLABORATOR'],
+    },
+  });
+  assert.equal(
+    isAuthorAllowedByPolicy(policy, {
+      normalizedLogin: 'alice',
+      authorAssociation: 'COLLABORATOR',
+      isControlPlaneBot: false,
+      verifiedOrgMember: true,
+    }),
+    true
+  );
+  assert.equal(
+    isAuthorAllowedByPolicy(policy, {
+      normalizedLogin: 'alice',
+      authorAssociation: 'MEMBER',
+      isControlPlaneBot: false,
+      verifiedOrgMember: true,
+    }),
+    false
+  );
 });
 
 test('isAuthorAllowedByPolicy allow-list extras', () => {
@@ -265,6 +301,15 @@ test('isForkAllowedByPolicy author-association allows trusted forks', () => {
       authorAssociation: 'NONE',
     }),
     false
+  );
+  assert.equal(
+    isForkAllowedByPolicy(policy, {
+      headFull: 'alice/r',
+      baseFull: 'elastic/r',
+      authorAssociation: 'CONTRIBUTOR',
+      verifiedOrgMember: true,
+    }),
+    true
   );
 });
 

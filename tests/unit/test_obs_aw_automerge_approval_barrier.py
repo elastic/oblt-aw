@@ -34,6 +34,14 @@ def test_verify_mints_vault_token_for_membership_checks() -> None:
     perms = verify.get("permissions") or {}
     assert perms.get("id-token") == "write"
     assert perms.get("pull-requests") == "write"
+    outputs = verify.get("outputs") or {}
+    for key in (
+        "pr-author-login",
+        "pr-head-sha",
+        "reported-author-association",
+        "verified-org-member",
+    ):
+        assert key in outputs, f"verify missing membership output {key}"
     steps = verify.get("steps") or []
     mint = next(s for s in steps if s.get("id") == "create-token-explicit")
     assert mint.get("if") == "${{ inputs.shared-token-policy != '' }}"
@@ -42,6 +50,24 @@ def test_verify_mints_vault_token_for_membership_checks() -> None:
     assert validate.get("with", {}).get("github-token") == (
         "${{ steps.create-token-explicit.outputs.token || github.token }}"
     )
+    script = validate.get("with", {}).get("script") or ""
+    assert "verified-org-member" in script
+    assert "pr-author-login" in script
+
+
+def test_approve_forwards_verify_membership_evidence() -> None:
+    """Same-repo humans keep GITHUB_TOKEN approve identity; MEMBER evidence comes from verify."""
+    jobs = _load_workflow()
+    approve = jobs["approve"]
+    with_block = approve.get("with") or {}
+    instructions = with_block.get("additional-instructions") or ""
+    assert "Verified org membership (from control-plane verify)" in instructions
+    assert "needs.verify.outputs.verified-org-member" in instructions
+    assert "needs.verify.outputs.pr-author-login" in instructions
+    assert "needs.verify.outputs.pr-head-sha" in instructions
+    token_policy = with_block.get("github-token-policy") or ""
+    assert "github-actions[bot]" in token_policy
+    assert "shared-token-policy" in token_policy
 
 
 def test_assert_approved_review_job_exists() -> None:
