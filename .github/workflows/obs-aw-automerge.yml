@@ -50,7 +50,8 @@ jobs:
       contents: read
       # OIDC mint when shared-token-policy is set (org membership for MEMBER association).
       id-token: write
-      pull-requests: read
+      # Write: upsert / remove verify skip comment when a gate blocks automerge.
+      pull-requests: write
     outputs:
       proceed: ${{ steps.validate.outputs.proceed }}
       trigger-labels-json: ${{ steps.validate.outputs.trigger-labels-json }}

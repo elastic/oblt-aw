@@ -23,6 +23,8 @@ const {
   isAllowedPrAuthor,
   policyAcceptsMemberAssociation,
   resolveEffectiveAuthorAssociation,
+  VERIFY_GATE_COMMENT_MARKER,
+  buildVerifyGateCommentBody,
 } = require('../../scripts/obs/validateAutomergePr.ts');
 
 function makeCore() {
@@ -796,4 +798,114 @@ test('validateAutomergePr fails closed on malformed allowed-days-of-week', async
     infoMessages.some((msg) => msg.includes('invalid consumer policy')),
     infoMessages.join('\n')
   );
+});
+
+test('buildVerifyGateCommentBody includes marker and reason', () => {
+  const body = buildVerifyGateCommentBody(
+    'Automerge skipped this pull request because it is still a draft.',
+    'Mark the pull request ready for review, or merge it manually.'
+  );
+  assert.ok(body.includes(VERIFY_GATE_COMMENT_MARKER));
+  assert.ok(body.includes('### Automerge skipped'));
+  assert.ok(body.includes('still a draft'));
+});
+
+test('validateAutomergePr posts verify-gate comment when author blocked', async () => {
+  const { core } = makeCore();
+  /** @type {{ id: number, body: string }[]} */
+  const comments = [];
+  let nextId = 1;
+  const github = {
+    paginate: async () => comments.slice(),
+    rest: {
+      pulls: {
+        get: async () => ({
+          data: basePr({
+            user: { login: 'human' },
+            author_association: 'CONTRIBUTOR',
+          }),
+        }),
+      },
+      issues: {
+        listComments: async () => ({ data: comments }),
+        createComment: async ({ body }) => {
+          const created = { id: nextId++, body };
+          comments.push(created);
+          return { data: created };
+        },
+        updateComment: async ({ comment_id, body }) => {
+          const existing = comments.find((c) => c.id === comment_id);
+          if (existing) {
+            existing.body = body;
+          }
+          return { data: existing };
+        },
+        deleteComment: async ({ comment_id }) => {
+          const idx = comments.findIndex((c) => c.id === comment_id);
+          if (idx >= 0) {
+            comments.splice(idx, 1);
+          }
+        },
+      },
+    },
+  };
+  const r = await run({
+    github,
+    context: { repo: { owner: 'elastic', repo: 'r' } },
+    prNumber: 536,
+    core,
+    policy: {
+      authors: {
+        mode: 'author-association',
+        'author-associations': ['MEMBER', 'OWNER'],
+      },
+      'trigger-labels': ['oblt-aw/ai/merge-ready'],
+    },
+  });
+  assert.equal(r.ok, false);
+  assert.equal(r.skipReason, 'author_not_allowed');
+  assert.equal(comments.length, 1);
+  assert.ok(comments[0].body.includes(VERIFY_GATE_COMMENT_MARKER));
+  assert.ok(comments[0].body.includes('association `CONTRIBUTOR`'));
+  assert.ok(comments[0].body.includes('members: read'));
+});
+
+test('validateAutomergePr removes verify-gate comment when validation passes', async () => {
+  const { core } = makeCore();
+  /** @type {{ id: number, body: string }[]} */
+  const comments = [
+    {
+      id: 99,
+      body: `${VERIFY_GATE_COMMENT_MARKER}\n\n### Automerge skipped\n\nold`,
+    },
+  ];
+  const github = {
+    paginate: async () => comments.slice(),
+    rest: {
+      pulls: { get: async () => ({ data: basePr() }) },
+      issues: {
+        listComments: async () => ({ data: comments }),
+        createComment: async () => {
+          throw new Error('should not create');
+        },
+        updateComment: async () => {
+          throw new Error('should not update');
+        },
+        deleteComment: async ({ comment_id }) => {
+          const idx = comments.findIndex((c) => c.id === comment_id);
+          if (idx >= 0) {
+            comments.splice(idx, 1);
+          }
+        },
+      },
+    },
+  };
+  const r = await run({
+    github,
+    context: { repo: { owner: 'elastic', repo: 'r' } },
+    prNumber: 42,
+    core,
+  });
+  assert.equal(r.ok, true);
+  assert.equal(comments.length, 0);
 });

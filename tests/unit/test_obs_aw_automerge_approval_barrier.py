@@ -33,6 +33,7 @@ def test_verify_mints_vault_token_for_membership_checks() -> None:
     verify = jobs["verify"]
     perms = verify.get("permissions") or {}
     assert perms.get("id-token") == "write"
+    assert perms.get("pull-requests") == "write"
     steps = verify.get("steps") or []
     mint = next(s for s in steps if s.get("id") == "create-token-explicit")
     assert mint.get("if") == "${{ inputs.shared-token-policy != '' }}"
