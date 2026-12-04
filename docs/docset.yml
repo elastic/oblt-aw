@@ -19,6 +19,8 @@ toc:
       - file: enable-a-new-workflow.md
       - file: dependency-review.md
       - file: opt-in-opt-out.md
+      - file: configure-automerge.md
+      - file: configure-dependency-review.md
       - file: local-ai-assets.md
       - file: run-scheduled-automations.md
       - file: automerge-dependency-prs.md
