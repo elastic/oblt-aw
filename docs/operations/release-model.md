@@ -12,7 +12,7 @@ Promote framework changes safely with mandatory gating E2E, keep consumer trigge
 | Surface | Location | Pointer today |
 |---------|----------|---------------|
 | Distributed client triggers | `.github/remote-workflow-template/**/trigger-*-aw-*.yml` | Source tree pins `@main`; distribute substitutes the install pin from `pin-class` |
-| Installed client triggers (incl. framework pins) | `.github/workflows/trigger-*-aw-*.yml` in each active repo | `development` → `@main`; `production` → `tags.current` (`@v0`) once `pointers.current.sha` is set **and** that tag exists on origin |
+| Installed client triggers (incl. framework pins) | `.github/workflows/trigger-*-aw-*.yml` in each active repo | `development` → tip templates + `@main`; `production` → templates at `pointers.current.sha` + `tags.current` (`@v0`) once that SHA is set **and** the tag exists on origin (tip-only template redistributes skip production until promote) |
 | Development pins | `pin-class: development` in `config/*/active-repositories.json` | Always `@main`. `elastic/oblt-aw` must be development (live E2E consumer) |
 | E2E-only schedule entry | `.github/workflows/e2e-trigger-obs-aw-schedule.yml` | Relative `./` (framework-only; not distributed) |
 | Event orchestrators → routes | `obs-aw-event-*.yml` | Relative `./` (inherits caller pin) |
@@ -35,7 +35,7 @@ Initial development list (everyone else in the obs/docs active lists is producti
 
 ## Target model (hybrid)
 
-- **Shared train (default):** one moving major tag `v0` for production `pin-class` installs while the promote train is proven. Template source stays `@main`; distribute rewrites production installs to `tags.current`.
+- **Shared train (default):** one moving major tag `v0` for production `pin-class` installs while the promote train is proven. Template source stays `@main`; distribute rewrites production `uses:` pins to `tags.current` and copies production trigger **bodies** from `pointers.current.sha`. Tip-of-`main` template edits reach development immediately; production waits for promote (or registration / force).
 - **Immutable audit tags:** `v0.x.y` created on each promote (never moved).
 - **Moving ops tags:** `v0` (current), `next`, `previous`.
 - **Lightweight tags only:** promote and rollback create lightweight git tags (not annotated). Consumers call nested relative reusable workflows (`uses: ./.github/workflows/...`); GitHub Actions cannot resolve those through an annotated tag pin such as `@v0`.
@@ -70,7 +70,7 @@ flowchart TB
 
 | Change type | Consumer action |
 |-------------|-----------------|
-| Patch / minor (compatible) | None for production — retarget `v0` after promote. Development stays on `@main`. |
+| Patch / minor (compatible) | None for production until promote — then retarget `v0` and refresh trigger files from the promoted SHA. Development stays on tip/`@main`. |
 | Major / breaking (incl. graduate to `v1`) | Bump templates to `@v1` (or next major), redistribute |
 
 ## `release-pointers.json`
@@ -82,7 +82,7 @@ Committed source of truth for the shared promote train: [`config/release-pointer
 | Actor | Role |
 |-------|------|
 | `aw-release-promote` / `aw-release-rollback` | Plan pointer updates, push tags, then land the file via a Vault-authored PR (org rules block direct pushes to `main`) |
-| `distribute-client-workflow` | For `pin-class: production`, substitutes `uses: …@<tags.current>` once `pointers.current.sha` is set **and** that tag exists on origin; otherwise keeps `@main` |
+| `distribute-client-workflow` | For `pin-class: production`, substitutes `uses: …@<tags.current>` and installs template bodies from `pointers.current.sha` once that SHA is set **and** the tag exists on origin; otherwise tip/`@main`. Tip-only template changes skip production installs until promote |
 | Humans | Do **not** hand-edit on `main`. Inspect the file to see current/previous SHAs and semver |
 
 ### Schema (`schema_version: 1`)
