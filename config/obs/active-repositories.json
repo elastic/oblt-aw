@@ -91,6 +91,12 @@
       "ai-assets-token-policy": ""
     },
     {
+      "repository": "elastic/integrations-program",
+      "pin-class": "production",
+      "workflow-token-policy": "token-policy-4b4facbe38f1",
+      "ai-assets-token-policy": ""
+    },
+    {
       "repository": "elastic/logstash",
       "pin-class": "production",
       "workflow-token-policy": "token-policy-29559fe749f1",
