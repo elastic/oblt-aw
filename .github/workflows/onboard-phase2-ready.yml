@@ -1,0 +1,87 @@
+# Auto-start onboard Phase 2 for issues armed after Phase 1 opens the
+# catalog-info PR (label oblt-aw/onboard/awaiting-catalog). Vault readiness
+# is verified by gh-aw-onboard-repository after this workflow checks Phase 2
+# and dispatches.
+#
+# TokenPolicy: config/onboard-phase2-ready.json → token-policy-19f8047929ad
+# (sha256 of elastic/oblt-aw/.github/workflows/onboard-phase2-ready.yml).
+# Lives in elastic/catalog-info only (schedule infra; not Phase 1 readiness).
+
+name: Onboard Phase 2 ready
+
+on:
+  # Armed when Phase 1 opens the catalog-info PR (safe_outputs host step).
+  repository_dispatch:
+    types: [oblt-aw-onboard-watch-catalog]
+  schedule:
+    # Continuation wake-ups for armed issues waiting on catalog merge / main.
+    - cron: "12,42 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Log actions without checking Phase 2 or dispatching
+        type: boolean
+        default: false
+      issue-number:
+        description: Optional single onboard issue to evaluate
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: onboard-phase2-ready
+  cancel-in-progress: false
+
+jobs:
+  start-phase2:
+    name: Start Phase 2 when catalog selectors are ready
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout oblt-aw
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve poller token policy
+        id: resolve-token-policy
+        run: |
+          set -euo pipefail
+          POLICY="$(jq -r '."workflow-token-policy" // empty' config/onboard-phase2-ready.json)"
+          if [[ -z "${POLICY}" ]]; then
+            echo "::error::Missing workflow-token-policy in config/onboard-phase2-ready.json"
+            exit 1
+          fi
+          echo "token-policy=${POLICY}" >> "${GITHUB_OUTPUT}"
+
+      - name: Create ephemeral GitHub token
+        id: create-token
+        uses: elastic/oblt-actions/github/create-token@645d97cb15a7742c25352c2bd4d1e2ea0590c746 # v1
+        with:
+          token-policy: ${{ steps.resolve-token-policy.outputs.token-policy }}
+
+      - name: Checkout catalog-info
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: elastic/catalog-info
+          path: repos/catalog-info
+          token: ${{ steps.create-token.outputs.token }}
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Auto-start ready Phase 2 onboard issues
+        env:
+          GH_TOKEN: ${{ steps.create-token.outputs.token }}
+          OBLT_AW_REPO: ${{ github.repository }}
+          CATALOG_ROOT: repos/catalog-info
+          DISPATCH_EVENT_TYPE: oblt-aw-onboard-phase2
+          ISSUE_NUMBER: ${{ github.event.client_payload.issue_number || inputs.issue-number || '' }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run && 'true' || 'false' }}
+          PYTHONPATH: scripts
+        run: python3 scripts/onboard_phase2_ready.py

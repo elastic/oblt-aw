@@ -30,7 +30,11 @@ If the agent comments that the issue body was filtered by integrity policy, the 
    gh run list --repo elastic/oblt-aw --workflow gh-aw-onboard-repository.lock.yml --limit 5
    ```
 
-3. **Retry after a partial run** — Remove and re-apply `oblt-aw/onboard/repository`. The agent does not open duplicates for concerns that already have an open `[oblt-aw][onboard]` PR; it gap-fills missing concerns and comments with PR URLs when the inventory is complete.
+3. **Retry after a partial run** — For Phase 1, remove and re-apply `oblt-aw/onboard/repository` (or leave Phase 1 checked and re-apply the label). For Phase 2, ensure the Phase 1 catalog-info PR is **merged**; `onboard-phase2-ready` should check Phase 2 (or check **Phase 2 — Remaining PRs** yourself). The agent does not open duplicates for concerns that already have an open `[oblt-aw][onboard]` PR; it gap-fills missing concerns for the active phase and comments with PR URLs when that phase is complete.
+
+4. **Phase 2 was unchecked by the workflow** — Phase 2 ran before required TokenPolicy selectors were on catalog-info `main`, or Vault could not yet mint access to the consumer. Read the abort comment, wait for vault-realizer, then check Phase 2 again.
+
+5. **Catalog merged but Phase 2 never started** — Confirm the issue has (or had) `oblt-aw/onboard/awaiting-catalog` after Phase 1, and that the **Phase 1** TokenPolicy selectors for the consumer are on catalog-info `main`. Auto-start also needs the separate poller TokenPolicy (`token-policy-19f8047929ad`) realized so `onboard-phase2-ready` can mint — that policy is platform infra, not part of Phase 1. Check Phase 2 manually as a fallback. Label `oblt-aw/onboard/hold` pauses auto-start.
 
    :::{image} ../../images/onboard-repository-issue-form.png
    :alt: Onboard a repository issue form that applies label oblt-aw/onboard/repository
