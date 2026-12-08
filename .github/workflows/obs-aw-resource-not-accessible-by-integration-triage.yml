@@ -106,7 +106,7 @@ jobs:
         **Solution 3: Use Enhanced Token (if GITHUB_TOKEN is insufficient)**
         - Identify if workflow needs access beyond GITHUB_TOKEN scope
         - Options:
-          a) Create a token policy using this documentation: https://docs.elastic.dev/platform-engineering-productivity/services/ephemeral-tokens/github-actions
+          a) Create a token policy using this documentation: https://codex.elastic.dev/r/platform-engineering-productivity/tooling-services/services/ephemeral-github-tokens/github-actions
           b) Use a GitHub App token with appropriate permissions
           c) Use organization-level secrets for shared tokens
         - Provide specific token scope requirements
