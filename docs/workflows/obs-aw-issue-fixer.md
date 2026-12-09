@@ -4,7 +4,7 @@
 
 Source file: [.github/workflows/obs-aw-issue-fixer.yml](https://github.com/elastic/oblt-aw/blob/main/.github/workflows/obs-aw-issue-fixer.yml)
 
-Reusable wrapper that calls the locked generic issue-fixer workflow in [elastic/ai-github-actions](https://github.com/elastic/ai-github-actions). The client template `trigger-obs-aw-issue-fixer.yml` calls this workflow on `issue_comment` when prelude allows `obs:issue-fixer` and route guards pass.
+Reusable wrapper that calls the in-repo issue-fixer lock [`gh-aw-issue-fixer`](gh-aw-issue-fixer.md). The client template `trigger-obs-aw-issue-fixer.yml` calls this workflow on `issue_comment` when prelude allows `obs:issue-fixer` and route guards pass.
 
 ## Prerequisites
 
@@ -33,7 +33,9 @@ Ingress routes here when:
 
 The job `run` calls:
 
-- [elastic/ai-github-actions/.github/workflows/gh-aw-issue-fixer.lock.yml@main](https://github.com/elastic/ai-github-actions/blob/main/.github/workflows/gh-aw-issue-fixer.lock.yml)
+- [`./.github/workflows/gh-aw-issue-fixer.lock.yml`](https://github.com/elastic/oblt-aw/blob/main/.github/workflows/gh-aw-issue-fixer.lock.yml) (source: [gh-aw-issue-fixer](gh-aw-issue-fixer.md))
+
+It passes `additional-instructions` and `model` from `resolve-apm-assets`, plus `github-token-policy`. The `model` value comes from consumer `apm.yml` `inputs.model` and falls back to `gpt-5.3-codex`.
 
 Configured instructions require:
 
@@ -44,7 +46,7 @@ Configured instructions require:
 - reviewer request to [elastic/observablt-ci](https://github.com/orgs/elastic/teams/observablt-ci)
 - no auto-merge
 
-`notify-no-pr` comments on the source issue when the lock succeeds without a `created_pr_number`. The lock call sets `report-failure-as-issue: false` so empty bailouts do not open a separate meta-issue.
+`notify-no-pr` comments on the source issue when the lock succeeds without a `created_pr_number`. The lock imports `obs-defaults.md`, which turns off failure meta-issues, so empty bailouts do not open a separate issue.
 
 The nested lock workflow mints an OIDC ephemeral token when `github-token-policy` is non-empty so pull requests and comments re-trigger downstream routes.
 
@@ -66,10 +68,23 @@ Permissions:
 - Required inputs: `shared-proceed`, `shared-allowed-pr-authors-json`, `shared-allowed-pr-authors-csv`, `shared-allowed-issue-authors-json`, `shared-allowed-issue-authors-csv`, and `shared-token-policy`.
 - No `workflow_call.secrets`: `GITHUB_TOKEN` is system-reserved and cannot be declared. Callers must not use `secrets: inherit` or map `GITHUB_TOKEN`. Local jobs and the nested lock use the automatic `secrets.GITHUB_TOKEN` / `github.token`.
 
-Ingress does not pass `allowed-bot-users` for this generic path; the upstream lock workflow uses its built-in defaults (no framework issue author list).
+This generic path does not pass `allowed-bot-users`, so the lock uses its default (`github-actions[bot]`) instead of the framework issue author list.
+
+## Cutover and rollback
+
+Before [#2646](https://github.com/elastic/oblt-aw/issues/2646), job `run` called `elastic/ai-github-actions/.github/workflows/gh-aw-issue-fixer.lock.yml@main`. It now calls the in-repo lock with a relative path, so consumers pick up lock changes with the same oblt-aw ref as the wrapper.
+
+What changed for this route:
+
+- The `report-failure-as-issue: false` input is gone. `obs-defaults.md` sets the same behavior inside the lock.
+- The wrapper now forwards `model` from APM.
+- The PR footer links to the oblt-aw README instead of the upstream footer.
+
+To roll back, revert the PR that made the cutover. If you edit the wrapper by hand instead, set job `run` back to `uses: elastic/ai-github-actions/.github/workflows/gh-aw-issue-fixer.lock.yml@main`, remove `model`, and add back `report-failure-as-issue: false`. The upstream lock does not declare `model`, and `scripts/validate_aw_workflow_report_failure_as_issue.py` requires `report-failure-as-issue: false` for non-exempt locks. `tests/integration/test_issue_fixer.py` fails on purpose after a rollback, so update or skip it in the same change.
 
 ## References
 
 - Client template: [obs-aw-client-template.md](obs-aw-client-template.md) — registry id `issue-fixer`
+- Lock source: [gh-aw-issue-fixer](gh-aw-issue-fixer.md)
 - Routing rules: [docs/routing/issue-fixer-routing.md](../routing/issue-fixer-routing.md)
-- Upstream lock: [elastic/ai-github-actions](https://github.com/elastic/ai-github-actions) — [`.github/workflows/gh-aw-issue-fixer.lock.yml`](https://github.com/elastic/ai-github-actions/blob/main/.github/workflows/gh-aw-issue-fixer.lock.yml)
+- Upstream source (rollback target): [elastic/ai-github-actions `gh-aw-issue-fixer.lock.yml`](https://github.com/elastic/ai-github-actions/blob/main/.github/workflows/gh-aw-issue-fixer.lock.yml)
