@@ -107,6 +107,7 @@ toc:
       - hidden: ./gh-aw-docs-patrol.md
       - hidden: ./gh-aw-issue-triage.md
       - hidden: ./gh-aw-log-searching-agent.md
+      - hidden: ./gh-aw-mention-in-issue.md
       - hidden: ./gh-aw-onboard-repository.md
       - hidden: ./load-allowed-authors.md
       - hidden: ./obs-aw-agent-suggestions.md

@@ -70,7 +70,7 @@ def test_rejects_missing_report_failure_override(tmp_path: pathlib.Path) -> None
     path.write_text(
         "name: Test\non:\n  workflow_call:\njobs:\n"
         "  agent:\n"
-        "    uses: elastic/ai-github-actions/.github/workflows/gh-aw-mention-in-issue.lock.yml@main\n"
+        "    uses: elastic/ai-github-actions/.github/workflows/gh-aw-issue-fixer.lock.yml@main\n"
         "    with:\n"
         "      additional-instructions: hi\n",
         encoding="utf-8",
@@ -85,7 +85,7 @@ def test_accepts_report_failure_false(tmp_path: pathlib.Path) -> None:
     path.write_text(
         "name: Test\non:\n  workflow_call:\njobs:\n"
         "  agent:\n"
-        "    uses: elastic/ai-github-actions/.github/workflows/gh-aw-mention-in-issue.lock.yml@main\n"
+        "    uses: elastic/ai-github-actions/.github/workflows/gh-aw-issue-fixer.lock.yml@main\n"
         "    with:\n"
         "      additional-instructions: hi\n"
         "      report-failure-as-issue: false\n",
@@ -128,6 +128,60 @@ def test_skips_in_repo_dependency_review_lock(tmp_path: pathlib.Path) -> None:
         "gh-aw-dependency-review.lock.yml"
         in validator.LOCKS_WITHOUT_REPORT_FAILURE_INPUT
     )
+
+
+@pytest.mark.parametrize(
+    "uses_ref",
+    [
+        "./.github/workflows/gh-aw-mention-in-issue.lock.yml",
+        "elastic/oblt-aw/.github/workflows/gh-aw-mention-in-issue.lock.yml@main",
+    ],
+)
+def test_skips_in_repo_mention_in_issue_lock(
+    tmp_path: pathlib.Path, uses_ref: str
+) -> None:
+    path = tmp_path / "obs-aw-mention-in-issue.yml"
+    path.write_text(
+        "name: Mention in Issue\non:\n  workflow_call:\njobs:\n"
+        "  mention-in-issue:\n"
+        f"    uses: {uses_ref}\n"
+        "    with:\n"
+        "      additional-instructions: hi\n",
+        encoding="utf-8",
+    )
+    assert validator.validate_workflow(path, ROUTE_RE) == []
+    assert (
+        "gh-aw-mention-in-issue.lock.yml"
+        not in validator.LOCKS_WITHOUT_REPORT_FAILURE_INPUT
+    )
+    assert (
+        "gh-aw-mention-in-issue.lock.yml"
+        in validator.IN_REPO_SHARED_BASENAME_LOCKS_WITHOUT_REPORT_FAILURE_INPUT
+    )
+
+
+@pytest.mark.parametrize(
+    "uses_ref",
+    [
+        "other-org/oblt-aw/.github/workflows/gh-aw-mention-in-issue.lock.yml@main",
+        "elastic/ai-github-actions/.github/workflows/gh-aw-mention-in-issue.lock.yml@main",
+    ],
+)
+def test_requires_report_failure_for_non_in_repo_mention_in_issue(
+    tmp_path: pathlib.Path, uses_ref: str
+) -> None:
+    path = tmp_path / "obs-aw-mention-in-issue.yml"
+    path.write_text(
+        "name: Mention in Issue\non:\n  workflow_call:\njobs:\n"
+        "  mention-in-issue:\n"
+        f"    uses: {uses_ref}\n"
+        "    with:\n"
+        "      additional-instructions: hi\n",
+        encoding="utf-8",
+    )
+    errors = validator.validate_workflow(path, ROUTE_RE)
+    assert len(errors) == 1
+    assert "report-failure-as-issue: false" in errors[0]
 
 
 def test_skips_in_repo_scheduled_lock(tmp_path: pathlib.Path) -> None:
