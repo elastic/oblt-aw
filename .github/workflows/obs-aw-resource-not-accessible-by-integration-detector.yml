@@ -104,13 +104,15 @@ jobs:
       issues: write
       pull-requests: read
       copilot-requests: write
+      # Callee lock declares id-token: write (gh-aw >= v1.3.x activation/OIDC).
+      id-token: write
     if: >-
       inputs.shared-proceed == 'true' &&
       needs.discover.result == 'success' && needs.discover.outputs.workflows != '[]'
     strategy:
       matrix:
         workflow: ${{ fromJSON(needs.discover.outputs.workflows) }}
-    uses: elastic/ai-github-actions/.github/workflows/gh-aw-log-searching-agent.lock.yml@main
+    uses: ./.github/workflows/gh-aw-log-searching-agent.lock.yml
     with:
       workflow: ${{ matrix.workflow }}
       search-terms: "Resource not accessible by integration"
