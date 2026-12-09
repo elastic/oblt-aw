@@ -57,6 +57,19 @@ DOCS_ACTIONS_LOCKS_WITHOUT_REPORT_FAILURE_INPUT: frozenset[str] = frozenset(
 )
 DOCS_ACTIONS_USES_PREFIX = "elastic/docs-actions/"
 
+# In-repo locks whose basenames are shared with elastic/ai-github-actions; exempt
+# only when the uses: ref points at this repository (upstream calls still need
+# report-failure-as-issue: false).
+IN_REPO_SHARED_BASENAME_LOCKS_WITHOUT_REPORT_FAILURE_INPUT: frozenset[str] = frozenset(
+    {
+        "gh-aw-issue-triage.lock.yml",
+    }
+)
+IN_REPO_USES_PREFIXES: tuple[str, ...] = (
+    "./.github/workflows/",
+    "elastic/oblt-aw/.github/workflows/",
+)
+
 GH_AW_USES_LINE = re.compile(
     r"^\s+uses:\s*(?P<ref>\S+/gh-aw-[A-Za-z0-9-]+(?:\.lock)?\.ya?ml)(?:@\S+)?\s*$",
     re.MULTILINE,
@@ -74,6 +87,11 @@ def _lock_basename(uses_ref: str) -> str:
 def _lock_exempt_from_report_failure(uses_ref: str) -> bool:
     basename = _lock_basename(uses_ref)
     if basename in LOCKS_WITHOUT_REPORT_FAILURE_INPUT:
+        return True
+    if (
+        basename in IN_REPO_SHARED_BASENAME_LOCKS_WITHOUT_REPORT_FAILURE_INPUT
+        and uses_ref.startswith(IN_REPO_USES_PREFIXES)
+    ):
         return True
     return (
         basename in DOCS_ACTIONS_LOCKS_WITHOUT_REPORT_FAILURE_INPUT

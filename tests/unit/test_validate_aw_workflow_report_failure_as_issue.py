@@ -144,6 +144,54 @@ def test_skips_in_repo_scheduled_lock(tmp_path: pathlib.Path) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "uses_ref",
+    [
+        "./.github/workflows/gh-aw-issue-triage.lock.yml",
+        "elastic/oblt-aw/.github/workflows/gh-aw-issue-triage.lock.yml@main",
+    ],
+)
+def test_skips_in_repo_issue_triage_lock(tmp_path: pathlib.Path, uses_ref: str) -> None:
+    path = tmp_path / "obs-aw-security-triage.yml"
+    path.write_text(
+        "name: Security Issue Triage\non:\n  workflow_call:\njobs:\n"
+        "  security-issue-triage:\n"
+        f"    uses: {uses_ref}\n"
+        "    with:\n"
+        "      classification-labels: oblt-aw/triage/other\n",
+        encoding="utf-8",
+    )
+    assert validator.validate_workflow(path, ROUTE_RE) == []
+    assert (
+        "gh-aw-issue-triage.lock.yml"
+        not in validator.LOCKS_WITHOUT_REPORT_FAILURE_INPUT
+    )
+
+
+@pytest.mark.parametrize(
+    "uses_ref",
+    [
+        "other-org/oblt-aw/.github/workflows/gh-aw-issue-triage.lock.yml@main",
+        "elastic/ai-github-actions/.github/workflows/gh-aw-issue-triage.lock.yml@main",
+    ],
+)
+def test_requires_report_failure_for_non_in_repo_issue_triage(
+    tmp_path: pathlib.Path, uses_ref: str
+) -> None:
+    path = tmp_path / "obs-aw-issue-triage.yml"
+    path.write_text(
+        "name: Issue Triage\non:\n  workflow_call:\njobs:\n"
+        "  issue-triage:\n"
+        f"    uses: {uses_ref}\n"
+        "    with:\n"
+        "      additional-instructions: hi\n",
+        encoding="utf-8",
+    )
+    errors = validator.validate_workflow(path, ROUTE_RE)
+    assert len(errors) == 1
+    assert "report-failure-as-issue: false" in errors[0]
+
+
 def test_main_passes_on_repo_workflows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
