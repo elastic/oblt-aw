@@ -370,6 +370,48 @@ automerge_find_bot_armed_comment_id_from_json() {
      ] | first // empty'
 }
 
+# Submit an APPROVE review for head_sha as the current GH_TOKEN identity when a
+# non-author APPROVED review is not already present for that head. Used by the
+# frequent-schedule fork completion path (OIDC/Vault available; PR-path forks
+# cannot mint). Returns 0 on success, 1 on API/arg failure.
+automerge_ensure_non_author_approve() {
+  local repo="${1:?repo required}"
+  local pr_number="${2:?pr number required}"
+  local author_login="${3:?author login required}"
+  local head_sha="${4:?head sha required}"
+  local reviews_json
+  local assert_script
+  assert_script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/assert_automerge_approved_review.sh"
+  # shellcheck source=assert_automerge_approved_review.sh
+  # shellcheck disable=SC1091
+  source "${assert_script}"
+
+  if [[ ! "${head_sha}" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "automerge_ensure_non_author_approve: expected 40-hex sha, got: ${head_sha}" >&2
+    return 1
+  fi
+
+  reviews_json="$(gh api --paginate "repos/${repo}/pulls/${pr_number}/reviews")" || {
+    echo "Failed to list reviews for ${repo}#${pr_number}." >&2
+    return 1
+  }
+  if automerge_reviews_have_non_author_approval "${reviews_json}" "${author_login}" "${head_sha}"; then
+    echo "PR #${pr_number}: non-author APPROVED already present for ${head_sha}"
+    return 0
+  fi
+
+  if gh api --method POST "repos/${repo}/pulls/${pr_number}/reviews" \
+    -f event=APPROVE \
+    -f commit_id="${head_sha}" \
+    -f body="Automerge schedule lane: approved after trusted validate (fork completion)." \
+    >/dev/null; then
+    echo "PR #${pr_number}: submitted APPROVE for ${head_sha}"
+    return 0
+  fi
+  echo "PR #${pr_number}: failed to submit APPROVE for ${head_sha}" >&2
+  return 1
+}
+
 # Upsert a bot-owned armed comment bound to head_sha. Sets armed=true on GITHUB_OUTPUT when set.
 # Updates only a marker for this SHA; creates a new comment when none exists (leaves other SHAs alone).
 # Optional 5th arg: shared-token-policy (non-empty => Vault-app bypass wording).

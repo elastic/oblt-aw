@@ -1,11 +1,14 @@
 name: Automerge deferred (schedule)
 
-# Deferred merge for armed automerge PRs via Vault REST squash-merge on the frequent
-# schedule profile (trigger-obs-aw-schedule-frequent.yml → obs-aw-event-schedule).
-# Lists open armed PRs only — does not listen to status, check_run, or
-# check_suite (those would multiply CI cost). Trigger-label / author / fork
-# gates re-run in the merge matrix via consumer apm.yml policy. GitHub's merge
-# API still enforces every required check (Actions + Buildkite).
+# Trusted schedule completion for Automerge on the frequent profile
+# (trigger-obs-aw-schedule-frequent.yml → obs-aw-event-schedule):
+#   - armed same-repo PRs (approve already ran on pull_request) → REST merge
+#   - policy-eligible fork PRs → Vault mint + validate (MEMBER) + APPROVE + merge
+# Does not listen to status, check_run, or check_suite (those multiply CI cost).
+# Gates re-run in the matrix via consumer apm.yml at the PR base SHA. GitHub's
+# merge API still enforces every required check (Actions + Buildkite).
+# Fork pull_request cannot mint OIDC; this schedule lane is the supported path
+# for MEMBER fork approve/merge (see #2716 / #2728).
 on:
   workflow_call:
     inputs:
@@ -65,6 +68,7 @@ jobs:
             requirements-runtime.txt
             scripts/apm_agentic_assets.py
             scripts/common.py
+            scripts/obs/assert_automerge_approved_review.sh
             scripts/obs/automerge_armed_lib.sh
             scripts/obs/discover_armed_automerge_prs.sh
             scripts/resolve_automerge_policy_cli.py
@@ -78,7 +82,7 @@ jobs:
       - name: Install Python dependencies for policy resolve
         run: pip install -r _oblt-aw/requirements-runtime.txt
 
-      - name: Find armed candidate(s)
+      - name: Find armed and eligible fork candidate(s)
         id: find
         env:
           GH_TOKEN: ${{ github.token }}
@@ -90,7 +94,8 @@ jobs:
         run: |
           set -euo pipefail
           # Discover resolves each PR's trusted base-SHA apm.yml policy (cached by SHA)
-          # before trigger-label filtering and the matrix cap.
+          # before trigger-label filtering and the matrix cap. Fork candidates need
+          # forks.mode author-association; armed markers are never authz for forks.
           bash _oblt-aw/scripts/obs/discover_armed_automerge_prs.sh
 
   merge:
@@ -158,6 +163,7 @@ jobs:
             requirements-runtime.txt
             scripts/apm_agentic_assets.py
             scripts/common.py
+            scripts/obs/assert_automerge_approved_review.sh
             scripts/obs/automergePolicy.ts
             scripts/obs/automerge_armed_lib.sh
             scripts/obs/checkAutomergeDependencyCollection.ts
@@ -204,7 +210,8 @@ jobs:
           ORG_KEY: ${{ inputs.shared-org-key }}
           AUTOMERGE_POLICY_JSON: ${{ steps.policy.outputs.automerge-policy-json }}
         with:
-          github-token: ${{ github.token }}
+          # Prefer Vault so private-org MEMBER proof works for fork candidates.
+          github-token: ${{ steps.create-token-explicit.outputs.token || github.token }}
           script: |
             const path = require('node:path');
             const { createRequire } = require('node:module');
@@ -214,7 +221,15 @@ jobs:
 
             const prNumber = parseInt(process.env.PR_NUMBER || '', 10);
             const { run: validate } = rq('./scripts/obs/validateAutomergePr.ts');
-            const { ok, weekdayOk, triggerLabels, labelActorsAllow, allowedDaysOfWeek } = await validate({
+            const {
+              ok,
+              weekdayOk,
+              triggerLabels,
+              labelActorsAllow,
+              allowedDaysOfWeek,
+              authorLogin,
+              headSha,
+            } = await validate({
               github,
               context,
               prNumber,
@@ -234,6 +249,8 @@ jobs:
               'allowed-days-json',
               JSON.stringify(Array.isArray(allowedDaysOfWeek) ? allowedDaysOfWeek : [])
             );
+            core.setOutput('pr-author-login', authorLogin || '');
+            core.setOutput('pr-head-sha', headSha || '');
             if (!ok || !weekdayOk) {
               core.info(`PR #${prNumber}: verify gate failed; skipping merge.`);
               core.setOutput('proceed', 'false');
@@ -257,12 +274,46 @@ jobs:
             }
             core.setOutput('proceed', 'true');
 
-      - name: Squash-merge armed PR via REST (Vault when policy set)
-        if: steps.gates.outputs.proceed == 'true'
+      - name: Approve fork candidate (Vault when policy set)
+        id: fork-approve
+        if: >-
+          steps.gates.outputs.proceed == 'true' &&
+          matrix.kind == 'fork'
         env:
           GH_TOKEN: ${{ steps.create-token-explicit.outputs.token || github.token }}
           PR_NUMBER: ${{ matrix.pr_number }}
           HEAD_SHA: ${{ matrix.head_sha }}
+          PR_AUTHOR: ${{ steps.gates.outputs.pr-author-login }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # shellcheck source=../../../scripts/obs/assert_automerge_approved_review.sh
+          # shellcheck source=../../../scripts/obs/automerge_armed_lib.sh
+          source _oblt-aw/scripts/obs/assert_automerge_approved_review.sh
+          source _oblt-aw/scripts/obs/automerge_armed_lib.sh
+          live_sha="$(automerge_fetch_pr_head_sha "${REPO}" "${PR_NUMBER}")" || exit 1
+          if [[ "${live_sha}" != "${HEAD_SHA}" ]]; then
+            echo "PR #${PR_NUMBER}: head moved (live=${live_sha} matrix=${HEAD_SHA}); failing closed." >&2
+            exit 1
+          fi
+          if [[ -z "${PR_AUTHOR}" ]]; then
+            echo "PR #${PR_NUMBER}: missing author login from validate; failing closed." >&2
+            exit 1
+          fi
+          automerge_ensure_non_author_approve \
+            "${REPO}" "${PR_NUMBER}" "${PR_AUTHOR}" "${live_sha}"
+          automerge_assert_pr_has_approved_review \
+            "${REPO}" "${PR_NUMBER}" "${PR_AUTHOR}" "${live_sha}"
+
+      - name: Squash-merge candidate via REST (Vault when policy set)
+        if: >-
+          steps.gates.outputs.proceed == 'true' &&
+          (matrix.kind != 'fork' || steps.fork-approve.outcome == 'success')
+        env:
+          GH_TOKEN: ${{ steps.create-token-explicit.outputs.token || github.token }}
+          PR_NUMBER: ${{ matrix.pr_number }}
+          HEAD_SHA: ${{ matrix.head_sha }}
+          CANDIDATE_KIND: ${{ matrix.kind }}
           REPO: ${{ github.repository }}
           AUTOMERGE_TRIGGER_LABELS_JSON: ${{ steps.gates.outputs.trigger-labels-json }}
           AUTOMERGE_LABEL_ACTORS_JSON: ${{ steps.gates.outputs.label-actors-json }}
@@ -294,7 +345,7 @@ jobs:
           if merge_out="$(gh api --method PUT "repos/${REPO}/pulls/${PR_NUMBER}/merge" \
             -f merge_method=squash \
             -f sha="${HEAD_SHA}" 2>&1)"; then
-            echo "PR #${PR_NUMBER}: merged via REST squash (sha ${HEAD_SHA})"
+            echo "PR #${PR_NUMBER}: merged via REST squash (kind=${CANDIDATE_KIND:-armed}; sha ${HEAD_SHA})"
             exit 0
           fi
           echo "PR #${PR_NUMBER}: REST merge blocked: ${merge_out}"

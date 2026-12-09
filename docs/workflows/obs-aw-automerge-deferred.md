@@ -4,22 +4,26 @@
 
 Source file: [.github/workflows/obs-aw-automerge-deferred.yml](https://github.com/elastic/oblt-aw/blob/main/.github/workflows/obs-aw-automerge-deferred.yml)
 
-Deferred merge path for [obs-aw-automerge.yml](obs-aw-automerge.md). Finds open PRs with a **bot-authored** armed comment marker bound to the current head SHA (`<!-- obs-aw-automerge:armed sha=<40-hex> -->`), re-checks author/collection/trigger-label gates from consumer `apm.yml` at the PR base SHA, and squash-merges via the REST API as the Vault app when `shared-token-policy` is set.
+Trusted schedule completion for [obs-aw-automerge.yml](obs-aw-automerge.md) on the frequent profile. Discover builds a matrix of:
 
-**Single wake-up:** the frequent schedule client `trigger-obs-aw-schedule-frequent.yml` (`schedule-profile: frequent` on `obs-aw-event-schedule.yml`; cron every 15 minutes + `workflow_dispatch`). It does **not** listen to Buildkite `status` success, `check_run`, or `check_suite` (those multiply CI cost). GitHub’s merge API still enforces **all** required checks on each attempt.
+- **Armed same-repo PRs** — bot-authored armed marker for the current head (`<!-- obs-aw-automerge:armed sha=<40-hex> -->`); approve already ran on `pull_request`.
+- **Policy-eligible fork PRs** — open, non-draft forks when base-SHA `apm.yml` has `forks.mode: author-association`, an effective trigger label, and an allowed UTC weekday. The schedule job mints Vault (OIDC works here), re-validates (including private-org `MEMBER`), submits APPROVE as Vault, then squash-merges. Fork `pull_request` cannot mint OIDC, so this lane is the supported MEMBER fork approve/merge path ([#2716](https://github.com/elastic/oblt-aw/issues/2716), [#2728](https://github.com/elastic/oblt-aw/issues/2728)).
+
+**Single wake-up:** the frequent schedule client `trigger-obs-aw-schedule-frequent.yml` (`schedule-profile: frequent` on `obs-aw-event-schedule.yml`; cron every 15 minutes + `workflow_dispatch`). It does **not** listen to Buildkite `status` success, `check_run`, or `check_suite` (those multiply CI cost). GitHub’s merge API still enforces **all** required checks on each attempt. Privileged steps never check out the fork head; policy comes from the PR **base** SHA only.
 
 ## Prerequisites
 
 - Client `trigger-obs-aw-schedule-frequent.yml` must be installed (distribution).
 - Prelude allows registry id `obs:automerge` (same Control Plane dashboard gate as the PR automerge path).
-- The PR was previously armed by `obs-aw-automerge.yml` after approve.
+- For armed same-repo merges: the PR was previously armed by `obs-aw-automerge.yml` after approve.
+- For fork completion: consumer `forks.mode: author-association`, TokenPolicy with `members: read` when proving private-org `MEMBER`, and an effective trigger label on the PR.
 
 ## Usage
 
 Jobs:
 
-- `discover`: paginate open PRs, keep those with an armed marker **and** an effective trigger label from each PR’s **base SHA** `apm.yml` policy (cached by SHA), skip candidates whose `allowed-days-of-week` excludes today’s UTC weekday, then take a rotating matrix batch (default 100). Opted-out armed PRs are dropped before the cap. No-op when none match.
-- `merge` (matrix per candidate): `validateAutomergePr.ts` (including UTC weekday), collection gate, then Vault (or `GITHUB_TOKEN`) REST squash-merge via `gh api` pinned to head SHA after a live weekday recheck. Soft-succeed only for explicit pending-check, weekday deferral, or already-merged responses; generic `not mergeable` and other failures fail that matrix cell.
+- `discover`: paginate open PRs; keep armed same-repo candidates **or** eligible forks; apply base-SHA trigger-label and weekday filters (policy cached by SHA); take a rotating matrix batch (default 100). Each candidate includes `kind` (`armed` or `fork`). No-op when none match.
+- `merge` (matrix per candidate): Vault mint when `shared-token-policy` is set; `validateAutomergePr.ts` + collection gate (Vault token preferred for MEMBER proof); for `kind=fork`, ensure non-author APPROVE + assert; then REST squash-merge pinned to head SHA after live weekday/label rechecks. Soft-succeed only for explicit pending-check, weekday deferral, or already-merged responses; other failures fail that matrix cell.
 
 ## Configuration
 
@@ -34,3 +38,4 @@ Jobs:
 - [Automerge routing](../routing/automerge-routing.md)
 - [obs-aw-automerge.md](obs-aw-automerge.md)
 - [Client templates](obs-aw-client-template.md)
+- [Non-dependency Automerge user journeys](../user-guide/automerge-user-journeys.md) (Journey 4)
