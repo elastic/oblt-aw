@@ -17,18 +17,20 @@ The event name is evaluated in the context of the workflow run that invoked the 
 
 ## Behavior extensions
 
-The agent suggestions workflow adds repository-specific instructions to:
+The in-repo source `gh-aw-agent-suggestions.md` includes rules to:
 
 - call `noop` and avoid issue creation when no net-new recommendations are found
 - add label `agentic-workflow` to created report issues
-- rely on upstream safe-outputs expiration (`expires: 7d`); do not pass `expires` or custom issue `fields` from agent output
+- rely on safe-outputs expiration (`expires: 7d`); do not pass `expires` or custom issue `fields` from agent output
 - include detailed analysis and implementation benefits for each recommendation
 
-## Upstream reusable workflow
+## Reusable workflow
 
-The wrapper delegates to:
+The wrapper delegates to the Observability-owned lock:
 
-- `elastic/ai-github-actions/.github/workflows/gh-aw-agent-suggestions.lock.yml@main`
+- `./.github/workflows/gh-aw-agent-suggestions.lock.yml` (source: [`.github/workflows/gh-aw-agent-suggestions.md`](https://github.com/elastic/oblt-aw/blob/main/.github/workflows/gh-aw-agent-suggestions.md))
+
+**Rollback:** point the wrapper back at `elastic/ai-github-actions/.github/workflows/gh-aw-agent-suggestions.lock.yml@main` with the prior `with:` inputs and platform instructions. See [obs-aw-agent-suggestions](../workflows/obs-aw-agent-suggestions.md#cutover-and-rollback).
 
 ## References
 
