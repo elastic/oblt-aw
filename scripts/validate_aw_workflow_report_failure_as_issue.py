@@ -39,6 +39,7 @@ LOCKS_WITHOUT_REPORT_FAILURE_INPUT: frozenset[str] = frozenset(
         "gh-aw-create-pr-from-issue.lock.yml",
         "gh-aw-dependency-review.lock.yml",
         "gh-aw-docs-patrol.lock.yml",
+        "gh-aw-duplicate-issue-detector.lock.yml",
         "gh-aw-estc-pr-buildkite-detective.lock.yml",
         "gh-aw-log-searching-agent.lock.yml",
         "gh-aw-pr-actions-detective.lock.yml",
