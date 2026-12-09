@@ -124,9 +124,14 @@ jobs:
 
       # Vault app can resolve private org membership (GITHUB_TOKEN cannot). Needed when
       # consumer policy uses authors/forks author-association MEMBER.
+      # Fork pull_request runs do not get OIDC (id-token); minting hard-fails and reds
+      # the check before validate can soft-skip. Same-repo only; forks use GITHUB_TOKEN
+      # and fail closed in validate (membership / forks policy).
       - name: Create ephemeral GitHub token (configured policy)
         id: create-token-explicit
-        if: ${{ inputs.shared-token-policy != '' }}
+        if: >-
+          inputs.shared-token-policy != '' &&
+          github.event.pull_request.head.repo.full_name == github.repository
         uses: elastic/oblt-actions/github/create-token@v1
         with:
           token-policy: ${{ inputs.shared-token-policy }}

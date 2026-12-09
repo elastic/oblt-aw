@@ -18,7 +18,7 @@ The same author is an Elastic org member (and may show as `MEMBER` in the GitHub
 
 ## Cause
 
-`GITHUB_TOKEN` cannot read private organization membership, so REST `author_association` often stays `CONTRIBUTOR` for org members who hide membership. Verify mints a Vault token when `shared-token-policy` is set and checks membership with `GET /orgs/{org}/members/{user}` when policy allows `MEMBER`. Verified membership is extra evidence for author/fork gates (the reported association stays unchanged) and is forwarded into approve instructions so the same-repo approve identity can stay on `GITHUB_TOKEN`. That check needs `members: read` on the consumer TokenPolicy in `elastic/catalog-info`. Without it, the membership check is denied and verify has no MEMBER evidence.
+`GITHUB_TOKEN` cannot read private organization membership, so REST `author_association` often stays `CONTRIBUTOR` for org members who hide membership. Verify mints a Vault token when `shared-token-policy` is set **and** the PR is same-repo, then checks membership with `GET /orgs/{org}/members/{user}` when policy allows `MEMBER`. Fork `pull_request` workflows do not get OIDC (`id-token`), so verify skips Vault mint there and runs with `GITHUB_TOKEN` (fail closed: no MEMBER evidence). Verified membership is extra evidence for author/fork gates (the reported association stays unchanged) and is forwarded into approve instructions so the same-repo approve identity can stay on `GITHUB_TOKEN`. That check needs `members: read` on the consumer TokenPolicy in `elastic/catalog-info`. Without it, the membership check is denied and verify has no MEMBER evidence.
 
 ## Fix
 
