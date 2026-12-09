@@ -32,6 +32,24 @@ def _steps_by_name(job: dict) -> dict[str, dict]:
     return named
 
 
+def test_resolve_empty_consumer_ref_checks_out_default_branch() -> None:
+    """Unreviewed PR heads must not supply apm.yml / instruction files."""
+    steps = _steps_by_name(_resolve_job())
+    default_checkout = steps.get("Checkout consumer repository (default branch)")
+    assert default_checkout is not None, "missing default-branch consumer checkout"
+    assert default_checkout.get("if") == "inputs.consumer-ref == ''"
+    with_block = default_checkout.get("with") or {}
+    assert with_block.get("ref") == ("${{ github.event.repository.default_branch }}"), (
+        f"expected default_branch ref, got {with_block.get('ref')!r}"
+    )
+
+    trusted = steps.get("Checkout consumer repository (trusted ref)")
+    assert trusted is not None, "missing trusted-ref consumer checkout"
+    assert trusted.get("if") == "inputs.consumer-ref != ''"
+    trusted_with = trusted.get("with") or {}
+    assert trusted_with.get("ref") == "${{ inputs.consumer-ref }}"
+
+
 def test_resolve_setup_python_does_not_enable_pip_cache() -> None:
     steps = _steps_by_name(_resolve_job())
     setup = steps.get("Setup Python")

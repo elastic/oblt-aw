@@ -4,7 +4,7 @@
 
 Source file: [.github/workflows/aw-resolve-agentic-assets.yml](https://github.com/elastic/oblt-aw/blob/main/.github/workflows/aw-resolve-agentic-assets.yml)
 
-Resolves consumer agentic assets for **one** `gh-aw-*` invocation: [`apm.yml`](https://github.com/microsoft/apm) / `x-oblt-aw` blocks, workflow-specific consumer files (for example `.oblt-aw.autodocignore`), and platform baseline instructions. Call this reusable immediately before each job that `uses` an upstream agentic workflow lock file.
+Resolves consumer agentic assets for **one** `gh-aw-*` invocation: [`apm.yml`](https://github.com/microsoft/apm) / `x-oblt-aw` blocks, workflow-specific consumer files (for example `.oblt-aw.autodocignore`), and platform baseline instructions. Call this reusable immediately before each job that `uses` an upstream agentic workflow lock file. Consumer files come from the repository default branch (or an explicit trusted `consumer-ref`); they are never read from an unreviewed pull request head.
 
 Resolver scripts and `config/` check out together at `job.workflow_sha` (this reusable’s commit), matching the consumer pin for promote/rollback. Production `@v0` does not read tip-of-`main` registration; new AI-assets / token-policy rows apply there only after promote (development `@main` already tracks tip).
 
@@ -25,7 +25,7 @@ The reusable workflow job id is `resolve-agentic-assets`. Route wrappers typical
 | `platform-additional-instructions` | string | `""` | Framework baseline text for this agent invocation (prepended before repo APM instructions) |
 | `platform-inputs-json` | string | `"{}"` | JSON object of platform inputs; APM `inputs` override per key |
 | `install-apm-packages` | boolean | `true` | Run [`microsoft/apm-action`](https://github.com/microsoft/apm-action) when `apm.yml` is present (installs the APM CLI and runs `apm install`) |
-| `consumer-ref` | string | `""` | Optional git ref/SHA for the consumer checkout. Automerge and dependency-review pass `pull_request.base.sha` so authorize/approve / max-merge-ready-risk policy is not read from the PR head. Empty keeps the default `actions/checkout` ref for the event |
+| `consumer-ref` | string | `""` | Optional trusted git ref/SHA for the consumer checkout. Automerge and dependency-review pass `pull_request.base.sha` so authorize/approve / max-merge-ready-risk policy matches the PR base. Empty checks out the repository **default branch** so `apm.yml` and instruction files are never read from an unreviewed PR head |
 
 The APM CLI version comes from the framework pin in [`.apm.version`](https://github.com/elastic/oblt-aw/blob/main/.apm.version) (sparse-checked out with the resolver). Dependabot updates the matching PyPI pin in [`.apm-cli-pin/requirements.txt`](https://github.com/elastic/oblt-aw/blob/main/.apm-cli-pin/requirements.txt); [`.github/workflows/aw-sync-apm-version.yml`](https://github.com/elastic/oblt-aw/blob/main/.github/workflows/aw-sync-apm-version.yml) copies that version into `.apm.version`.
 
