@@ -63,6 +63,7 @@ Shared framework jobs use **kebab-case, action-oriented** ids with domain contex
 - [E2E PR Actions detective intentional failure](e2e-pr-actions-detective-fail.md)
 - [E2E repo scheduled](e2e-repo-scheduled.md)
 - [Issue Fixer](obs-aw-issue-fixer.md)
+- [Issue Fixer unrestricted source](gh-aw-issue-fixer-unrestricted.md)
 - [Issue Triage](obs-aw-issue-triage.md)
 - [Mention in Issue](obs-aw-mention-in-issue.md)
 - [Observability client templates](obs-aw-client-template.md)
