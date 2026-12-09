@@ -45,9 +45,9 @@ def test_verify_mints_vault_token_for_membership_checks() -> None:
     steps = verify.get("steps") or []
     mint = next(s for s in steps if s.get("id") == "create-token-explicit")
     mint_if = " ".join(str(mint.get("if") or "").split())
-    assert "inputs.shared-token-policy != ''" in mint_if
-    assert (
-        "github.event.pull_request.head.repo.full_name == github.repository" in mint_if
+    assert mint_if == (
+        "inputs.shared-token-policy != '' && "
+        "github.event.pull_request.head.repo.full_name == github.repository"
     )
     assert mint.get("uses") == "elastic/oblt-actions/github/create-token@v1"
     validate = next(s for s in steps if s.get("id") == "validate")
