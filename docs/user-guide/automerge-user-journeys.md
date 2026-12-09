@@ -131,7 +131,7 @@ policy:
       - OWNER
 ```
 
-3. **Expect fail-closed otherwise** — Forks with a non-matching association, or forks while mode is `disabled`, skip Automerge.
+3. **Expect fail-closed otherwise** — Forks with a non-matching association, or forks while mode is `disabled`, skip Automerge. Fork `pull_request` runs also cannot mint the Vault token used for private org `MEMBER` checks (no OIDC), so MEMBER-via-fork is not a live path yet; prefer same-repo branches (investigation: [#2716](https://github.com/elastic/oblt-aw/issues/2716)).
 
 Fork PRs also need a token path that can approve and merge; see [Automerge routing](../routing/automerge-routing.md).
 

@@ -98,7 +98,7 @@ x-oblt-aw:
 | `trigger-labels` | `oblt-aw/ai/merge-ready` only | Extra labels that make a PR eligible. Listed labels are **added**; omitting merge-ready does **not** remove it. |
 | `label-actors` | Off (presence-only labels) | When set, the latest `labeled` timeline event for a trigger label must come from an allowed actor. Exact REST logins (include `[bot]` for Apps). `elastic-vault-github-plugin-prod[bot]` is always included. Unreadable timeline fails closed. |
 | `authors` | `allow-list` with no extras | Control-plane bots in [`allowed_pr_authors.json`](https://github.com/elastic/oblt-aw/blob/main/config/obs/allowed_pr_authors.json) always pass. `allow-list` adds logins; `author-association` allows non-bot authors whose GitHub `author_association` matches. |
-| `forks` | `disabled` (same-repo only) | `author-association` allows forks when association matches (for example `MEMBER` / `OWNER`). |
+| `forks` | `disabled` (same-repo only) | `author-association` allows forks when association matches (for example `MEMBER` / `OWNER`). Private-org `MEMBER` proof still needs Vault OIDC, which fork `pull_request` runs do not get today — use same-repo branches for that path ([#2716](https://github.com/elastic/oblt-aw/issues/2716)). |
 | `allowed-days-of-week` | All UTC days | Lowercase English weekday names. Evaluated in **UTC** at merge time (and again on the deferred path). On a blocked day, Automerge can still approve and arm; merge waits for an allowed UTC day. Unknown names fail resolve closed. |
 | `paths` | Unrestricted | `allow` / `deny` globs for the **`all-files`** collection only (`deny` wins). Supports `*` and `**` only. Specific dependency collections ignore this block. Invalid `paths` fails closed. |
 
