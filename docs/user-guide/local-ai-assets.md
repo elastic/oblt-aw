@@ -41,7 +41,7 @@ Under `x-oblt-aw.<org-key>`, each org block needs a `common` section. Optional `
 
 4. **Optional: local fragments** — Map fragment ids to repo-relative Markdown paths under `<org-key>.fragments`, then list those ids in `additional-instructions-fragments` on the asset block you want. For `obs:repo-scheduled`, you can also set `additional-instructions-fragments` on a single `automations[]` entry so that skill text applies only to that automation.
 
-5. **Commit on the default branch (or the branch the workflow checks out)** — Resolution uses the consumer checkout for that run. After merge, trigger the agentic workflow (or wait for its normal event) and confirm the agent followed the new guidance.
+5. **Commit on the default branch** — Resolve always reads `apm.yml` and instruction files from the repository default branch (or a trusted override such as the PR base SHA for Automerge / Dependency Review). Changes on an open PR do not affect agents until they merge. After merge, trigger the agentic workflow (or wait for its normal event) and confirm the agent followed the new guidance.
 
 ## Choose a model for your workflow
 

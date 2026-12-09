@@ -42,9 +42,10 @@ on:
         default: true
       consumer-ref:
         description: >-
-          Optional git ref/SHA for the consumer checkout (for example pull_request
-          base.sha when authorization policy must not come from the PR head).
-          Empty keeps the default actions/checkout ref for the event.
+          Optional trusted git ref/SHA for the consumer checkout (for example
+          pull_request.base.sha when policy must match the PR base). Empty uses
+          the repository default branch so apm.yml and instruction files are
+          never read from an unreviewed PR head.
         required: false
         type: string
         default: ""
@@ -94,9 +95,12 @@ jobs:
       resolved-setup-commands-json: ${{ steps.resolve.outputs.resolved-setup-commands-json }}
       resolved-instruction-layers-json: ${{ steps.resolve.outputs.resolved-instruction-layers-json }}
     steps:
-      - name: Checkout consumer repository (event default ref)
+      - name: Checkout consumer repository (default branch)
         if: inputs.consumer-ref == ''
         uses: actions/checkout@v7
+        with:
+          # Trusted tip only — never resolve apm.yml / instructions from PR head.
+          ref: ${{ github.event.repository.default_branch }}
 
       - name: Checkout consumer repository (trusted ref)
         if: inputs.consumer-ref != ''
