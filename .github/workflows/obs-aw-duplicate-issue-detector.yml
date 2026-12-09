@@ -61,7 +61,12 @@ jobs:
       issues: write
       pull-requests: read
       copilot-requests: write
-    uses: elastic/ai-github-actions/.github/workflows/gh-aw-duplicate-issue-detector.lock.yml@main
+      # Callee lock declares id-token: write (gh-aw >= v1.3.x activation/OIDC).
+      id-token: write
+    # Relative so client @v0 / control-plane tip pins inherit the release train.
+    uses: ./.github/workflows/gh-aw-duplicate-issue-detector.lock.yml
     with:
       additional-instructions: ${{ needs.resolve-apm-assets.outputs.resolved-additional-instructions }}
-      report-failure-as-issue: false
+      # APM inputs.model when set; otherwise framework default (obs-defaults).
+      model: ${{ fromJSON(needs.resolve-apm-assets.outputs.resolved-inputs-json).model || 'gpt-5.3-codex' }}
+      # Failure-issue suppression comes from obs-defaults on the in-repo lock.
