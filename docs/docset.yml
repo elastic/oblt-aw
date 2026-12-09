@@ -104,6 +104,7 @@ toc:
       - hidden: ./gh-aw-create-pr-from-issue.md
       - hidden: ./gh-aw-dependency-review.md
       - hidden: ./gh-aw-docs-patrol.md
+      - hidden: ./gh-aw-mention-in-issue.md
       - hidden: ./gh-aw-onboard-repository.md
       - hidden: ./load-allowed-authors.md
       - hidden: ./obs-aw-agent-suggestions.md
