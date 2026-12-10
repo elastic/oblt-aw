@@ -23,7 +23,7 @@ Trusted schedule completion for [obs-aw-automerge.yml](obs-aw-automerge.md) on t
 Jobs:
 
 - `discover`: paginate open PRs; keep armed same-repo candidates **or** eligible forks; apply base-SHA trigger-label and weekday filters (policy cached by SHA); take a rotating matrix batch (default 100). Each candidate includes `kind` (`armed` or `fork`). No-op when none match.
-- `merge` (matrix per candidate): Vault mint when `shared-token-policy` is set; `validateAutomergePr.ts` + collection gate (Vault token preferred for MEMBER proof); for `kind=fork`, ensure non-author APPROVE + assert; then REST squash-merge pinned to head SHA after live weekday/label rechecks. Soft-succeed only for explicit pending-check, weekday deferral, or already-merged responses; other failures fail that matrix cell.
+- `merge` (matrix per candidate): Vault mint when `shared-token-policy` is set; `validateAutomergePr.ts` + collection gate bound to the matrix/base SHAs (Vault token preferred for MEMBER proof); for `kind=fork`, fail closed when consumer `apm.yml` sets custom autoapprove instructions, then ensure non-author APPROVE + assert; then REST squash-merge via `automerge_squash_merge_at_sha` (reasserts approval for the validated head). Soft-succeed only for explicit pending-check, weekday deferral, label skip, or already-merged responses; other failures fail that matrix cell.
 
 ## Configuration
 

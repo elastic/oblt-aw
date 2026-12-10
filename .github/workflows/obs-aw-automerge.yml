@@ -170,8 +170,23 @@ jobs:
               sharedTokenPolicy: process.env.SHARED_TOKEN_POLICY || '',
               policyJson: process.env.AUTOMERGE_POLICY_JSON || '',
             });
+            // Fork pull_request cannot mint OIDC for Vault approve/merge. Keep the
+            // check green (proceed=false) so schedule can complete eligible forks.
+            const prPayload = context.payload.pull_request || {};
+            const headRepo =
+              (prPayload.head && prPayload.head.repo && prPayload.head.repo.full_name) ||
+              '';
+            const baseRepo = `${context.repo.owner}/${context.repo.repo}`;
+            const isFork = Boolean(headRepo) && headRepo !== baseRepo;
+            if (ok && isFork) {
+              core.info(
+                `PR #${prNumber}: fork on pull_request — soft-skip approve/merge ` +
+                  `(head repo ${headRepo}); frequent schedule may complete later.`
+              );
+            }
             // Weekday denial still proceeds so approve/arm can run; merge rechecks UTC day.
-            core.setOutput('proceed', ok ? 'true' : 'false');
+            // Forks never proceed on the PR path (OIDC/Vault approve would fail closed).
+            core.setOutput('proceed', ok && !isFork ? 'true' : 'false');
             core.setOutput(
               'trigger-labels-json',
               JSON.stringify(Array.isArray(triggerLabels) ? triggerLabels : [])

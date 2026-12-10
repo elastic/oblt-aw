@@ -143,7 +143,9 @@ See [Automerge routing](../routing/automerge-routing.md) and [Automerge deferred
 
 Goal: end-to-end happy path after `all-files` is enabled (custom `apm.yml` policy only if you added it).
 
-1. Open a **non-draft** PR whose changed paths fall through to `all-files` (not a more specific enabled collection you did not intend).
+Use a **same-repository** branch for this journey. Policy-matching **forks** stay green on `pull_request` without approve/merge (no OIDC for Vault); the frequent schedule completes them after an effective trigger label (Journey 4).
+
+1. Open a **non-draft** same-repo PR whose changed paths fall through to `all-files` (not a more specific enabled collection you did not intend).
 2. Ensure the author and fork rules pass (defaults, or your `apm.yml` policy if you set one).
 3. Apply at least one **effective** trigger label (`oblt-aw/ai/merge-ready` and/or a label from `trigger-labels`).
 4. Let required checks run. Automerge may squash-merge immediately when GitHub’s merge API accepts the head, or **arm** the PR for deferred merge on the frequent schedule when checks are still pending.
@@ -160,7 +162,7 @@ Try one of these, then check Actions and PR comments:
 | No effective trigger label | Verify skips; no approve/merge |
 | Draft PR | Verify skips |
 | Untrusted fork (`forks.mode: disabled` or association mismatch) | Verify skips |
-| Policy-allowed fork on `pull_request` (no OIDC) | Verify soft-skips Vault mint; no approve/merge on the PR path (schedule may complete later) |
+| Policy-allowed fork on `pull_request` (no OIDC) | Verify soft-skips Vault mint and sets `proceed=false`; check stays green without approve/merge (schedule may complete later) |
 | Parent Automerge off, or `all-files` off for a non-dependency PR | Collection gate skip comment (`obs-aw-automerge:dependency-collection-gate`); downstream jobs do not run |
 | Stale head after new pushes | Merge path re-checks live head and labels; outdated armed markers do not merge the new head |
 
