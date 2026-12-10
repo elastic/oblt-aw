@@ -371,16 +371,19 @@ automerge_list_issue_comments() {
   gh api "repos/${repo}/issues/${pr_number}/comments" --paginate
 }
 
-# True when comments_json contains a bot-authored marker for this exact head SHA.
+# True when comments_json contains a trusted-bot armed marker for this exact head SHA.
+# Trusted authors: github-actions[bot] (GITHUB_TOKEN) and the Vault app used for fork
+# arm writes under CODEOWNERS enforcement (must not accept arbitrary commenters).
 automerge_comments_armed_for_sha() {
   local comments_json="${1:?}"
   local head_sha="${2:?}"
   local match
   match="$(printf '%s' "${comments_json}" | jq -r \
     --arg bot "${AUTOMERGE_ARMED_BOT}" \
+    --arg vault "${AUTOMERGE_DEFAULT_TRUSTED_LABEL_ACTOR}" \
     --arg sha "${head_sha}" \
     '[.[]
-      | select(.user.login == $bot)
+      | select(.user.login == $bot or .user.login == $vault)
       | ((.body // "")
           | capture("<!-- obs-aw-automerge:armed sha=(?<s>[0-9a-f]{40}) -->")? // empty
         )
@@ -390,16 +393,17 @@ automerge_comments_armed_for_sha() {
   [[ -n "${match}" ]]
 }
 
-# Find the workflow-authored armed comment id for this exact head SHA. Empty if none.
+# Find a trusted-bot armed comment id for this exact head SHA. Empty if none.
 # Never returns a marker for a different SHA (avoids stale concurrent arms clobbering the current head).
 automerge_find_bot_armed_comment_id_from_json() {
   local comments_json="${1:?}"
   local head_sha="${2:?}"
   printf '%s' "${comments_json}" | jq -r \
     --arg bot "${AUTOMERGE_ARMED_BOT}" \
+    --arg vault "${AUTOMERGE_DEFAULT_TRUSTED_LABEL_ACTOR}" \
     --arg sha "${head_sha}" \
     '[.[]
-      | select(.user.login == $bot)
+      | select(.user.login == $bot or .user.login == $vault)
       | select(
           ((.body // "")
             | capture("<!-- obs-aw-automerge:armed sha=(?<s>[0-9a-f]{40}) -->")? // empty

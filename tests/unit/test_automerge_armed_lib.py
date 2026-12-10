@@ -173,17 +173,24 @@ def test_armed_marker_line_rejects_invalid_sha(sha: str) -> None:
 
 _OTHER_SHA = _OTHER_SHA_HEAD
 _BOT = "github-actions[bot]"
+_VAULT_BOT = "elastic-vault-github-plugin-prod[bot]"
 
 
 def _armed_comments_json(
-    *, first_sha: str, first_id: int, second_sha: str, second_id: int
+    *,
+    first_sha: str,
+    first_id: int,
+    second_sha: str,
+    second_id: int,
+    first_login: str = _BOT,
+    second_login: str = _BOT,
 ) -> str:
     """Two bot armed markers; first entry is intentionally a different head SHA."""
     return (
         "["
-        f'{{"id":{first_id},"user":{{"login":"{_BOT}"}},'
+        f'{{"id":{first_id},"user":{{"login":"{first_login}"}},'
         f'"body":"<!-- obs-aw-automerge:armed sha={first_sha} -->\\n\\nold"}},'
-        f'{{"id":{second_id},"user":{{"login":"{_BOT}"}},'
+        f'{{"id":{second_id},"user":{{"login":"{second_login}"}},'
         f'"body":"<!-- obs-aw-automerge:armed sha={second_sha} -->\\n\\ncurrent"}}'
         "]"
     )
@@ -234,6 +241,50 @@ def test_find_bot_armed_comment_id_empty_when_sha_absent() -> None:
         "automerge_find_bot_armed_comment_id_from_json",
         comments,
         missing,
+    )
+    assert result.returncode == 0
+    assert result.stdout.strip() == ""
+
+
+def test_find_bot_armed_comment_id_accepts_vault_author() -> None:
+    comments = _armed_comments_json(
+        first_sha=_OTHER_SHA,
+        first_id=101,
+        second_sha=_VALID_SHA,
+        second_id=303,
+        second_login=_VAULT_BOT,
+    )
+    result = _call(
+        "automerge_find_bot_armed_comment_id_from_json",
+        comments,
+        _VALID_SHA,
+    )
+    assert result.returncode == 0
+    assert result.stdout.strip() == "303"
+
+
+def test_comments_armed_for_sha_accepts_vault_author() -> None:
+    comments = (
+        "["
+        f'{{"id":303,"user":{{"login":"{_VAULT_BOT}"}},'
+        f'"body":"<!-- obs-aw-automerge:armed sha={_VALID_SHA} -->\\n\\nfork arm"}}'
+        "]"
+    )
+    result = _call("automerge_comments_armed_for_sha", comments, _VALID_SHA)
+    assert result.returncode == 0
+
+
+def test_find_bot_armed_comment_id_rejects_untrusted_author() -> None:
+    comments = (
+        "["
+        f'{{"id":404,"user":{{"login":"random-user"}},'
+        f'"body":"<!-- obs-aw-automerge:armed sha={_VALID_SHA} -->\\n\\nspoof"}}'
+        "]"
+    )
+    result = _call(
+        "automerge_find_bot_armed_comment_id_from_json",
+        comments,
+        _VALID_SHA,
     )
     assert result.returncode == 0
     assert result.stdout.strip() == ""
