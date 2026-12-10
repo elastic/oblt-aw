@@ -270,6 +270,8 @@ jobs:
 
       - name: Create ephemeral GitHub token (configured policy)
         id: create-token-explicit
+        # Skip Vault when codeowners-enforcement so classic CODEOWNERS applies.
+        # Schedule github.token is write-capable (unlike fork pull_request tokens).
         if: >-
           steps.gates.outputs.proceed == 'true' &&
           inputs.shared-token-policy != '' &&

@@ -58,7 +58,7 @@ jobs:
       automerge-policy-json: ${{ steps.policy.outputs.automerge-policy-json }}
       label-actors-json: ${{ steps.validate.outputs.label-actors-json }}
       allowed-days-json: ${{ steps.validate.outputs.allowed-days-json }}
-# Bound membership evidence for approve recheck (GITHUB_TOKEN cannot see private org members).
+      # Bound membership evidence for approve recheck (GITHUB_TOKEN cannot see private org members).
       pr-author-login: ${{ steps.validate.outputs.pr-author-login }}
       pr-head-sha: ${{ steps.validate.outputs.pr-head-sha }}
       reported-author-association: ${{ steps.validate.outputs.reported-author-association }}
@@ -159,7 +159,7 @@ jobs:
               triggerLabels,
               labelActorsAllow,
               allowedDaysOfWeek,
-authorLogin,
+              authorLogin,
               headSha,
               reportedAuthorAssociation,
               verifiedOrgMember,
@@ -186,7 +186,7 @@ authorLogin,
               'allowed-days-json',
               JSON.stringify(Array.isArray(allowedDaysOfWeek) ? allowedDaysOfWeek : [])
             );
-core.setOutput('pr-author-login', authorLogin || '');
+            core.setOutput('pr-author-login', authorLogin || '');
             core.setOutput('pr-head-sha', headSha || '');
             core.setOutput(
               'reported-author-association',
@@ -460,6 +460,8 @@ core.setOutput('pr-author-login', authorLogin || '');
         id: create-token-explicit
         # Skip Vault when required-approvals.codeowners.require applies so GitHub
         # CODEOWNERS / required reviews stay in force (GITHUB_TOKEN merge).
+        # Forks under that gate soft-skip below: pull_request GITHUB_TOKEN is
+        # read-only, and Vault would bypass CODEOWNERS.
         if: >-
           inputs.shared-token-policy != '' &&
           needs.check-dependency-collection.outputs.codeowners-enforcement != 'true'
@@ -479,8 +481,17 @@ core.setOutput('pr-author-login', authorLogin || '');
           AUTOMERGE_LABEL_ACTORS_JSON: ${{ needs.verify.outputs.label-actors-json }}
           AUTOMERGE_ALLOWED_DAYS_JSON: ${{ needs.verify.outputs.allowed-days-json }}
           AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON: ${{ needs.verify.outputs.required-approval-logins-json }}
+          CODEOWNERS_ENFORCEMENT: ${{ needs.check-dependency-collection.outputs.codeowners-enforcement }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           set -euo pipefail
+          if [[ "${CODEOWNERS_ENFORCEMENT}" == "true" && "${PR_HEAD_REPO}" != "${REPO}" ]]; then
+            echo "Fork PR with codeowners-enforcement: soft-skip PR-path merge (read-only GITHUB_TOKEN; Vault would bypass)."
+            echo "Arm for deferred schedule merge with a write token that does not bypass CODEOWNERS."
+            echo "mergeResult=not_ready" >> "${GITHUB_OUTPUT}"
+            echo "assertReason=ok" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
           # shellcheck source=../../../scripts/obs/assert_automerge_approved_review.sh
           source _oblt-aw/scripts/obs/assert_automerge_approved_review.sh
           # shellcheck source=../../../scripts/obs/automerge_armed_lib.sh
@@ -544,6 +555,7 @@ core.setOutput('pr-author-login', authorLogin || '');
 
       - name: Create ephemeral GitHub token (configured policy)
         id: create-token-explicit
+        # Same CODEOWNERS / fork rules as the primary merge job.
         if: >-
           inputs.shared-token-policy != '' &&
           needs.check-dependency-collection.outputs.codeowners-enforcement != 'true'
@@ -563,8 +575,16 @@ core.setOutput('pr-author-login', authorLogin || '');
           AUTOMERGE_LABEL_ACTORS_JSON: ${{ needs.verify.outputs.label-actors-json }}
           AUTOMERGE_ALLOWED_DAYS_JSON: ${{ needs.verify.outputs.allowed-days-json }}
           AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON: ${{ needs.verify.outputs.required-approval-logins-json }}
+          CODEOWNERS_ENFORCEMENT: ${{ needs.check-dependency-collection.outputs.codeowners-enforcement }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           set -euo pipefail
+          if [[ "${CODEOWNERS_ENFORCEMENT}" == "true" && "${PR_HEAD_REPO}" != "${REPO}" ]]; then
+            echo "Fork PR with codeowners-enforcement: soft-skip REST merge; arm for deferred schedule."
+            echo "merged=false" >> "${GITHUB_OUTPUT}"
+            echo "assertReason=ok" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
           # shellcheck source=../../../scripts/obs/assert_automerge_approved_review.sh
           source _oblt-aw/scripts/obs/assert_automerge_approved_review.sh
           # shellcheck source=../../../scripts/obs/automerge_armed_lib.sh
@@ -591,7 +611,7 @@ core.setOutput('pr-author-login', authorLogin || '');
 
   # After rest-merge soft-succeeds on pending checks, upsert the SHA-bound armed comment.
   arm-for-deferred-merge:
-    needs: [rest-merge, assert-approved-review]
+    needs: [rest-merge, assert-approved-review, check-dependency-collection]
     if: >-
       always() &&
       needs.rest-merge.result == 'success' &&
@@ -601,6 +621,10 @@ core.setOutput('pr-author-login', authorLogin || '');
     permissions:
       contents: read
       pull-requests: write
+      # Fork pull_request GITHUB_TOKEN cannot write the armed marker; mint Vault for
+      # the comment only. Deferred merge still skips Vault under codeowners-enforcement
+      # so schedule uses a write token that does not bypass CODEOWNERS.
+      id-token: write
     outputs:
       armed: ${{ steps.arm.outputs.armed }}
     steps:
@@ -616,15 +640,26 @@ core.setOutput('pr-author-login', authorLogin || '');
             scripts/obs/automerge_armed_lib.sh
           sparse-checkout-cone-mode: false
 
+      - name: Create ephemeral GitHub token for fork arm marker
+        id: create-token-arm
+        if: >-
+          inputs.shared-token-policy != '' &&
+          github.event.pull_request.head.repo.full_name != github.repository
+        uses: elastic/oblt-actions/github/create-token@v1
+        with:
+          token-policy: ${{ inputs.shared-token-policy }}
+
       - name: Upsert armed comment for deferred merge
         id: arm
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.create-token-arm.outputs.token || github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ needs.assert-approved-review.outputs.head_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          SHARED_TOKEN_POLICY: ${{ inputs.shared-token-policy }}
+          # Empty under codeowners-enforcement so the marker text matches deferred
+          # (workflow token, no Vault CODEOWNERS bypass).
+          SHARED_TOKEN_POLICY: ${{ needs.check-dependency-collection.outputs.codeowners-enforcement != 'true' && inputs.shared-token-policy || '' }}
         run: |
           set -euo pipefail
           # shellcheck source=../../../scripts/obs/automerge_armed_lib.sh
