@@ -254,9 +254,12 @@ automerge_resolve_live_merge_method() {
   base_branch="$(printf '%s' "${pr_json}" | jq -r '.baseRefName // ""')"
   head_branch="$(printf '%s' "${pr_json}" | jq -r '.headRefName // ""')"
   pr_title="$(printf '%s' "${pr_json}" | jq -r '.title // ""')"
-  pr_author="$(printf '%s' "${pr_json}" | jq -r '.author.login // ""')"
+  # gh pr view may return GraphQL app/<slug>; policy authors use REST …[bot].
+  pr_author="$(printf '%s' "${pr_json}" | jq -r \
+    "${_AUTOMERGE_JQ_NORM_LOGIN} (.author.login // \"\") | norm")"
   if [[ -z "${pr_author}" ]]; then
-    pr_author="${author_hint}"
+    pr_author="$(printf '%s' "${author_hint}" | jq -rR \
+      "${_AUTOMERGE_JQ_NORM_LOGIN} . | norm")"
   fi
   labels_json="$(printf '%s' "${pr_json}" | jq -c '[.labels[].name]')"
 

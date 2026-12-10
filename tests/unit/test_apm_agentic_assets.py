@@ -830,6 +830,45 @@ x-oblt-aw:
             == "squash"
         )
 
+    def test_resolve_merge_method_word_class_matches_js_ascii(self) -> None:
+        """Python ``\\w`` is Unicode by default; live resolve must match JS ASCII."""
+        policy = aaa.normalize_automerge_policy(
+            {
+                "merge-method": {
+                    "default": "merge",
+                    "rules": [
+                        {
+                            "when": {"head-branch": r"^sync/\w+$"},
+                            "method": "squash",
+                        }
+                    ],
+                }
+            }
+        )
+        assert (
+            aaa.resolve_merge_method(
+                policy,
+                base_branch="staging",
+                head_branch="sync/main",
+                title="Sync",
+                author_login="bot",
+                label_names=[],
+            )
+            == "squash"
+        )
+        # ``été`` is word chars in Unicode Python re, not in JS RegExp / re.ASCII.
+        assert (
+            aaa.resolve_merge_method(
+                policy,
+                base_branch="staging",
+                head_branch="sync/été",
+                title="Sync",
+                author_login="bot",
+                label_names=[],
+            )
+            == "merge"
+        )
+
     def test_resolve_dependency_review_policy_from_apm(
         self, repo: pathlib.Path
     ) -> None:

@@ -773,11 +773,17 @@ def _assert_compilable_regex(pattern: str, *, field_name: str) -> str:
             f"{field_name} must be a non-empty regex without leading/trailing whitespace"
         )
     try:
-        re.compile(pattern)
+        # ASCII flag: Python ``\\w``/``\\d``/``\\s`` match JavaScript RegExp defaults.
+        re.compile(pattern, re.ASCII)
     except re.error as exc:
         raise ValueError(f"{field_name} is not a valid regex: {exc}") from exc
     _assert_js_compatible_regex(pattern, field_name=field_name)
     return pattern
+
+
+def _regex_search_js_compatible(pattern: str, value: str) -> bool:
+    """Search with ASCII shorthands so live Python resolve matches JS ``RegExp``."""
+    return re.search(pattern, value, re.ASCII) is not None
 
 
 def resolve_merge_method(
@@ -792,24 +798,22 @@ def resolve_merge_method(
     """First matching ``merge-method`` rule wins; otherwise ``default`` (squash).
 
     Matcher semantics match ``automergePolicy.ts`` ``resolveMergeMethod`` (JS RegExp
-    subset enforced at normalize time).
+    subset enforced at normalize time; ``re.ASCII`` for ``\\w``/``\\d``/``\\s`` parity).
     """
     merge_method = policy.get("merge-method") or {}
     default = str(merge_method.get("default") or "squash")
     labels = set(label_names)
     for rule in merge_method.get("rules") or []:
         when = rule.get("when") or {}
-        if (
-            "base-branch" in when
-            and re.search(when["base-branch"], base_branch) is None
+        if "base-branch" in when and not _regex_search_js_compatible(
+            when["base-branch"], base_branch
         ):
             continue
-        if (
-            "head-branch" in when
-            and re.search(when["head-branch"], head_branch) is None
+        if "head-branch" in when and not _regex_search_js_compatible(
+            when["head-branch"], head_branch
         ):
             continue
-        if "title" in when and re.search(when["title"], title) is None:
+        if "title" in when and not _regex_search_js_compatible(when["title"], title):
             continue
         authors = when.get("authors") or []
         if authors and author_login not in authors:
