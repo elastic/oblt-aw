@@ -43,7 +43,7 @@ Consumer repositories use Backstage **TokenPolicy** resources in `elastic/catalo
 
 - **Catalog token policy** — Backs `create-token` for installed client workflows; required for every newly registered consumer repo. See [Registering resources](../onboarding/registering-a-repository.md).
 - **`workflow-token-policy` in `active-repositories.json`** — Optional explicit policy name per repo for agentic workflow `create-token` (via `aw-prelude`). See [distribute-client-workflow](../operations/distribute-client-workflow.md).
-- **Platform Engineering reference** — [Ephemeral tokens / GitHub Actions](https://docs.elastic.dev/platform-engineering-productivity/services/ephemeral-tokens/github-actions).
+- **Platform Engineering reference** — [Ephemeral tokens / GitHub Actions](https://codex.elastic.dev/r/platform-engineering-productivity/tooling-services/services/ephemeral-github-tokens/github-actions).
 
 ## See also
 

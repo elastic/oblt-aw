@@ -4,7 +4,7 @@
 
 Many agentic workflows call [`elastic/oblt-actions/github/create-token@v1`](https://github.com/elastic/oblt-actions/tree/v1/github/create-token) to mint short-lived tokens instead of storing long-lived repository secrets. This guide summarizes when and how token policies apply in `oblt-aw`.
 
-For Platform Engineering policy and catalog authoring rules, see [Ephemeral tokens / GitHub Actions](https://docs.elastic.dev/platform-engineering-productivity/services/ephemeral-tokens/github-actions).
+For Platform Engineering policy and catalog authoring rules, see [Ephemeral tokens / GitHub Actions](https://codex.elastic.dev/r/platform-engineering-productivity/tooling-services/services/ephemeral-github-tokens/github-actions).
 
 ## Prerequisites
 
