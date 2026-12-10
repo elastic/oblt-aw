@@ -445,9 +445,21 @@ jobs:
           fetch-depth: 1
           token: ${{ github.token }}
           sparse-checkout: |
+            requirements-runtime.txt
+            scripts/apm_agentic_assets.py
+            scripts/common.py
             scripts/obs/assert_automerge_approved_review.sh
             scripts/obs/automerge_armed_lib.sh
+            scripts/resolve_merge_method_cli.py
           sparse-checkout-cone-mode: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install Python dependencies for merge-method resolve
+        run: pip install -r _oblt-aw/requirements-runtime.txt
 
       - name: Create ephemeral GitHub token (configured policy)
         id: create-token-explicit
@@ -468,6 +480,7 @@ jobs:
           AUTOMERGE_LABEL_ACTORS_JSON: ${{ needs.verify.outputs.label-actors-json }}
           AUTOMERGE_ALLOWED_DAYS_JSON: ${{ needs.verify.outputs.allowed-days-json }}
           AUTOMERGE_MERGE_METHOD: ${{ needs.verify.outputs.merge-method }}
+          AUTOMERGE_POLICY_JSON: ${{ needs.verify.outputs.automerge-policy-json }}
         run: |
           set -euo pipefail
           # shellcheck source=../../../scripts/obs/assert_automerge_approved_review.sh
@@ -527,9 +540,21 @@ jobs:
           fetch-depth: 1
           token: ${{ github.token }}
           sparse-checkout: |
+            requirements-runtime.txt
+            scripts/apm_agentic_assets.py
+            scripts/common.py
             scripts/obs/assert_automerge_approved_review.sh
             scripts/obs/automerge_armed_lib.sh
+            scripts/resolve_merge_method_cli.py
           sparse-checkout-cone-mode: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install Python dependencies for merge-method resolve
+        run: pip install -r _oblt-aw/requirements-runtime.txt
 
       - name: Create ephemeral GitHub token (configured policy)
         id: create-token-explicit
@@ -550,6 +575,7 @@ jobs:
           AUTOMERGE_LABEL_ACTORS_JSON: ${{ needs.verify.outputs.label-actors-json }}
           AUTOMERGE_ALLOWED_DAYS_JSON: ${{ needs.verify.outputs.allowed-days-json }}
           AUTOMERGE_MERGE_METHOD: ${{ needs.verify.outputs.merge-method }}
+          AUTOMERGE_POLICY_JSON: ${{ needs.verify.outputs.automerge-policy-json }}
         run: |
           set -euo pipefail
           # shellcheck source=../../../scripts/obs/assert_automerge_approved_review.sh

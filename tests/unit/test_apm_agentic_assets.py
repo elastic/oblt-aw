@@ -761,6 +761,74 @@ x-oblt-aw:
                     }
                 }
             )
+        with pytest.raises(ValueError, match="JavaScript RegExp-compatible"):
+            aaa.normalize_automerge_policy(
+                {
+                    "merge-method": {
+                        "rules": [
+                            {
+                                "when": {"head-branch": r"\Async/main-into-staging\Z"},
+                                "method": "merge",
+                            }
+                        ]
+                    }
+                }
+            )
+
+    def test_resolve_merge_method_first_match_and_default(self) -> None:
+        policy = aaa.normalize_automerge_policy(
+            {
+                "merge-method": {
+                    "default": "squash",
+                    "rules": [
+                        {
+                            "when": {
+                                "base-branch": "^staging$",
+                                "head-branch": "^sync/main-into-staging",
+                            },
+                            "method": "merge",
+                        },
+                        {
+                            "when": {"trigger-labels": ["oblt-aw/ai/merge-ready"]},
+                            "method": "rebase",
+                        },
+                    ],
+                }
+            }
+        )
+        assert (
+            aaa.resolve_merge_method(
+                policy,
+                base_branch="staging",
+                head_branch="sync/main-into-staging",
+                title="Sync",
+                author_login="bot",
+                label_names=["oblt-aw/ai/merge-ready"],
+            )
+            == "merge"
+        )
+        assert (
+            aaa.resolve_merge_method(
+                policy,
+                base_branch="main",
+                head_branch="dependabot/x",
+                title="Bump",
+                author_login="dependabot[bot]",
+                label_names=["oblt-aw/ai/merge-ready"],
+            )
+            == "rebase"
+        )
+        assert (
+            aaa.resolve_merge_method(
+                policy,
+                base_branch="main",
+                head_branch="feature/x",
+                title="Feature",
+                author_login="alice",
+                label_names=["unrelated"],
+            )
+            == "squash"
+        )
 
     def test_resolve_dependency_review_policy_from_apm(
         self, repo: pathlib.Path

@@ -222,8 +222,86 @@ automerge_pr_has_merge_ready_label() {
   return 2
 }
 
+# Re-resolve merge method from live PR fields + AUTOMERGE_POLICY_JSON.
+# Prefers live resolution so a trigger-label added during approve can still select
+# history-preserving merge on an unchanged head. Falls back to hint when policy
+# JSON or the resolve CLI is unavailable.
+# Env: AUTOMERGE_POLICY_JSON (normalized), optional AUTOMERGE_RESOLVE_MERGE_METHOD_CLI
+# (absolute path; default: sibling resolve_merge_method_cli.py via PYTHONPATH=scripts).
+# Prints the method on stdout; exit 0 on success, non-zero on resolve failure.
+automerge_resolve_live_merge_method() {
+  local repo="${1:?repo required}"
+  local pr_number="${2:?pr number required}"
+  local author_hint="${3:-}"
+  local hint_method="${4:-squash}"
+  local pr_json
+  local labels_json
+  local base_branch
+  local head_branch
+  local pr_title
+  local pr_author
+  local cli
+  local scripts_root
+  local resolved
+
+  if [[ -z "${AUTOMERGE_POLICY_JSON:-}" ]]; then
+    printf '%s\n' "${hint_method}"
+    return 0
+  fi
+
+  pr_json="$(gh pr view "${pr_number}" --repo "${repo}" \
+    --json title,baseRefName,headRefName,author,labels)" || return 1
+  base_branch="$(printf '%s' "${pr_json}" | jq -r '.baseRefName // ""')"
+  head_branch="$(printf '%s' "${pr_json}" | jq -r '.headRefName // ""')"
+  pr_title="$(printf '%s' "${pr_json}" | jq -r '.title // ""')"
+  pr_author="$(printf '%s' "${pr_json}" | jq -r '.author.login // ""')"
+  if [[ -z "${pr_author}" ]]; then
+    pr_author="${author_hint}"
+  fi
+  labels_json="$(printf '%s' "${pr_json}" | jq -c '[.labels[].name]')"
+
+  if [[ -n "${AUTOMERGE_RESOLVE_MERGE_METHOD_CLI:-}" ]]; then
+    cli="${AUTOMERGE_RESOLVE_MERGE_METHOD_CLI}"
+  else
+    scripts_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    cli="${scripts_root}/scripts/resolve_merge_method_cli.py"
+  fi
+  if [[ ! -f "${cli}" ]]; then
+    echo "merge-method resolve CLI missing (${cli}); using hint '${hint_method}'." >&2
+    printf '%s\n' "${hint_method}"
+    return 0
+  fi
+
+  resolved="$(
+    AUTOMERGE_POLICY_JSON="${AUTOMERGE_POLICY_JSON}" \
+      BASE_BRANCH="${base_branch}" \
+      HEAD_BRANCH="${head_branch}" \
+      PR_TITLE="${pr_title}" \
+      PR_AUTHOR="${pr_author}" \
+      LABEL_NAMES_JSON="${labels_json}" \
+      PYTHONPATH="$(dirname "${cli}")${PYTHONPATH:+:${PYTHONPATH}}" \
+      python3 "${cli}"
+  )" || return 1
+  resolved="$(printf '%s' "${resolved}" | tr -d '[:space:]')"
+  case "${resolved}" in
+    squash|merge|rebase)
+      if [[ "${resolved}" != "${hint_method}" ]]; then
+        echo "Re-resolved merge method '${resolved}' from live PR (verify hint was '${hint_method}')." >&2
+      fi
+      printf '%s\n' "${resolved}"
+      return 0
+      ;;
+    *)
+      echo "Invalid live merge method '${resolved}'." >&2
+      return 1
+      ;;
+  esac
+}
+
 # Merge via REST bound to expected_sha (fail closed if live head differs).
-# Optional 5th arg / AUTOMERGE_MERGE_METHOD: squash|merge|rebase (default squash).
+# Optional 5th arg / AUTOMERGE_MERGE_METHOD: squash|merge|rebase hint (default squash).
+# When AUTOMERGE_POLICY_JSON is set, re-resolves the method from live matcher inputs
+# immediately before the REST merge (label/title/branch changes during approve apply).
 # Prints MERGE_RESULT=merged|not_ready|merge_failed|skipped on stdout for workflow wiring.
 # Exit 0 when the result is classified (including merge_failed / not_ready / skipped);
 # exit 1 on head drift, label lookup errors, approval verify failures, invalid method,
@@ -235,19 +313,21 @@ automerge_squash_merge_at_sha() {
   local pr_number="${2:?pr number required}"
   local expected_sha="${3:?expected sha required}"
   local author_login="${4:?author login required}"
-  local merge_method="${5:-${AUTOMERGE_MERGE_METHOD:-squash}}"
+  local merge_method_hint="${5:-${AUTOMERGE_MERGE_METHOD:-squash}}"
+  local merge_method="${merge_method_hint}"
   local merge_out
   local pr_state
   local label_rc
   local day_rc
   local assert_out
   local assert_rc
+  local resolve_rc
 
-  case "${merge_method}" in
+  case "${merge_method_hint}" in
     squash|merge|rebase) ;;
     *)
       echo "MERGE_RESULT=merge_failed"
-      echo "Invalid merge method '${merge_method}' (expected squash, merge, or rebase); failing closed." >&2
+      echo "Invalid merge method '${merge_method_hint}' (expected squash, merge, or rebase); failing closed." >&2
       return 1
       ;;
   esac
@@ -303,6 +383,24 @@ automerge_squash_merge_at_sha() {
     echo "Could not evaluate allowed-days-of-week on ${repo}#${pr_number}; failing closed." >&2
     return 1
   fi
+
+  # Live merge-method resolve (after label/approval gates; before REST merge).
+  resolve_rc=0
+  merge_method="$(automerge_resolve_live_merge_method \
+    "${repo}" "${pr_number}" "${author_login}" "${merge_method_hint}")" || resolve_rc=$?
+  if [[ "${resolve_rc}" -ne 0 ]]; then
+    echo "MERGE_RESULT=merge_failed"
+    echo "Could not re-resolve merge method for ${repo}#${pr_number}; failing closed." >&2
+    return 1
+  fi
+  case "${merge_method}" in
+    squash|merge|rebase) ;;
+    *)
+      echo "MERGE_RESULT=merge_failed"
+      echo "Invalid merge method '${merge_method}' after live resolve; failing closed." >&2
+      return 1
+      ;;
+  esac
 
   if merge_out="$(gh api --method PUT "repos/${repo}/pulls/${pr_number}/merge" \
     -f merge_method="${merge_method}" \

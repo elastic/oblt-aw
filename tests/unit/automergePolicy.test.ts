@@ -452,6 +452,20 @@ test('normalizeAutomergePolicy rejects invalid merge-method values', () => {
       }),
     /not a valid regex/
   );
+  assert.throws(
+    () =>
+      normalizeAutomergePolicy({
+        'merge-method': {
+          rules: [
+            {
+              when: { 'head-branch': '\\Async/main-into-staging\\Z' },
+              method: 'merge',
+            },
+          ],
+        },
+      }),
+    /JavaScript RegExp-compatible/
+  );
 });
 
 test('resolveMergeMethod uses first matching rule then default', () => {

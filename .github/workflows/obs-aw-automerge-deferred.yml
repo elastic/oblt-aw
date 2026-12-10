@@ -165,6 +165,7 @@ jobs:
             scripts/obs/lib/matchPathGlob.ts
             scripts/obs/validateAutomergePr.ts
             scripts/resolve_automerge_policy_cli.py
+            scripts/resolve_merge_method_cli.py
             package.json
             package-lock.json
           sparse-checkout-cone-mode: false
@@ -272,6 +273,7 @@ jobs:
           AUTOMERGE_LABEL_ACTORS_JSON: ${{ steps.gates.outputs.label-actors-json }}
           AUTOMERGE_ALLOWED_DAYS_JSON: ${{ steps.gates.outputs.allowed-days-json }}
           AUTOMERGE_MERGE_METHOD: ${{ steps.gates.outputs.merge-method }}
+          AUTOMERGE_POLICY_JSON: ${{ steps.policy.outputs.automerge-policy-json }}
         run: |
           set -euo pipefail
           # shellcheck source=../../../scripts/obs/automerge_armed_lib.sh
@@ -296,7 +298,9 @@ jobs:
             echo "PR #${PR_NUMBER}: could not evaluate allowed-days-of-week; failing closed." >&2
             exit 1
           fi
-          merge_method="${AUTOMERGE_MERGE_METHOD:-squash}"
+          # Re-resolve immediately before REST merge (live labels/title/branches).
+          merge_method="$(automerge_resolve_live_merge_method \
+            "${REPO}" "${PR_NUMBER}" "" "${AUTOMERGE_MERGE_METHOD:-squash}")"
           case "${merge_method}" in
             squash|merge|rebase) ;;
             *)

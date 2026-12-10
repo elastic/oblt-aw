@@ -336,6 +336,24 @@ function asMergeMethodValue(value, fieldName) {
  * @param {string} fieldName
  * @returns {string}
  */
+/**
+ * Python ``re`` accepts some constructs that JavaScript ``RegExp`` treats
+ * differently (e.g. ``\\A`` / ``\\Z``). Runtime matching is JavaScript — reject
+ * known incompatible forms so Python normalize and JS evaluate agree.
+ * @param {string} pattern
+ * @param {string} fieldName
+ */
+function assertJsCompatibleRegex(pattern, fieldName) {
+  const incompatible =
+    /(?<!\\)(?:\\\\)*\\[AZz]|\(\?P<|\(\?#|\(\?\(/.test(pattern);
+  if (incompatible) {
+    throw new Error(
+      `${fieldName} must use a JavaScript RegExp-compatible subset ` +
+        `(rejecting \\A/\\Z/\\z, (?P<…>), (?#…), and (?(…)); got ${JSON.stringify(pattern)})`
+    );
+  }
+}
+
 function asCompilableRegex(pattern, fieldName) {
   if (typeof pattern !== 'string') {
     throw new TypeError(`${fieldName} must be a string`);
@@ -352,6 +370,7 @@ function asCompilableRegex(pattern, fieldName) {
     const message = err instanceof Error ? err.message : String(err);
     throw new Error(`${fieldName} is not a valid regex: ${message}`);
   }
+  assertJsCompatibleRegex(pattern, fieldName);
   return pattern;
 }
 

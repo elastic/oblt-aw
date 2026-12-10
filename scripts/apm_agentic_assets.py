@@ -748,6 +748,25 @@ def _assert_merge_method_value(value: Any, *, field_name: str) -> str:
     return method
 
 
+# Patterns that Python ``re`` accepts but JavaScript ``RegExp`` treats differently
+# (or rejects). Runtime matching is JavaScript; reject these at normalize time.
+_JS_INCOMPATIBLE_REGEX = re.compile(
+    r"(?<!\\)(?:\\\\)*\\[AZz]"  # \A \Z \z (Python string anchors)
+    r"|\(\?P<"  # Python named groups
+    r"|\(\?#"  # Python regex comments
+    r"|\(\?\("  # Python conditionals
+)
+
+
+def _assert_js_compatible_regex(pattern: str, *, field_name: str) -> None:
+    """Reject Python-only regex constructs; matchers run as JavaScript RegExp."""
+    if _JS_INCOMPATIBLE_REGEX.search(pattern):
+        raise ValueError(
+            f"{field_name} must use a JavaScript RegExp-compatible subset "
+            f"(rejecting \\A/\\Z/\\z, (?P<…>), (?#…), and (?(…)); got {pattern!r})"
+        )
+
+
 def _assert_compilable_regex(pattern: str, *, field_name: str) -> str:
     if pattern != pattern.strip() or not pattern:
         raise ValueError(
@@ -757,7 +776,51 @@ def _assert_compilable_regex(pattern: str, *, field_name: str) -> str:
         re.compile(pattern)
     except re.error as exc:
         raise ValueError(f"{field_name} is not a valid regex: {exc}") from exc
+    _assert_js_compatible_regex(pattern, field_name=field_name)
     return pattern
+
+
+def resolve_merge_method(
+    policy: dict[str, Any],
+    *,
+    base_branch: str,
+    head_branch: str,
+    title: str,
+    author_login: str,
+    label_names: list[str],
+) -> str:
+    """First matching ``merge-method`` rule wins; otherwise ``default`` (squash).
+
+    Matcher semantics match ``automergePolicy.ts`` ``resolveMergeMethod`` (JS RegExp
+    subset enforced at normalize time).
+    """
+    merge_method = policy.get("merge-method") or {}
+    default = str(merge_method.get("default") or "squash")
+    labels = set(label_names)
+    for rule in merge_method.get("rules") or []:
+        when = rule.get("when") or {}
+        if (
+            "base-branch" in when
+            and re.search(when["base-branch"], base_branch) is None
+        ):
+            continue
+        if (
+            "head-branch" in when
+            and re.search(when["head-branch"], head_branch) is None
+        ):
+            continue
+        if "title" in when and re.search(when["title"], title) is None:
+            continue
+        authors = when.get("authors") or []
+        if authors and author_login not in authors:
+            continue
+        trigger_labels = when.get("trigger-labels") or []
+        if trigger_labels and not any(name in labels for name in trigger_labels):
+            continue
+        method = rule.get("method")
+        if isinstance(method, str) and method in _AUTOMERGE_MERGE_METHODS:
+            return method
+    return default if default in _AUTOMERGE_MERGE_METHODS else "squash"
 
 
 def _normalize_merge_method_string_list(raw: Any, *, field_name: str) -> list[str]:
