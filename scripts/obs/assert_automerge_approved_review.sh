@@ -193,16 +193,21 @@ automerge_reviews_required_login_status() {
           | map({key: .login, value: .state_u})
           | from_entries
         ) as $latest
-        | reduce $need[] as $login (
-            "ok";
-            if . != "ok" then .
-            elif ($latest[$login] // "") == "APPROVED" then .
-            elif ($latest[$login] // "") == "CHANGES_REQUESTED"
-              or ($latest[$login] // "") == "DISMISSED"
-              then "rejected:" + $login
-            else "missing:" + $login
-            end
-          )
+        # Rejection must win over missing: scanning logins in order and
+        # short-circuiting on the first gap can soft-defer a head that another
+        # required reviewer already rejected.
+        | ($need | map({
+            login: .,
+            state: ($latest[.] // "")
+          })) as $rows
+        | ([$rows[] | select(
+            .state == "CHANGES_REQUESTED" or .state == "DISMISSED"
+          )] | first) as $rej
+        | if $rej != null then "rejected:" + $rej.login
+          else
+            ([$rows[] | select(.state != "APPROVED")] | first) as $miss
+            | if $miss != null then "missing:" + $miss.login else "ok" end
+          end
       end
     ')" || {
     echo "automerge_reviews_required_login_status: jq failed" >&2

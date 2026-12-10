@@ -374,6 +374,16 @@ def test_required_login_status_rejected_on_changes_requested() -> None:
     assert result.stdout.strip() == f"rejected:{_APPROVER_2}"
 
 
+def test_required_login_status_rejection_beats_earlier_missing() -> None:
+    """A later CHANGES_REQUESTED must not be masked by an earlier missing login."""
+    result = _required_status(
+        [_review(state="CHANGES_REQUESTED", login="z-reviewer")],
+        ["a-reviewer", "z-reviewer"],
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "rejected:z-reviewer"
+
+
 def test_assert_required_logins_wrapper_missing(
     tmp_path: pathlib.Path,
 ) -> None:
