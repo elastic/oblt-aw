@@ -123,13 +123,20 @@ module.exports.run = async function run({
   enabledWorkflowsJson = '[]',
   orgKey = '',
   policyJson = '',
+  expectedHeadSha = '',
+  expectedBaseSha = '',
 }) {
   const owner = context.repo.owner;
   const repo = context.repo.repo;
+  const deny = (collectionId = '') => ({
+    allowed: false,
+    collectionId,
+    validatedHeadSha: '',
+  });
 
   if (typeof prNumber !== 'number' || !Number.isFinite(prNumber)) {
     core.info('Automerge collection gate: invalid PR number; skipping.');
-    return { allowed: false, collectionId: '' };
+    return deny();
   }
 
   // Released tip-from-main helpers must receive the resolved policy JSON object
@@ -138,7 +145,7 @@ module.exports.run = async function run({
     core.info(
       'Automerge collection gate: missing automerge policy JSON; denying.'
     );
-    return { allowed: false, collectionId: '' };
+    return deny();
   }
 
   let pathPolicy = { allow: [], deny: [] };
@@ -149,7 +156,7 @@ module.exports.run = async function run({
     core.info(
       `Automerge collection gate: invalid automerge policy (${message}); denying.`
     );
-    return { allowed: false, collectionId: '' };
+    return deny();
   }
 
   const config = loadCollectionsConfig();
@@ -162,11 +169,35 @@ module.exports.run = async function run({
     typeof orgKey === 'string' ? orgKey : undefined
   );
 
+  const wantHead =
+    typeof expectedHeadSha === 'string' ? expectedHeadSha.trim() : '';
+  const wantBase =
+    typeof expectedBaseSha === 'string' ? expectedBaseSha.trim() : '';
+
   const { data: pr } = await github.rest.pulls.get({
     owner,
     repo,
     pull_number: prNumber,
   });
+  const headBefore =
+    typeof pr.head?.sha === 'string' ? pr.head.sha.trim() : '';
+  const baseBefore =
+    typeof pr.base?.sha === 'string' ? pr.base.sha.trim() : '';
+  if (wantHead && headBefore !== wantHead) {
+    core.info(
+      `PR #${prNumber}: collection head ${headBefore || '(empty)'} != ` +
+        `expected ${wantHead}; denying (stale discovery or race).`
+    );
+    return deny();
+  }
+  if (wantBase && baseBefore !== wantBase) {
+    core.info(
+      `PR #${prNumber}: collection base ${baseBefore || '(empty)'} != ` +
+        `expected ${wantBase}; denying (stale discovery or race).`
+    );
+    return deny();
+  }
+
   const expectedChangedFiles = Number(pr.changed_files);
   const listedFiles = await listPullRequestFiles(
     github,
@@ -174,6 +205,29 @@ module.exports.run = async function run({
     repo,
     prNumber
   );
+
+  // Re-read after listing so the file set is bound to a stable tip SHA.
+  const { data: prAfter } = await github.rest.pulls.get({
+    owner,
+    repo,
+    pull_number: prNumber,
+  });
+  const headAfter =
+    typeof prAfter.head?.sha === 'string' ? prAfter.head.sha.trim() : '';
+  if (!headBefore || headAfter !== headBefore) {
+    core.info(
+      `PR #${prNumber}: head moved during collection ` +
+        `(${headBefore || '(empty)'} → ${headAfter || '(empty)'}); denying.`
+    );
+    return deny();
+  }
+  if (wantHead && headAfter !== wantHead) {
+    core.info(
+      `PR #${prNumber}: collection head drifted from expected ${wantHead}; denying.`
+    );
+    return deny();
+  }
+
   // GitHub caps pulls.listFiles at 3000 entries even with pagination.
   if (
     Number.isFinite(expectedChangedFiles) &&
@@ -183,7 +237,7 @@ module.exports.run = async function run({
       `PR #${prNumber}: listed ${listedFiles.length} files but PR reports ` +
         `${expectedChangedFiles} changed_files; denying (incomplete file list).`
     );
-    return { allowed: false, collectionId: '' };
+    return deny();
   }
 
   const { filenames, pathPolicyNames } = splitFileNamesForGates(listedFiles);
@@ -197,10 +251,14 @@ module.exports.run = async function run({
 
   if (outcome.status === 'allowed') {
     core.info(
-      `PR #${prNumber}: dependency collection '${outcome.collectionId}' is enabled for automerge`
+      `PR #${prNumber}: dependency collection '${outcome.collectionId}' is enabled for automerge at ${headAfter}`
     );
     await removeGateCommentIfPresent(github, owner, repo, prNumber);
-    return { allowed: true, collectionId: outcome.collectionId };
+    return {
+      allowed: true,
+      collectionId: outcome.collectionId,
+      validatedHeadSha: headAfter,
+    };
   }
 
   const collectionId =
@@ -233,7 +291,7 @@ module.exports.run = async function run({
     );
   }
 
-  return { allowed: false, collectionId };
+  return deny(collectionId);
 };
 
 module.exports.listPullRequestFiles = listPullRequestFiles;
