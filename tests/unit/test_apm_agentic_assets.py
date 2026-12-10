@@ -856,13 +856,40 @@ x-oblt-aw:
             )
             == "squash"
         )
-        # ``été`` is word chars in Unicode Python re, not in JS RegExp / re.ASCII.
+        # ``été`` is word chars in Unicode Python re, not in JS RegExp ASCII ``\\w``.
         assert (
             aaa.resolve_merge_method(
                 policy,
                 base_branch="staging",
                 head_branch="sync/été",
                 title="Sync",
+                author_login="bot",
+                label_names=[],
+            )
+            == "merge"
+        )
+
+    def test_resolve_merge_method_whitespace_matches_js_nbsp(self) -> None:
+        """JS ``\\s`` matches NBSP; live resolve must not use ASCII-only ``\\s``."""
+        policy = aaa.normalize_automerge_policy(
+            {
+                "merge-method": {
+                    "default": "squash",
+                    "rules": [
+                        {
+                            "when": {"title": r"^chore:\s*sync main"},
+                            "method": "merge",
+                        }
+                    ],
+                }
+            }
+        )
+        assert (
+            aaa.resolve_merge_method(
+                policy,
+                base_branch="main",
+                head_branch="sync/main",
+                title="chore:\u00a0sync main",
                 author_login="bot",
                 label_names=[],
             )

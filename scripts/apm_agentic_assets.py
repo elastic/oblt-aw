@@ -767,14 +767,51 @@ def _assert_js_compatible_regex(pattern: str, *, field_name: str) -> None:
         )
 
 
+def _expand_js_ascii_shorthands(pattern: str) -> str:
+    """Map JS-ASCII ``\\w``/``\\d`` (and inverses) to classes; leave ``\\s`` Unicode.
+
+    JavaScript ``RegExp`` treats ``\\w``/``\\d`` as ASCII and ``\\s`` as Unicode
+    whitespace (including NBSP). Python ``re.ASCII`` forces all three to ASCII,
+    so expand only the word/digit shorthands and search without that flag.
+    """
+    out: list[str] = []
+    i = 0
+    while i < len(pattern):
+        char = pattern[i]
+        if char == "\\" and i + 1 < len(pattern):
+            nxt = pattern[i + 1]
+            if nxt == "w":
+                out.append("[A-Za-z0-9_]")
+                i += 2
+                continue
+            if nxt == "W":
+                out.append("[^A-Za-z0-9_]")
+                i += 2
+                continue
+            if nxt == "d":
+                out.append("[0-9]")
+                i += 2
+                continue
+            if nxt == "D":
+                out.append("[^0-9]")
+                i += 2
+                continue
+            out.append(char)
+            out.append(nxt)
+            i += 2
+            continue
+        out.append(char)
+        i += 1
+    return "".join(out)
+
+
 def _assert_compilable_regex(pattern: str, *, field_name: str) -> str:
     if pattern != pattern.strip() or not pattern:
         raise ValueError(
             f"{field_name} must be a non-empty regex without leading/trailing whitespace"
         )
     try:
-        # ASCII flag: Python ``\\w``/``\\d``/``\\s`` match JavaScript RegExp defaults.
-        re.compile(pattern, re.ASCII)
+        re.compile(_expand_js_ascii_shorthands(pattern))
     except re.error as exc:
         raise ValueError(f"{field_name} is not a valid regex: {exc}") from exc
     _assert_js_compatible_regex(pattern, field_name=field_name)
@@ -782,8 +819,8 @@ def _assert_compilable_regex(pattern: str, *, field_name: str) -> str:
 
 
 def _regex_search_js_compatible(pattern: str, value: str) -> bool:
-    """Search with ASCII shorthands so live Python resolve matches JS ``RegExp``."""
-    return re.search(pattern, value, re.ASCII) is not None
+    """Search so live Python resolve matches JS ``RegExp`` ``\\w``/``\\d``/``\\s``."""
+    return re.search(_expand_js_ascii_shorthands(pattern), value) is not None
 
 
 def resolve_merge_method(
@@ -798,7 +835,7 @@ def resolve_merge_method(
     """First matching ``merge-method`` rule wins; otherwise ``default`` (squash).
 
     Matcher semantics match ``automergePolicy.ts`` ``resolveMergeMethod`` (JS RegExp
-    subset enforced at normalize time; ``re.ASCII`` for ``\\w``/``\\d``/``\\s`` parity).
+    subset at normalize time; ASCII ``\\w``/``\\d``, Unicode ``\\s`` including NBSP).
     """
     merge_method = policy.get("merge-method") or {}
     default = str(merge_method.get("default") or "squash")
