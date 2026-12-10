@@ -138,16 +138,24 @@ You do **not** approve or merge. Automerge remains a separate workflow.
 - Before finishing you **MUST** call at least one safe-output tool: `add_comment`, `add_labels`, `noop`, `report_incomplete`, `missing_tool`, or `missing_data`.
 - Do **not** claim CI status. You cannot read CI as an authority for labeling.
 
-### Hard gates (non-LLM — fail → highest risk, no label)
+### Hard gates that force risk `high` (no label)
 
-Treat the verdict as **`high`** and **do not** call `add_labels` when any of these hold:
+Treat the verdict as **`high`** and set `label_eligible: false` when any of these hold:
 
 1. The PR is a **draft** (check draft status via GitHub MCP PR metadata).
 2. You cannot obtain a usable changed-file list or diff (truncated / missing data).
-3. The Effective Policy `mode` is `comment-only`, or the trigger-labels allowlist is empty.
-4. Consumer **Risk level definitions** are missing (the control-plane short-circuit should usually prevent this run; if you still run, force `high`).
+3. Consumer **Risk level definitions** are missing (the control-plane short-circuit should usually prevent this run; if you still run, force `high`).
 
 Unknown or free-text risk values become **`high`**.
+
+### Label eligibility gates (do **not** change assessed risk)
+
+These gates only set `label_eligible: false`. Keep the risk band you assessed from the definitions:
+
+1. The Effective Policy `mode` is `comment-only` (shadow / comment-only pilot).
+2. The trigger-labels allowlist is empty.
+
+The control-plane wrapper also strips every agent `add_labels` call (`classification-labels` is empty) and applies allowlisted labels only after deterministic runner checks.
 
 ## Closed risk enum
 
@@ -187,13 +195,14 @@ Also include a short human summary above that block.
 
 ### Step 3: Comment
 
-Post exactly one analysis comment with the human summary and the structured verdict block.
+Post exactly one analysis comment with the human summary and the structured verdict block. Include this workflow run URL in the comment body so the control plane can bind the verdict to this run:
+
+`Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}`
 
 ### Step 4: Labels
 
-- If `label_eligible` is `true`, call `add_labels` with **only** allowlisted trigger label name(s) from the Effective Policy.
-- Otherwise do **not** call `add_labels`.
-- Never invent label names. The runner strips foreign labels.
+- Do **not** call `add_labels`. The wrapper passes an empty classification-labels allowlist; the runner applies or removes Automerge trigger labels after deterministic checks.
+- Still set `label_eligible` correctly in the verdict block for humans and for the reconciler.
 
 ## Platform hard rules (read after consumer text)
 

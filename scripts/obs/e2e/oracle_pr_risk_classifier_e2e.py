@@ -37,6 +37,7 @@ CANONICAL_FIXTURE_BRANCH_PREFIX = "e2e/pr-risk-classifier/"
 CANONICAL_FIXTURE_LABEL = "e2e:pr-risk-classifier"
 CANONICAL_HIGHEST_RISK_JOB_SUFFIX = " / pr-risk-classifier / highest-risk-comment"
 CANONICAL_RECONCILE_JOB_SUFFIX = " / pr-risk-classifier / reconcile-labels"
+CANONICAL_MODEL_JOB_SUFFIX = " / pr-risk-classifier / pr-risk-classifier / conclusion"
 CANONICAL_HIGHEST_DEFAULT_MARKER = "<!-- obs-aw-pr-risk-classifier:highest-default -->"
 CANONICAL_VERDICT_MARKER = "<!-- pr-risk-classifier:verdict -->"
 CANONICAL_VERDICT_RISK = "high"
@@ -351,13 +352,31 @@ def _evaluate_live(
     try:
         expected = _as_bool(expectations["model_job_skipped"])
         executed = _as_bool(prc.get("model_job_executed"))
-        model_name = prc.get("model_matched_job_name")
+        model_name = str(prc.get("model_matched_job_name") or "")
+        model_conclusion = prc.get("model_job_conclusion")
+        # Absence is not skip evidence: require the named leaf with conclusion
+        # skipped (or a non-skipped conclusion when skip is not expected).
+        named_ok = model_name.lower().endswith(CANONICAL_MODEL_JOB_SUFFIX.lower())
+        if expected:
+            skip_ok = named_ok and not executed and model_conclusion == "skipped"
+        else:
+            skip_ok = (
+                named_ok
+                and executed
+                and model_conclusion
+                not in (
+                    None,
+                    "",
+                    "skipped",
+                )
+            )
         _check(
             checks,
             "model_job_skipped",
-            (not executed and model_name in (None, "")) == expected,
+            skip_ok,
             (
                 f"expected_skipped={expected} model_job_executed={executed} "
+                f"model_job_conclusion={model_conclusion!r} "
                 f"model_matched_job_name={model_name!r}"
             ),
         )

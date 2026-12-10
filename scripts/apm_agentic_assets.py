@@ -1180,13 +1180,24 @@ def risk_within_label_ceiling(*, risk: str, ceiling: str) -> bool:
 
 def consumer_risk_level_instructions_present(
     instruction_layers: list[dict[str, Any]] | dict[str, Any] | None,
+    *,
+    asset_source: str | None = None,
 ) -> bool:
     """
     True when consumer Markdown risk-level definitions were resolved.
 
     Inspects ``consumer-fragments`` / ``consumer-inline`` layer entries. Policy
     auto-append alone does **not** count as risk-level definitions.
+
+    Common-grain APM instructions (``asset_source == "common"``) are unrelated
+    fleet text and must **not** count as this route's risk-level definitions.
+    Only ``workflow`` / ``inner-workflow`` asset blocks qualify.
     """
+    if asset_source is not None and asset_source not in (
+        "workflow",
+        "inner-workflow",
+    ):
+        return False
     if instruction_layers is None:
         return False
     layers: list[Any]
@@ -1232,14 +1243,15 @@ def format_pr_risk_classifier_policy_instructions(policy: dict[str, Any]) -> str
             f"- **trigger-labels allowlist**: {labels_text}",
             f"- **Closed risk enum**: {allowed} (unknown → `high`)",
             "",
-            "Apply an allowlisted trigger label only when **all** of these hold:",
+            "Set `label_eligible: true` only when **all** of these hold:",
             "1. `mode` is `apply-label`",
             "2. At least one trigger label is configured in APM",
             "3. Hard gates pass (not draft; diff available; risk-level definitions present)",
             "4. Verdict `risk` is at or below **max-risk-for-label**",
-            "5. You call `add_labels` with only allowlisted names",
             "",
-            "When `mode` is `comment-only`, or labels/ceiling/gates fail, comment",
-            "only — do not apply labels.",
+            "Do **not** call `add_labels`. The control-plane wrapper applies",
+            "allowlisted labels only after deterministic runner checks. When",
+            "`mode` is `comment-only`, keep the assessed risk band and set",
+            "`label_eligible: false` — do not force risk to `high`.",
         ]
     )

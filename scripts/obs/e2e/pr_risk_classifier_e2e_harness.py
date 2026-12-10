@@ -101,6 +101,33 @@ def _leaf_match(
     )
 
 
+def _leaf_match_including_skipped(
+    run_detail: dict[str, Any] | None, suffix: str
+) -> tuple[str, str] | None:
+    """Return ``(job_name, conclusion)`` including an explicit ``skipped`` leaf.
+
+    Empty conclusions stay unknown (``None``). Prefer a non-skipped match when
+    both a skipped parent/rename and a later executed leaf exist.
+    """
+    if not run_detail:
+        return None
+    needle = suffix.lower()
+    skipped: tuple[str, str] | None = None
+    for job in run_detail.get("jobs") or []:
+        raw_name = str(job.get("name") or "")
+        if not raw_name.lower().endswith(needle):
+            continue
+        conclusion = (job.get("conclusion") or "").lower()
+        if conclusion == "":
+            continue
+        if conclusion == "skipped":
+            if skipped is None:
+                skipped = (raw_name, "skipped")
+            continue
+        return (raw_name, conclusion)
+    return skipped
+
+
 def highest_risk_job_conclusion(run_detail: dict[str, Any] | None) -> str | None:
     match = _leaf_match(run_detail, HIGHEST_RISK_LEAF_SUFFIX)
     return match[1] if match else None
@@ -125,10 +152,29 @@ def reconcile_labels_matched_job_name(run_detail: dict[str, Any] | None) -> str 
     return match[0] if match else None
 
 
+def model_job_match(
+    run_detail: dict[str, Any] | None,
+) -> tuple[str, str] | None:
+    """Identity + conclusion for the model lock leaf (including ``skipped``)."""
+    return _leaf_match_including_skipped(run_detail, MODEL_LEAF_SUFFIX)
+
+
 def model_job_matched_name(run_detail: dict[str, Any] | None) -> str | None:
-    """Name of the model lock leaf when it ran (non-skipped); ``None`` when skipped."""
-    match = _leaf_match(run_detail, MODEL_LEAF_SUFFIX)
+    """Display name of the model lock leaf (executed or explicitly skipped)."""
+    match = model_job_match(run_detail)
     return match[0] if match else None
+
+
+def model_job_conclusion(run_detail: dict[str, Any] | None) -> str | None:
+    """Conclusion of the model lock leaf; ``None`` when the leaf is absent."""
+    match = model_job_match(run_detail)
+    return match[1] if match else None
+
+
+def model_job_executed(run_detail: dict[str, Any] | None) -> bool:
+    """True only when the model leaf ran to a non-skipped conclusion."""
+    conclusion = model_job_conclusion(run_detail)
+    return conclusion is not None and conclusion != "skipped"
 
 
 def route_ready(run_detail: dict[str, Any] | None) -> bool:
@@ -730,7 +776,7 @@ def run_live_case(
             "case_id": case.get("id", case_dir.name),
             "layer": "e2e",
             "mode": "live",
-            "agent_invoked": model_job_matched_name(route_run) is not None,
+            "agent_invoked": model_job_executed(route_run),
             "blocked": False,
             "consumer_repo": repo,
             "commit_sha": pr_info.get("commit_sha"),
@@ -750,7 +796,8 @@ def run_live_case(
                 "reconcile_matched_job_name": reconcile_labels_matched_job_name(
                     route_run
                 ),
-                "model_job_executed": model_job_matched_name(route_run) is not None,
+                "model_job_executed": model_job_executed(route_run),
+                "model_job_conclusion": model_job_conclusion(route_run),
                 "model_matched_job_name": model_job_matched_name(route_run),
                 "run_id": route_run.get("databaseId"),
                 "url": route_run.get("url"),

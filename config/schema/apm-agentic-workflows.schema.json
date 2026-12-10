@@ -136,7 +136,7 @@
           }
         },
         "policy": {
-          "oneOf": [
+          "anyOf": [
             {
               "$ref": "#/$defs/automergePolicy"
             },
@@ -147,7 +147,7 @@
               "$ref": "#/$defs/prRiskClassifierPolicy"
             }
           ],
-          "description": "Workflow-specific consumer policy. Under workflows.automerge use automergePolicy (trigger labels, label actors, authors, forks; oblt-aw/ai/merge-ready is always an effective trigger label). Under workflows.dependency-review use dependencyReviewPolicy (max-merge-ready-risk). Under workflows.pr-risk-classifier use prRiskClassifierPolicy (trigger-labels, mode, max-risk-for-label). Ignored for other workflow ids."
+          "description": "Workflow-specific consumer policy. Under workflows.automerge use automergePolicy (trigger labels, label actors, authors, forks; oblt-aw/ai/merge-ready is always an effective trigger label). Under workflows.dependency-review use dependencyReviewPolicy (max-merge-ready-risk). Under workflows.pr-risk-classifier use prRiskClassifierPolicy (trigger-labels, mode, max-risk-for-label). Ignored for other workflow ids. anyOf (not oneOf): automergePolicy and prRiskClassifierPolicy both allow trigger-labels-only / empty objects, so oneOf would reject those valid shapes."
         },
         "inner-workflows": {
           "type": "object",

@@ -71,7 +71,8 @@ def _synthetic_live_outcome(**overrides: object) -> dict:
             "reconcile_job_conclusion": "success",
             "reconcile_matched_job_name": RECONCILE_LEAF,
             "model_job_executed": False,
-            "model_matched_job_name": None,
+            "model_job_conclusion": "skipped",
+            "model_matched_job_name": MODEL_LEAF,
         },
         "pr_risk_classifier_comment": {
             "id": 1,
@@ -401,7 +402,9 @@ def test_leaf_matcher_requires_canonical_leaves() -> None:
     assert harness.highest_risk_job_executed(detail) is True
     assert harness.highest_risk_matched_job_name(detail) == HIGHEST_LEAF
     assert harness.reconcile_labels_matched_job_name(detail) == RECONCILE_LEAF
-    assert harness.model_job_matched_name(detail) is None
+    assert harness.model_job_matched_name(detail) == MODEL_LEAF
+    assert harness.model_job_conclusion(detail) == "skipped"
+    assert harness.model_job_executed(detail) is False
     assert harness.route_ready(detail) is True
 
 
@@ -444,6 +447,15 @@ def test_route_ready_requires_reconcile_leaf() -> None:
 def test_model_job_matched_when_lock_leaf_ran() -> None:
     detail = {"jobs": [{"name": MODEL_LEAF, "conclusion": "success"}]}
     assert harness.model_job_matched_name(detail) == MODEL_LEAF
+    assert harness.model_job_conclusion(detail) == "success"
+    assert harness.model_job_executed(detail) is True
+
+
+def test_model_job_absent_is_not_skipped() -> None:
+    detail = {"jobs": [{"name": HIGHEST_LEAF, "conclusion": "success"}]}
+    assert harness.model_job_match(detail) is None
+    assert harness.model_job_conclusion(detail) is None
+    assert harness.model_job_executed(detail) is False
 
 
 def test_parse_verdict_comment() -> None:
@@ -635,12 +647,24 @@ def test_oracle_rejects_bad_leaf_evidence(prc: dict) -> None:
 def test_oracle_rejects_model_job_executed() -> None:
     outcome = _synthetic_live_outcome()
     outcome["pr_risk_classifier"]["model_job_executed"] = True
+    outcome["pr_risk_classifier"]["model_job_conclusion"] = "success"
     outcome["pr_risk_classifier"]["model_matched_job_name"] = MODEL_LEAF
     assert "model_job_skipped" in _failed_ids(_evaluate(outcome))
 
 
-def test_oracle_rejects_model_job_name_with_executed_false() -> None:
+def test_oracle_rejects_missing_model_skip_evidence() -> None:
+    """Absence of the model leaf is not proof it was skipped."""
     outcome = _synthetic_live_outcome()
+    outcome["pr_risk_classifier"]["model_job_executed"] = False
+    outcome["pr_risk_classifier"]["model_job_conclusion"] = None
+    outcome["pr_risk_classifier"]["model_matched_job_name"] = None
+    assert "model_job_skipped" in _failed_ids(_evaluate(outcome))
+
+
+def test_oracle_rejects_executed_model_without_conclusion_field() -> None:
+    outcome = _synthetic_live_outcome()
+    outcome["pr_risk_classifier"]["model_job_executed"] = False
+    outcome["pr_risk_classifier"]["model_job_conclusion"] = "success"
     outcome["pr_risk_classifier"]["model_matched_job_name"] = MODEL_LEAF
     assert "model_job_skipped" in _failed_ids(_evaluate(outcome))
 

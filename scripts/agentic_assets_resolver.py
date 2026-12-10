@@ -30,6 +30,8 @@ from typing import Any
 
 from apm_agentic_assets import (
     AUTOMERGE_WORKFLOW_ID,
+    DEFAULT_MAX_RISK_FOR_LABEL,
+    DEFAULT_PR_RISK_CLASSIFIER_MODE,
     DEPENDENCY_REVIEW_WORKFLOW_ID,
     PR_RISK_CLASSIFIER_WORKFLOW_ID,
     classification_labels_for_pr_risk_policy,
@@ -173,6 +175,11 @@ def resolve_agentic_assets(
         inputs["classification-labels"] = classification_labels_for_pr_risk_policy(
             policy
         )
+        # Expose actuation knobs for deterministic runner-side gates (not LLM).
+        inputs["max-risk-for-label"] = str(
+            policy.get("max-risk-for-label") or DEFAULT_MAX_RISK_FOR_LABEL
+        )
+        inputs["mode"] = str(policy.get("mode") or DEFAULT_PR_RISK_CLASSIFIER_MODE)
         resolved["inputs"] = inputs
         layers_meta = resolved.get("instruction_layers")
         layer_list: list[dict[str, Any]]
@@ -183,7 +190,11 @@ def resolve_agentic_assets(
             layer_list = layers_meta
         else:
             layer_list = []
+        asset_source = resolved.get("asset_source")
+        asset_source_str = asset_source if isinstance(asset_source, str) else None
         resolved["risk_level_instructions_present"] = (
-            consumer_risk_level_instructions_present(layer_list)
+            consumer_risk_level_instructions_present(
+                layer_list, asset_source=asset_source_str
+            )
         )
     return resolved

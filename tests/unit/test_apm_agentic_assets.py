@@ -892,7 +892,17 @@ x-oblt-aw:
             }
         )
         assert aaa.consumer_risk_level_instructions_present(
-            [{"layer": "consumer-fragments", "present": True, "ids": ["risk-levels"]}]
+            [{"layer": "consumer-fragments", "present": True, "ids": ["risk-levels"]}],
+            asset_source="workflow",
+        )
+        # Common-grain inline text must not count as risk-level definitions.
+        assert not aaa.consumer_risk_level_instructions_present(
+            [{"layer": "consumer-inline", "present": True}],
+            asset_source="common",
+        )
+        assert not aaa.consumer_risk_level_instructions_present(
+            [{"layer": "consumer-inline", "present": True}],
+            asset_source="none",
         )
 
     def test_checked_in_obs_registry_includes_pr_risk_classifier(self) -> None:

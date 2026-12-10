@@ -91,10 +91,8 @@ class TestPrRiskClassifierWrapperLockWiring:
             == "${{ needs.resolve-apm-assets.outputs.resolved-additional-instructions }}"
         )
         assert with_block.get("setup-commands") == ""
-        assert (
-            with_block.get("classification-labels")
-            == "${{ needs.decide.outputs.classification-labels }}"
-        )
+        # Agent never publishes labels; reconcile applies after deterministic gates.
+        assert with_block.get("classification-labels") == ""
         assert (
             with_block.get("github-token-policy") == "${{ inputs.shared-token-policy }}"
         )
@@ -116,6 +114,18 @@ class TestPrRiskClassifierWrapperLockWiring:
         condition = highest.get("if") or ""
         assert "risk-defs-present" in condition
         assert "!= 'true'" in condition or '!= "true"' in condition
+
+    def test_wrapper_strips_before_classify_and_reconciles_on_failure(self) -> None:
+        wrapper = _load_yaml(WRAPPER_PATH)
+        assert "strip-stale-labels" in wrapper["jobs"]
+        reconcile = wrapper["jobs"]["reconcile-labels"]
+        condition = reconcile.get("if") or ""
+        assert "always()" in condition
+        assert "needs.decide.result == 'success'" in condition
+        agent_needs = wrapper["jobs"][AGENT_JOB].get("needs") or []
+        if isinstance(agent_needs, str):
+            agent_needs = [agent_needs]
+        assert "strip-stale-labels" in agent_needs
 
     def test_wrapper_workflow_call_inputs_are_slim(self) -> None:
         wrapper = _load_yaml(WRAPPER_PATH)
@@ -158,6 +168,8 @@ class TestPrRiskClassifierResolveFixtures:
         assert resolved["risk_level_instructions_present"] is True
         assert resolved["inputs"]["classification-labels"] == "nightshift:risk-low"
         assert resolved["inputs"]["trigger-labels"] == "nightshift:risk-low"
+        assert resolved["inputs"]["max-risk-for-label"] == "low"
+        assert resolved["inputs"]["mode"] == "apply-label"
 
         text = resolved["additional_instructions"]
         assert "PRC_CONSUMER_FRAGMENT_MARKER" in text
@@ -203,6 +215,24 @@ class TestPrRiskClassifierResolveFixtures:
         }
         assert by_name["consumer-inline"]["present"] is False
         assert by_name["consumer-auto"]["sources"] == ["pr-risk-classifier-policy"]
+
+    def test_common_only_consumer_is_not_risk_defs(self) -> None:
+        """Common-grain additional-instructions must not invoke the model path."""
+        common_only = FIXTURE_ROOT / "consumer-common-only"
+        resolved = resolver.resolve_agentic_assets(
+            repo_root=common_only,
+            workflow_id=WORKFLOW_ID,
+            org_key=ORG_KEY,
+            platform_additional_instructions="",
+            config_dir=_root / "config",
+            workflow_basename=WRAPPER_BASENAME,
+        )
+
+        assert resolved["asset_source"] == "common"
+        assert resolved["risk_level_instructions_present"] is False
+        assert "PRC_COMMON_ONLY_INLINE_MARKER" in resolved["additional_instructions"]
+        assert resolved["inputs"]["classification-labels"] == ""
+        assert resolved["inputs"]["mode"] == "comment-only"
 
 
 def test_fixture_tree_is_present() -> None:
