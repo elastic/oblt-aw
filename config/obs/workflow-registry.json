@@ -148,6 +148,17 @@
       ]
     },
     {
+      "id": "pr-risk-classifier",
+      "name": "PR Risk Classifier",
+      "description": "Classifies pull request risk, comments with a structured verdict, and optionally applies an allowlisted Automerge trigger label (shadow/comment-only by default).",
+      "maturity": "experimental",
+      "default_enabled": false,
+      "docs": "docs/workflows/obs-aw-pr-risk-classifier.md",
+      "inner_workflows": [
+        "obs-aw-pr-risk-classifier.yml"
+      ]
+    },
+    {
       "id": "repo-scheduled",
       "name": "Repo Scheduled",
       "description": "Runs consumer-defined scheduled automations declared in apm.yml (instructions-file under .github/oblt-aw/scheduled/ recommended, or inline instructions; lanes daily/frequent/weekly; optional buildkite-logs capability).",

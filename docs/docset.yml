@@ -97,6 +97,7 @@ toc:
       - hidden: ./e2e-estc-pr-buildkite-detective.md
       - hidden: ./e2e-pr-actions-detective-fail.md
       - hidden: ./e2e-pr-actions-detective.md
+      - hidden: ./e2e-pr-risk-classifier.md
       - hidden: ./e2e-repo-scheduled.md
       - hidden: ./e2e-trigger-obs-aw-schedule.md
       - hidden: ./get-enabled-workflows.md
@@ -124,6 +125,7 @@ toc:
       - hidden: ./obs-aw-issue-triage.md
       - hidden: ./obs-aw-mention-in-issue.md
       - hidden: ./obs-aw-pr-actions-detective.md
+      - hidden: ./obs-aw-pr-risk-classifier.md
       - hidden: ./obs-aw-repo-scheduled.md
       - hidden: ./obs-aw-resource-not-accessible-by-integration-detector.md
       - hidden: ./obs-aw-resource-not-accessible-by-integration-fixer.md
@@ -180,5 +182,6 @@ toc:
       - hidden: ./dependency-review-e2e.md
       - hidden: ./estc-pr-buildkite-detective-e2e.md
       - hidden: ./pr-actions-detective-e2e.md
+      - hidden: ./pr-risk-classifier-e2e.md
       - hidden: ./repo-scheduled-e2e.md
   - file: glossary.md

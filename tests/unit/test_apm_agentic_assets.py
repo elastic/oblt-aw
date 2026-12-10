@@ -813,3 +813,91 @@ x-oblt-aw:
         text = aaa.format_dependency_review_policy_instructions(from_base)
         assert "**max-merge-ready-risk**: `low`" in text
         assert "**max-merge-ready-risk**: `moderate`" not in text
+
+
+class TestPrRiskClassifierPolicy:
+    """APM policy for obs:pr-risk-classifier (fail-closed defaults)."""
+
+    def test_default_policy_when_apm_missing(self, repo: pathlib.Path) -> None:
+        policy = aaa.resolve_pr_risk_classifier_policy(repo_root=repo, org_key="obs")
+        assert policy == aaa.default_pr_risk_classifier_policy()
+        assert policy["mode"] == "comment-only"
+        assert policy["max-risk-for-label"] == "low"
+        assert policy["trigger-labels"] == []
+
+    def test_resolve_policy_from_apm(self, repo: pathlib.Path) -> None:
+        (repo / "apm.yml").write_text(
+            """
+x-oblt-aw:
+  version: 1
+  obs:
+    common: {}
+    workflows:
+      pr-risk-classifier:
+        policy:
+          mode: apply-label
+          max-risk-for-label: medium
+          trigger-labels:
+            - nightshift:risk-low
+""",
+            encoding="utf-8",
+        )
+        policy = aaa.resolve_pr_risk_classifier_policy(repo_root=repo, org_key="obs")
+        assert policy["mode"] == "apply-label"
+        assert policy["max-risk-for-label"] == "medium"
+        assert policy["trigger-labels"] == ["nightshift:risk-low"]
+        text = aaa.format_pr_risk_classifier_policy_instructions(policy)
+        assert "Effective Pr-Risk-Classifier Policy" in text
+        assert "**mode**: `apply-label`" in text
+        assert "**max-risk-for-label**: `medium`" in text
+        assert "`nightshift:risk-low`" in text
+        assert aaa.classification_labels_for_pr_risk_policy(policy) == (
+            "nightshift:risk-low"
+        )
+
+    def test_comment_only_clears_classification_labels(self) -> None:
+        policy = aaa.normalize_pr_risk_classifier_policy(
+            {
+                "mode": "comment-only",
+                "trigger-labels": ["nightshift:risk-low"],
+            }
+        )
+        assert aaa.classification_labels_for_pr_risk_policy(policy) == ""
+
+    def test_normalize_rejects_invalid_mode_and_ceiling(self) -> None:
+        with pytest.raises(ValueError, match="mode must be one of"):
+            aaa.normalize_pr_risk_classifier_policy({"mode": "shadow"})
+        with pytest.raises(ValueError, match="max-risk-for-label must be one of"):
+            aaa.normalize_pr_risk_classifier_policy({"max-risk-for-label": "critical"})
+        with pytest.raises(ValueError, match="unknown keys"):
+            aaa.normalize_pr_risk_classifier_policy({"labels": ["x"]})
+
+    def test_risk_within_label_ceiling(self) -> None:
+        assert aaa.risk_within_label_ceiling(risk="low", ceiling="low")
+        assert aaa.risk_within_label_ceiling(risk="low", ceiling="medium")
+        assert not aaa.risk_within_label_ceiling(risk="high", ceiling="low")
+        assert not aaa.risk_within_label_ceiling(risk="unknown", ceiling="high")
+
+    def test_consumer_risk_level_instructions_present(self) -> None:
+        assert not aaa.consumer_risk_level_instructions_present(
+            {
+                "layers": [
+                    {
+                        "layer": "consumer-auto",
+                        "sources": ["pr-risk-classifier-policy"],
+                    },
+                    {"layer": "consumer-inline", "present": False},
+                    {"layer": "consumer-fragments", "present": False},
+                ]
+            }
+        )
+        assert aaa.consumer_risk_level_instructions_present(
+            [{"layer": "consumer-fragments", "present": True, "ids": ["risk-levels"]}]
+        )
+
+    def test_checked_in_obs_registry_includes_pr_risk_classifier(self) -> None:
+        aaa.KNOWN_REGISTRY_IDS = None
+        config = _root / "config"
+        known = aaa.load_registry_workflow_ids(config, "obs")
+        assert "pr-risk-classifier" in known
+        aaa.validate_workflow_id("pr-risk-classifier", "obs", config_dir=config)
