@@ -66,7 +66,7 @@ Browse by what you want to automate: [Agentic workflow catalog by outcome](knowl
 
 For Automerge dependency PRs: [Automerge dependency PRs](user-guide/automerge-dependency-prs.md). For condition-based Automerge: [Automerge any PR based on conditions](user-guide/automerge-user-journeys.md). Collection catalogue: [Choose Automerge dependency collections](user-guide/automerge-services.md).
 
-To customize agent instructions or setup: [Define local AI assets](user-guide/local-ai-assets.md). To configure Automerge or Dependency Review policy: [Customize Automerge](user-guide/configure-automerge.md) and [Configure Dependency Review](user-guide/configure-dependency-review.md). To run your own scheduled automations: [Customize in your repository (BYO)](user-guide/index.md#customize-in-your-repository-byo).
+To customize agent instructions or setup: [Define local AI assets](user-guide/local-ai-assets.md). To configure Automerge or Dependency Review policy: [Configure Automerge](user-guide/configure-automerge.md) and [Configure Dependency Review](user-guide/configure-dependency-review.md). To run your own scheduled automations: [Customize in your repository (BYO)](user-guide/index.md#customize-in-your-repository-byo).
 
 More in the [User guide](user-guide/index.md).
 

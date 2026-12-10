@@ -90,7 +90,7 @@ Full override rules and examples: [Define local AI assets](local-ai-assets.md). 
 | Automerge parent (`obs:automerge`) | Turns Automerge on for the repository |
 | Automerge collection | Allows that file collection to proceed |
 
-Label alone does not merge. Automerge still needs the parent toggle, a matching collection, and its own validation path. Automerge policy (labels, authors, forks, paths, weekdays): [Customize Automerge](configure-automerge.md).
+Label alone does not merge. Automerge still needs the parent toggle, a matching collection, and its own validation path. Automerge policy (labels, authors, forks, paths, weekdays): [Configure Automerge](configure-automerge.md).
 
 ## Check that configuration applied
 
@@ -100,7 +100,7 @@ Label alone does not merge. Automerge still needs the parent toggle, a matching 
 
 ## Related
 
-- [Customize Automerge](configure-automerge.md) — Automerge dashboard and `apm.yml` policy
+- [Configure Automerge](configure-automerge.md) — Automerge dashboard and `apm.yml` policy
 - [Define local AI assets](local-ai-assets.md) — instructions, model, setup, and where policy lives
 - [Dependency Review routing](../routing/dependency-review-routing.md)
 - [Get Dependency Review on pull requests](dependency-review.md) — enablement, comments, troubleshooting
