@@ -93,14 +93,13 @@ jobs:
         (startsWith(github.event.label.name, 'oblt-aw/triage/security-') && contains(join(github.event.issue.labels.*.name, ','), 'oblt-aw/ai/fix-ready'))
       )
     # Unrestricted lock: same as issue-fixer, but may open verified PRs that change `.github/` (SEC injection/supply-chain).
-    # Depends on elastic/ai-github-actions#2038 (gh-aw-issue-fixer-unrestricted) on main.
-    uses: elastic/ai-github-actions/.github/workflows/gh-aw-issue-fixer-unrestricted.lock.yml@main
+    # Failure meta-issues are off via obs-defaults; source-issue visibility is owned by notify-no-pr.
+    uses: ./.github/workflows/gh-aw-issue-fixer-unrestricted.lock.yml
     with:
       allowed-bot-users: ${{ inputs.shared-allowed-issue-authors-csv }}
       additional-instructions: ${{ needs.resolve-apm-assets.outputs.resolved-additional-instructions }}
+      model: ${{ fromJSON(needs.resolve-apm-assets.outputs.resolved-inputs-json).model || 'gpt-5.3-codex' }}
       github-token-policy: ${{ inputs.shared-token-policy }}
-      # Source-issue visibility is owned by notify-no-pr; do not open meta-issues.
-      report-failure-as-issue: false
     secrets: inherit
 
   request-reviewers:

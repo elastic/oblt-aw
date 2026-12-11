@@ -127,6 +127,24 @@ def test_skips_in_repo_dependency_review_lock(tmp_path: pathlib.Path) -> None:
     )
 
 
+def test_skips_in_repo_issue_fixer_unrestricted_lock(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "obs-aw-security-fixer.yml"
+    path.write_text(
+        "name: Security Issue Fixer\non:\n  workflow_call:\njobs:\n"
+        "  security-issue-fixer:\n"
+        "    uses: ./.github/workflows/gh-aw-issue-fixer-unrestricted.lock.yml\n"
+        "    with:\n"
+        "      additional-instructions: hi\n"
+        "      github-token-policy: token-policy-x\n",
+        encoding="utf-8",
+    )
+    assert validator.validate_workflow(path, ROUTE_RE) == []
+    assert (
+        "gh-aw-issue-fixer-unrestricted.lock.yml"
+        in validator.LOCKS_WITHOUT_REPORT_FAILURE_INPUT
+    )
+
+
 def test_skips_in_repo_scheduled_lock(tmp_path: pathlib.Path) -> None:
     path = tmp_path / "obs-aw-repo-scheduled.yml"
     path.write_text(
