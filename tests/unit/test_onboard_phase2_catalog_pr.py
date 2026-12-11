@@ -78,19 +78,46 @@ def test_catalog_phase1_pr_merged_false_when_missing(
     assert "no merged catalog Phase 1 PR found" in detail
 
 
-def test_pick_prefers_related_issue_match() -> None:
+def test_pick_requires_related_issue_and_exact_repo() -> None:
     items: list[object] = [
         {
-            "title": "[oblt-aw][onboard] Add token policy for elastic/example-repo",
-            "body": "unrelated",
+            "title": "[oblt-aw][onboard] Add token policy for elastic/example-repo-extra",
+            "body": "Related issue: https://github.com/elastic/oblt-aw/issues/42",
             "html_url": "https://github.com/elastic/catalog-info/pull/1",
         },
         {
             "title": "[oblt-aw][onboard] Add token policy for elastic/example-repo",
-            "body": "Related issue: https://github.com/elastic/oblt-aw/issues/42",
+            "body": "unrelated",
             "html_url": "https://github.com/elastic/catalog-info/pull/2",
+        },
+        {
+            "title": "[oblt-aw][onboard] Add token policy for elastic/example-repo",
+            "body": "Related issue: https://github.com/elastic/oblt-aw/issues/42",
+            "html_url": "https://github.com/elastic/catalog-info/pull/3",
         },
     ]
     picked = mod._pick_catalog_onboard_pr(items, "elastic/example-repo", 42)
     assert picked is not None
-    assert picked["html_url"].endswith("/pull/2")
+    assert picked["html_url"].endswith("/pull/3")
+
+
+def test_pick_rejects_issue_number_prefix_collision() -> None:
+    items: list[object] = [
+        {
+            "title": "[oblt-aw][onboard] Add token policy for elastic/example-repo",
+            "body": "Related issue: https://github.com/elastic/oblt-aw/issues/420",
+            "html_url": "https://github.com/elastic/catalog-info/pull/4",
+        },
+    ]
+    assert mod._pick_catalog_onboard_pr(items, "elastic/example-repo", 42) is None
+
+
+def test_title_mentions_consumer_rejects_suffix_repo() -> None:
+    assert mod._title_mentions_consumer(
+        "[oblt-aw][onboard] Add token policy for elastic/example-repo",
+        "elastic/example-repo",
+    )
+    assert not mod._title_mentions_consumer(
+        "[oblt-aw][onboard] Add token policy for elastic/example-repo-extra",
+        "elastic/example-repo",
+    )

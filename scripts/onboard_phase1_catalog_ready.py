@@ -16,10 +16,10 @@
 
 """Phase 1 catalog-ready check for onboard Phase 2 gate.
 
-Require the consumer on mapped org-scoped sync / distribute / settings
-TokenPolicy allowlists (registering-a-repository step 2e). Do **not** require
-``token-policy-oblt-aw-onboard-repository.yaml``: that policy only lists the
-platform repos the onboard agent already opens PRs against.
+Require the consumer on the onboard-agent TokenPolicy and mapped org-scoped
+sync / distribute / settings allowlists (registering-a-repository step 2e).
+The onboard-agent selector is required so Phase 2 can open consumer
+CODEOWNERS / Renovate PRs.
 """
 
 from __future__ import annotations
@@ -46,9 +46,10 @@ def policy_suffix_for_org(org_key: str) -> str | None:
 
 
 def required_policy_paths(catalog_root: Path, suffix: str) -> list[Path]:
-    """Return org-scoped policy files that must list the consumer for Phase 1."""
+    """Return policy files that must list the consumer for Phase 1."""
     base = catalog_root / _POLICY_DIR
     return [
+        base / "token-policy-oblt-aw-onboard-repository.yaml",
         base / f"token-policy-oblt-aw-sync-control-plane-dashboard-{suffix}.yaml",
         base / f"token-policy-oblt-aw-distribute-client-workflow-{suffix}.yaml",
         base / f"token-policy-observability-github-settings-{suffix}.yaml",

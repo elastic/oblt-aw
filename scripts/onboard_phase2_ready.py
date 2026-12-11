@@ -259,12 +259,13 @@ def process_issue(
     try:
         if changed:
             comment = (
-                "Phase 1 catalog-info PR is merged and org-scoped TokenPolicy "
-                f"selectors are on catalog-info default branch for `{repository}` "
-                f"({merge_detail}). Checking **Phase 2 — Remaining PRs** and "
-                "dispatching onboard. The onboard host still remints the "
-                "**onboard agent** TokenPolicy until Vault mint succeeds "
-                "(or aborts and unchecks Phase 2)."
+                "Phase 1 catalog-info PR is merged and TokenPolicy selectors "
+                f"(onboard-agent + org-scoped allowlists) are on catalog-info "
+                f"default branch for `{repository}` ({merge_detail}). Checking "
+                "**Phase 2 — Remaining PRs** and dispatching onboard. The "
+                "onboard host still remints the **onboard agent** TokenPolicy "
+                "until that mint can access the consumer (or aborts and "
+                "unchecks Phase 2)."
             )
             gh_api(
                 token,

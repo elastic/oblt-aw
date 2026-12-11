@@ -48,7 +48,7 @@ Technical registration detail for maintainers and agents: [Registering resources
 
 3. **Submit** — The form applies the label `oblt-aw/onboard/repository`. That starts Phase 1 of the in-repo agent `gh-aw-onboard-repository` in `elastic/oblt-aw` only (this is **not** a consumer catalog / Control Plane dashboard agentic workflow). A 👀 reaction appears on the issue when the agent starts.
 
-4. **Phase 1 — wait for the catalog PR** — The agent opens **only** the `elastic/catalog-info` pull request (consumer TokenPolicy and org-scoped sync/distribute/settings allowlists when those still omit the repo). It comments on the issue with the PR link. The host then labels the issue `oblt-aw/onboard/awaiting-catalog` so Phase 2 auto-start watches **this** onboarding only.
+4. **Phase 1 — wait for the catalog PR** — The agent opens **only** the `elastic/catalog-info` pull request (consumer TokenPolicy, org-scoped sync/distribute/settings allowlists, and the onboard agent TokenPolicy selector for your repository). It comments on the issue with the PR link. The host then labels the issue `oblt-aw/onboard/awaiting-catalog` so Phase 2 auto-start watches **this** onboarding only.
 
 5. **Merge the catalog-info PR.** Catalog merge alone does not mean Vault has applied the selectors yet.
 
@@ -58,7 +58,7 @@ Technical registration detail for maintainers and agents: [Registering resources
 
    | Order | Repository | What it changes |
    |------:|------------|-----------------|
-   | 1 (Phase 1) | `elastic/catalog-info` | TokenPolicy for client `create-token`, plus mapped org-scoped sync/distribute **and** settings TokenPolicy allowlists when needed |
+   | 1 (Phase 1) | `elastic/catalog-info` | TokenPolicy for client `create-token`, mapped org-scoped sync/distribute **and** settings TokenPolicy allowlists, and onboard agent TokenPolicy selector |
    | 2 | `elastic/oblt-aw` | Entry in `config/<org-key>/active-repositories.json` |
    | 3 | `elastic/observability-github-settings` | Vault app in classic BP `pull_request_bypassers` under `resources/<settings-org>/branch-protections/<repo>/` (and merge-queue ruleset `bypass_actors` when present) |
    | 4 | `elastic/observability-github-secrets` | When org agentic workflow docs’ **Prerequisites** (or **API / Interface**) require consumer secrets; otherwise the agent notes “none” |
@@ -122,7 +122,7 @@ Technical registration detail for maintainers and agents: [Registering resources
 Full fixes live under [Troubleshooting](../troubleshooting/index.md). Quick links:
 
 - **No agent comment / no PRs** (or retry after a partial run) — [Onboard agent no comment or PRs](../troubleshooting/common-problems/onboard-agent-no-comment-or-prs.md)
-- **Phase 2 unchecked by the workflow** — Catalog-info from Phase 1 is not merged yet, org-scoped selectors still omit your repo, or Vault has not applied the onboard-agent TokenPolicy yet. Merge that PR and wait; the poller retries, or check Phase 2 again.
+- **Phase 2 unchecked by the workflow** — Catalog-info from Phase 1 is not merged yet, selectors still omit your repo, or Vault has not applied the onboard selector. Merge that PR and wait; the poller retries, or check Phase 2 again.
 - **Registration merged too early** — [Registration before catalog TokenPolicy](../troubleshooting/common-problems/registration-before-catalog-token-policy.md)
 - **Settings branch-protection PR fails token administration check** — [Settings token-policy selector missing](../troubleshooting/common-problems/settings-token-policy-selector-missing.md)
 - **No install PR or Control Plane dashboard** — [Missing client template or Control Plane dashboard](../troubleshooting/common-problems/missing-client-template-or-dashboard.md)

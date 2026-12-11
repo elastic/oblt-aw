@@ -34,7 +34,7 @@ There is **no** `workflow_dispatch` path and **no** catalog-info merge bridge: P
 
 | Phase | How it starts | What the agent opens |
 |-------|---------------|----------------------|
-| **1 — Catalog** | Phase 1 checkbox is checked on submit; label applied | `elastic/catalog-info` only (consumer TokenPolicy + step **2e** org-scoped allowlists); host arms awaiting-catalog |
+| **1 — Catalog** | Phase 1 checkbox is checked on submit; label applied | `elastic/catalog-info` only (consumer TokenPolicy, step **2e** allowlists, **onboard agent TokenPolicy selector**); host arms awaiting-catalog |
 | **2 — Remaining PRs** | `onboard-phase2-ready` for armed issues when Phase 1 selectors are on catalog-info `main` (or a human checks Phase 2) | Registration, settings, secrets (when needed), consumer `CODEOWNERS`, Renovate ignore (when enabled) |
 
 If Phase 2 is checked while required Phase 1 TokenPolicy selectors still omit the consumer on `catalog-info` default branch, **or** Vault cannot yet mint an onboard-agent token that can read the consumer, a **host** step aborts: it unchecks Phase 2 on the latest issue body, comments why, and re-arms `oblt-aw/onboard/awaiting-catalog` so `onboard-phase2-ready` can retry. The host remints the **onboard agent** TokenPolicy (the Phase 1 policy) and probes consumer access — not the poller schedule TokenPolicy. The agent does not rewrite the issue body.

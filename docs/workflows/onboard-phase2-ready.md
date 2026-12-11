@@ -6,19 +6,17 @@ Workflow in `elastic/oblt-aw` that starts onboard **Phase 2** for issues
 **armed** after Phase 1 opens the catalog-info PR. Arming applies label
 `oblt-aw/onboard/awaiting-catalog` and may dispatch
 `oblt-aw-onboard-watch-catalog`. This workflow only evaluates those armed
-issues. When the Phase 1 catalog-info PR is **merged** and org-scoped
+issues. When the Phase 1 catalog-info PR is **merged** and Phase 1
 TokenPolicy selectors for that consumer are on `elastic/catalog-info`
 default branch, it checks Phase 2 and wakes onboard.
 
 Source: [`.github/workflows/onboard-phase2-ready.yml`](https://github.com/elastic/oblt-aw/blob/main/.github/workflows/onboard-phase2-ready.yml)
 
-This is **not** a catalog-info merge bridge by itself. The poller checks
-that the Phase 1 PR is merged **and** that git on catalog-info `main`
-lists the consumer on the org-scoped sync / distribute / settings
-allowlists. It does **not** require the consumer on
-`token-policy-oblt-aw-onboard-repository.yaml` (platform repos only). The
-onboard host then remints the **onboard agent** TokenPolicy before opening
-remaining PRs.
+The poller checks that the Phase 1 PR is merged **and** that git on
+catalog-info `main` lists the consumer on the onboard-agent TokenPolicy
+plus org-scoped sync / distribute / settings allowlists. The onboard host
+then remints the **onboard agent** TokenPolicy and probes consumer access
+before opening remaining PRs (including consumer CODEOWNERS / Renovate).
 
 The poller’s own TokenPolicy (`token-policy-19f8047929ad`) is separate platform
 infrastructure so this schedule can mint. It is **not** the policy Phase 2
@@ -48,15 +46,15 @@ For each open issue labeled `oblt-aw/onboard/awaiting-catalog` (and
 
 1. Parse Repository and Organization key; skip if Phase 2 is already checked
    (and remove the awaiting label).
-2. Require org-scoped Phase 1 selectors on catalog-info `main`
-   (`onboard_phase1_catalog_ready`: sync / distribute / settings).
+2. Require full **Phase 1** selectors on catalog-info `main`
+   (`onboard_phase1_catalog_ready`: onboard-agent + sync / distribute / settings).
 3. Require the Phase 1 catalog-info PR for that issue to be **merged**
-   (still-open matching PR blocks auto-start).
+   (exact `Related issue` link; still-open matching PR blocks auto-start).
 4. Check **Phase 2**, comment, `repository_dispatch` type
    `oblt-aw-onboard-phase2`, and remove `awaiting-catalog`.
 5. `gh-aw-onboard-repository` runs Phase 2 (Vault poll of the **onboard agent**
-   mint, then remaining PRs). If the host aborts (Vault not ready), it
-   re-arms `awaiting-catalog` so the next schedule can retry.
+   mint against the consumer, then remaining PRs). If the host aborts (Vault
+   not ready), it re-arms `awaiting-catalog` so the next schedule can retry.
 
 Manual Phase 2 check remains a fallback.
 

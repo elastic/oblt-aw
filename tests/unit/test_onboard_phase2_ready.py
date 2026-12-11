@@ -47,6 +47,7 @@ def _write_all_policies(catalog: Path) -> None:
     policies = catalog / "resources/github-token-policies"
     policies.mkdir(parents=True, exist_ok=True)
     for name in (
+        "token-policy-oblt-aw-onboard-repository.yaml",
         "token-policy-oblt-aw-sync-control-plane-dashboard-obs.yaml",
         "token-policy-oblt-aw-distribute-client-workflow-obs.yaml",
         "token-policy-observability-github-settings-obs.yaml",

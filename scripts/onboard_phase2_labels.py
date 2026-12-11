@@ -31,9 +31,11 @@ WATCH_DISPATCH = "oblt-aw-onboard-watch-catalog"
 PHASE2_DISPATCH = "oblt-aw-onboard-phase2"
 
 _RELATED_ISSUE_RE = re.compile(
-    r"Related issue:\s*https://github\.com/[^/\s]+/[^/\s]+/issues/(\d+)",
+    r"Related issue:\s*https://github\.com/[^/\s]+/[^/\s]+/issues/(\d+)(?!\d)",
     re.IGNORECASE,
 )
+# owner/repo as a whole token (avoid example-repo matching example-repo-extra).
+_REPO_TOKEN_RE_TMPL = r"(?<![A-Za-z0-9._-]){repo}(?![A-Za-z0-9._-])"
 
 
 def gh_env(token: str) -> dict[str, str]:
@@ -126,13 +128,30 @@ def remove_label(token: str, repo_full: str, issue_number: int, label: str) -> b
     return True
 
 
+def _title_mentions_consumer(title: str, consumer_repo: str) -> bool:
+    """Return True when *title* contains *consumer_repo* as a full token."""
+    pattern = _REPO_TOKEN_RE_TMPL.format(repo=re.escape(consumer_repo))
+    return re.search(pattern, title) is not None
+
+
+def _body_related_to_issue(body: str, issue_number: int) -> bool:
+    """Return True when *body* has an exact Related-issue link for *issue_number*."""
+    related = f"Related issue: https://github.com/elastic/oblt-aw/issues/{issue_number}"
+    if related in body:
+        # Reject prefix collisions (.../issues/42 inside .../issues/420).
+        idx = body.find(related)
+        end = idx + len(related)
+        return not (end < len(body) and body[end].isdigit())
+    match = _RELATED_ISSUE_RE.search(body)
+    return bool(match and int(match.group(1)) == issue_number)
+
+
 def _pick_catalog_onboard_pr(
     items: list[object],
     consumer_repo: str,
     issue_number: int,
 ) -> dict[str, object] | None:
-    """Pick the best matching ``[oblt-aw][onboard]`` catalog PR from *items*."""
-    related = f"Related issue: https://github.com/elastic/oblt-aw/issues/{issue_number}"
+    """Pick a ``[oblt-aw][onboard]`` catalog PR bound to *consumer_repo* + issue."""
     matches: list[dict[str, object]] = []
     for item in items:
         if not isinstance(item, dict):
@@ -140,18 +159,14 @@ def _pick_catalog_onboard_pr(
         title = str(item.get("title") or "")
         if not title.startswith("[oblt-aw][onboard]"):
             continue
-        if consumer_repo not in title:
+        if not _title_mentions_consumer(title, consumer_repo):
+            continue
+        body = str(item.get("body") or "")
+        if not _body_related_to_issue(body, issue_number):
             continue
         matches.append(item)
     if not matches:
         return None
-    for item in matches:
-        body = str(item.get("body") or "")
-        if related in body:
-            return item
-        match = _RELATED_ISSUE_RE.search(body)
-        if match and int(match.group(1)) == issue_number:
-            return item
     return matches[0]
 
 
