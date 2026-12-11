@@ -48,7 +48,7 @@ Technical registration detail for maintainers and agents: [Registering resources
 
 3. **Submit** — The form applies the label `oblt-aw/onboard/repository`. That starts Phase 1 of the in-repo agent `gh-aw-onboard-repository` in `elastic/oblt-aw` only (this is **not** a consumer catalog / Control Plane dashboard agentic workflow). A 👀 reaction appears on the issue when the agent starts.
 
-4. **Phase 1 — wait for the catalog PR** — The agent opens **only** the `elastic/catalog-info` pull request (consumer TokenPolicy, org-scoped sync/distribute/settings allowlists, and the onboard agent TokenPolicy selector for your repository). It comments on the issue with the PR link. The host then labels the issue `oblt-aw/onboard/awaiting-catalog` so Phase 2 auto-start watches **this** onboarding only.
+4. **Phase 1 — wait for the catalog PR** — The agent opens **only** the `elastic/catalog-info` pull request (consumer TokenPolicy, org-scoped sync/distribute/settings allowlists, and the **org** onboard agent TokenPolicy selector for your repository). It comments on the issue with the PR link. The host then labels the issue `oblt-aw/onboard/awaiting-catalog` so Phase 2 auto-start watches **this** onboarding only.
 
 5. **Merge the catalog-info PR.** Catalog merge alone does not mean Vault has applied the selectors yet.
 

@@ -15,7 +15,7 @@ body:
 
         ### How the phase checkboxes work
 
-        - Checking a phase box **starts that phase** of the onboard agent (`gh-aw-onboard-repository`).
+        - Checking a phase box **starts that phase** of the onboard agent (routed to the org lock `gh-aw-onboard-repository-obs` or `-security`).
         - **Phase 1** is checked for you. Submitting this form applies the label and runs Phase 1.
         - **Phase 2** stays unchecked until the Phase 1 `elastic/catalog-info` PR is **merged**. After Phase 1 opens that PR, the host arms `oblt-aw/onboard/awaiting-catalog`. `onboard-phase2-ready` then watches this issue and checks Phase 2 when selectors are on catalog-info `main` (you can still check it manually). Vault readiness is verified by the onboard host after that.
         - If Phase 2 runs too early (selectors missing in git or Vault not ready), the host **aborts**: it unchecks Phase 2 and comments with the reason. The armed poller retries; or check Phase 2 again yourself. Label `oblt-aw/onboard/hold` pauses auto-start.

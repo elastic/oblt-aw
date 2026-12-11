@@ -47,7 +47,7 @@ def _write_all_policies(catalog: Path) -> None:
     policies = catalog / "resources/github-token-policies"
     policies.mkdir(parents=True, exist_ok=True)
     for name in (
-        "token-policy-oblt-aw-onboard-repository.yaml",
+        "token-policy-oblt-aw-onboard-repository-obs.yaml",
         "token-policy-oblt-aw-sync-control-plane-dashboard-obs.yaml",
         "token-policy-oblt-aw-distribute-client-workflow-obs.yaml",
         "token-policy-observability-github-settings-obs.yaml",
@@ -110,12 +110,12 @@ def test_check_phase2_box_checks_unchecked_line() -> None:
 
 def test_add_comment_target_supports_repository_dispatch() -> None:
     """Phase 2 dispatch has no issue context; target must use client_payload."""
-    source = (_REPO / ".github/workflows/gh-aw-onboard-repository.md").read_text(
-        encoding="utf-8"
-    )
-    lock = (_REPO / ".github/workflows/gh-aw-onboard-repository.lock.yml").read_text(
-        encoding="utf-8"
-    )
+    source = (
+        _REPO / ".github/workflows/gh-aw-fragments/onboard-repository-host.md"
+    ).read_text(encoding="utf-8")
+    lock = (
+        _REPO / ".github/workflows/gh-aw-onboard-repository-obs.lock.yml"
+    ).read_text(encoding="utf-8")
     expected = (
         "${{ github.event.issue.number || github.event.client_payload.issue_number }}"
     )
@@ -142,7 +142,7 @@ def test_process_issue_skips_without_awaiting_label(
         "elastic/oblt-aw",
         {"number": 12},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=True,
     )
     assert woke is False
@@ -163,7 +163,7 @@ def test_process_issue_skips_hold_label(
         "elastic/oblt-aw",
         {"number": 12},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=True,
     )
     assert woke is False
@@ -189,7 +189,7 @@ def test_process_issue_dry_run_when_catalog_ready(
         "elastic/oblt-aw",
         {"number": 99},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=True,
     )
     assert woke is True
@@ -215,7 +215,7 @@ def test_process_issue_skips_legacy_body_without_phase2_checkbox(
         "elastic/oblt-aw",
         {"number": 3},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=True,
     )
     assert woke is False
@@ -256,7 +256,7 @@ def test_process_issue_skips_when_repository_changed_before_patch(
         "elastic/oblt-aw",
         {"number": 55},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=False,
     )
     assert woke is False
@@ -317,7 +317,7 @@ def test_process_issue_rolls_back_when_dispatch_fails(
         "elastic/oblt-aw",
         {"number": 44},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=False,
     )
     assert woke is False
@@ -344,7 +344,7 @@ def test_process_issue_skips_when_catalog_incomplete(
         "elastic/oblt-aw",
         {"number": 7},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=True,
     )
     assert woke is False
@@ -374,7 +374,7 @@ def test_process_issue_skips_when_catalog_pr_still_open(
         "elastic/oblt-aw",
         {"number": 21},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=True,
     )
     assert woke is False
@@ -404,7 +404,7 @@ def test_process_issue_skips_when_no_merged_catalog_pr(
         "elastic/oblt-aw",
         {"number": 22},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=True,
     )
     assert woke is False
@@ -434,7 +434,7 @@ def test_process_issue_disarms_when_phase2_already_checked(
         "elastic/oblt-aw",
         {"number": 8},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=False,
     )
     assert woke is False

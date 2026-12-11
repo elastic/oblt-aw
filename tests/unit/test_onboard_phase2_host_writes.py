@@ -23,7 +23,7 @@ LOCK = (
     Path(__file__).resolve().parent.parent.parent
     / ".github"
     / "workflows"
-    / "gh-aw-onboard-repository.lock.yml"
+    / "gh-aw-onboard-repository-obs.lock.yml"
 )
 
 
@@ -53,6 +53,6 @@ def test_phase2_host_abort_rearms_awaiting_catalog_for_poller_retry() -> None:
 
 def test_phase2_dispatch_from_oblt_aw_poller_not_catalog_bridge() -> None:
     text = LOCK.read_text(encoding="utf-8")
-    assert "oblt-aw-onboard-phase2" in text
+    assert "oblt-aw-onboard-obs" in text
     assert "repository_dispatch:" in text
     assert "oblt-aw-onboard-phase2-bridge" not in text

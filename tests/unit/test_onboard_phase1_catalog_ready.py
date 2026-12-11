@@ -35,7 +35,7 @@ SPEC.loader.exec_module(mod)
 _SELECTOR = "            spec.implementation.spec.repository: elastic/example-repo\n"
 
 _REQUIRED = (
-    "token-policy-oblt-aw-onboard-repository.yaml",
+    "token-policy-oblt-aw-onboard-repository-obs.yaml",
     "token-policy-oblt-aw-sync-control-plane-dashboard-obs.yaml",
     "token-policy-oblt-aw-distribute-client-workflow-obs.yaml",
     "token-policy-observability-github-settings-obs.yaml",
@@ -80,7 +80,7 @@ def test_onboard_alone_is_not_ready(tmp_path: Path) -> None:
     """Regression: onboard selector present but sync/distribute/settings missing."""
     policies = tmp_path / "resources/github-token-policies"
     _write_policy(
-        policies / "token-policy-oblt-aw-onboard-repository.yaml", with_repo=True
+        policies / "token-policy-oblt-aw-onboard-repository-obs.yaml", with_repo=True
     )
     for name in (
         "token-policy-oblt-aw-sync-control-plane-dashboard-obs.yaml",
@@ -89,7 +89,7 @@ def test_onboard_alone_is_not_ready(tmp_path: Path) -> None:
     ):
         _write_policy(policies / name, with_repo=False)
     missing = mod.missing_phase1_selectors(tmp_path, "docs", "elastic/example-repo")
-    assert "token-policy-oblt-aw-onboard-repository.yaml" not in missing
+    assert "token-policy-oblt-aw-onboard-repository-obs.yaml" not in missing
     assert any("sync-control-plane-dashboard" in m for m in missing)
     assert any("distribute-client-workflow" in m for m in missing)
     assert any("observability-github-settings" in m for m in missing)
@@ -111,7 +111,7 @@ def test_onboard_alone_is_not_ready(tmp_path: Path) -> None:
 def test_missing_onboard_selector_blocks_ready(tmp_path: Path) -> None:
     policies = tmp_path / "resources/github-token-policies"
     _write_policy(
-        policies / "token-policy-oblt-aw-onboard-repository.yaml", with_repo=False
+        policies / "token-policy-oblt-aw-onboard-repository-obs.yaml", with_repo=False
     )
     for name in (
         "token-policy-oblt-aw-sync-control-plane-dashboard-obs.yaml",
@@ -120,4 +120,4 @@ def test_missing_onboard_selector_blocks_ready(tmp_path: Path) -> None:
     ):
         _write_policy(policies / name, with_repo=True)
     missing = mod.missing_phase1_selectors(tmp_path, "obs", "elastic/example-repo")
-    assert "token-policy-oblt-aw-onboard-repository.yaml" in missing
+    assert "token-policy-oblt-aw-onboard-repository-obs.yaml" in missing

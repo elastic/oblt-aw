@@ -74,6 +74,8 @@ Some framework workflows use explicit policy ids in YAML (not copied into consum
 |----------|--------------------------|
 | [distribute-client-workflow-obs](../workflows/distribute-client-workflow.md) | `token-policy-b30d4481761c` |
 | [distribute-client-workflow-security](../workflows/distribute-client-workflow.md) | `token-policy-63c1b5b6691c` |
+| [gh-aw-onboard-repository-obs](../workflows/gh-aw-onboard-repository.md) | `token-policy-57e2e7e12229` |
+| [gh-aw-onboard-repository-security](../workflows/gh-aw-onboard-repository.md) | `token-policy-6694f8b00a76` |
 | [sync-control-plane-dashboard-obs](../workflows/sync-control-plane-dashboard.md) | `token-policy-a95a5021fec0` |
 | [sync-control-plane-dashboard-security](../workflows/sync-control-plane-dashboard.md) | `token-policy-16edac196fcc` |
 

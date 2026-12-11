@@ -24,10 +24,13 @@ If the agent comments that the issue body was filtered by integrity policy, the 
    gh issue view <n> --repo elastic/oblt-aw --json labels --jq '.labels[].name'
    ```
 
-2. Check the Actions run for `gh-aw-onboard-repository`. Token and role detail: [gh-aw-onboard-repository](../../workflows/gh-aw-onboard-repository.md).
+2. Check the Actions run for `onboard-repository-route` and the org lock
+   (`gh-aw-onboard-repository-obs` or `-security`). Detail:
+   [gh-aw-onboard-repository](../../workflows/gh-aw-onboard-repository.md).
 
    ```bash
-   gh run list --repo elastic/oblt-aw --workflow gh-aw-onboard-repository.lock.yml --limit 5
+   gh run list --repo elastic/oblt-aw --workflow onboard-repository-route.yml --limit 5
+   gh run list --repo elastic/oblt-aw --workflow gh-aw-onboard-repository-obs.lock.yml --limit 5
    ```
 
 3. **Retry after a partial run** — For Phase 1, remove and re-apply `oblt-aw/onboard/repository` (or leave Phase 1 checked and re-apply the label). For Phase 2, ensure the Phase 1 catalog-info PR is **merged**; `onboard-phase2-ready` should check Phase 2 (or check **Phase 2 — Remaining PRs** yourself). The agent does not open duplicates for concerns that already have an open `[oblt-aw][onboard]` PR; it gap-fills missing concerns for the active phase and comments with PR URLs when that phase is complete.

@@ -31,13 +31,13 @@ import re
 import sys
 from pathlib import Path
 
+from onboard_org_suffix import onboard_dispatch_type
 from onboard_parse_issue_fields import normalize_newlines, parse_onboard_fields
 from onboard_phase1_catalog_ready import missing_phase1_selectors
 from onboard_phase2_labels import (
     AWAITING_CATALOG_LABEL,
     HOLD_LABEL,
     ONBOARD_LABEL,
-    PHASE2_DISPATCH,
     catalog_phase1_pr_merged,
     dispatch_event,
     gh_api,
@@ -172,7 +172,7 @@ def process_issue(
     issue: dict[str, object],
     *,
     catalog_root: Path,
-    event_type: str,
+    event_type: str | None,
     dry_run: bool,
 ) -> tuple[str, bool]:
     """Evaluate one armed issue. Return ``(status, started_phase2)``."""
@@ -195,6 +195,9 @@ def process_issue(
     org_key = str(fields["org_key"])
     if not repository or not org_key:
         return f"#{number}: skip incomplete Repository/Organization key", False
+    resolved_event = event_type or onboard_dispatch_type(org_key)
+    if not resolved_event:
+        return f"#{number}: skip unknown Organization key {org_key!r}", False
     missing = missing_phase1_selectors(catalog_root, org_key, repository)
     if missing:
         return (
@@ -273,7 +276,7 @@ def process_issue(
                 method="POST",
                 json_body={"body": comment},
             )
-        dispatch_event(token, repo_full, event_type, number)
+        dispatch_event(token, repo_full, resolved_event, number)
         remove_label(token, repo_full, number, AWAITING_CATALOG_LABEL)
     except RuntimeError as exc:
         if changed:
@@ -304,7 +307,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     repo_full = os.environ.get("OBLT_AW_REPO", "elastic/oblt-aw")
     catalog_root = Path(os.environ.get("CATALOG_ROOT", "repos/catalog-info"))
-    event_type = os.environ.get("DISPATCH_EVENT_TYPE", PHASE2_DISPATCH)
+    # Optional override; default is per-issue org suffix (oblt-aw-onboard-obs|security).
+    event_type = os.environ.get("DISPATCH_EVENT_TYPE", "").strip() or None
     dry_run = os.environ.get("DRY_RUN", "").strip().lower() in {"1", "true", "yes"}
     issue_raw = os.environ.get("ISSUE_NUMBER", "").strip()
     if not catalog_root.is_dir():

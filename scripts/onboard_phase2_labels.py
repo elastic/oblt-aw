@@ -28,6 +28,7 @@ ONBOARD_LABEL = "oblt-aw/onboard/repository"
 HOLD_LABEL = "oblt-aw/onboard/hold"
 AWAITING_CATALOG_LABEL = "oblt-aw/onboard/awaiting-catalog"
 WATCH_DISPATCH = "oblt-aw-onboard-watch-catalog"
+# Legacy single-lock dispatch (pre per-org locks); prefer onboard_dispatch_type().
 PHASE2_DISPATCH = "oblt-aw-onboard-phase2"
 
 _RELATED_ISSUE_RE = re.compile(
