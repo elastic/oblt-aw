@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+# Copyright 2026-2027 Elasticsearch B.V.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+"""Shared onboard Phase 2 watcher labels and issue helpers."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import urllib.parse
+
+ONBOARD_LABEL = "oblt-aw/onboard/repository"
+HOLD_LABEL = "oblt-aw/onboard/hold"
+AWAITING_CATALOG_LABEL = "oblt-aw/onboard/awaiting-catalog"
+WATCH_DISPATCH = "oblt-aw-onboard-watch-catalog"
+PHASE2_DISPATCH = "oblt-aw-onboard-phase2"
+
+_RELATED_ISSUE_RE = re.compile(
+    r"Related issue:\s*https://github\.com/[^/\s]+/[^/\s]+/issues/(\d+)",
+    re.IGNORECASE,
+)
+
+
+def gh_env(token: str) -> dict[str, str]:
+    """Return env for gh with the given token."""
+    env = os.environ.copy()
+    env["GH_TOKEN"] = token
+    env["GITHUB_TOKEN"] = token
+    env["GITHUB_API_URL"] = "https://api.github.com"
+    return env
+
+
+def gh_api(
+    token: str,
+    endpoint: str,
+    *,
+    method: str = "GET",
+    raw_fields: dict[str, str] | None = None,
+    json_body: dict[str, object] | None = None,
+) -> object:
+    """Call ``gh api`` and return parsed JSON (or empty dict)."""
+    cmd = ["gh", "api", endpoint, "--method", method]
+    stdin = None
+    if json_body is not None:
+        cmd.extend(["--input", "-"])
+        stdin = json.dumps(json_body)
+    elif raw_fields:
+        for key, value in raw_fields.items():
+            cmd.extend(["-f", f"{key}={value}"])
+    proc = subprocess.run(
+        cmd,
+        check=False,
+        capture_output=True,
+        text=True,
+        env=gh_env(token),
+        input=stdin,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"gh api {method} {endpoint} failed ({proc.returncode}): "
+            f"{proc.stderr.strip()}"
+        )
+    if not proc.stdout.strip():
+        return {}
+    return json.loads(proc.stdout)
+
+
+def label_names(issue: dict[str, object]) -> set[str]:
+    """Return label names on an issue payload."""
+    labels = issue.get("labels") or []
+    if not isinstance(labels, list):
+        return set()
+    names: set[str] = set()
+    for item in labels:
+        if isinstance(item, dict):
+            name = item.get("name")
+            if isinstance(name, str) and name:
+                names.add(name)
+    return names
+
+
+def ensure_label(token: str, repo_full: str, issue_number: int, label: str) -> bool:
+    """Add *label* if missing. Return True when a label was added."""
+    issue = gh_api(token, f"repos/{repo_full}/issues/{issue_number}")
+    if not isinstance(issue, dict):
+        raise TypeError(f"unexpected issue payload for #{issue_number}")
+    if label in label_names(issue):
+        return False
+    gh_api(
+        token,
+        f"repos/{repo_full}/issues/{issue_number}/labels",
+        method="POST",
+        json_body={"labels": [label]},
+    )
+    return True
+
+
+def remove_label(token: str, repo_full: str, issue_number: int, label: str) -> bool:
+    """Remove *label* if present. Return True when a label was removed."""
+    encoded = urllib.parse.quote(label, safe="")
+    try:
+        gh_api(
+            token,
+            f"repos/{repo_full}/issues/{issue_number}/labels/{encoded}",
+            method="DELETE",
+        )
+    except RuntimeError as exc:
+        if "404" in str(exc):
+            return False
+        raise
+    return True
+
+
+def find_open_catalog_onboard_pr(
+    token: str, consumer_repo: str, issue_number: int
+) -> dict[str, object] | None:
+    """Return an open catalog-info onboard PR for *consumer_repo*, if any."""
+    result = gh_api(
+        token,
+        "repos/elastic/catalog-info/pulls",
+        raw_fields={
+            "state": "open",
+            "per_page": "50",
+            "sort": "updated",
+            "direction": "desc",
+        },
+    )
+    if not isinstance(result, list):
+        return None
+    related = f"Related issue: https://github.com/elastic/oblt-aw/issues/{issue_number}"
+    matches: list[dict[str, object]] = []
+    for item in result:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "")
+        if not title.startswith("[oblt-aw][onboard]"):
+            continue
+        if consumer_repo not in title:
+            continue
+        matches.append(item)
+    if not matches:
+        return None
+    for item in matches:
+        body = str(item.get("body") or "")
+        if related in body or _RELATED_ISSUE_RE.search(body):
+            match = _RELATED_ISSUE_RE.search(body)
+            if match and int(match.group(1)) == issue_number:
+                return item
+            if related in body:
+                return item
+    return matches[0]
+
+
+def dispatch_event(
+    token: str,
+    repo_full: str,
+    event_type: str,
+    issue_number: int,
+) -> None:
+    """POST repository_dispatch with onboard issue context."""
+    aw_context = json.dumps(
+        {
+            "event_type": "issues",
+            "item_type": "issue",
+            "item_number": issue_number,
+        }
+    )
+    gh_api(
+        token,
+        f"repos/{repo_full}/dispatches",
+        method="POST",
+        json_body={
+            "event_type": event_type,
+            "client_payload": {
+                "issue_number": issue_number,
+                "aw_context": aw_context,
+            },
+        },
+    )

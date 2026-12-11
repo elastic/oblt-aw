@@ -132,6 +132,7 @@ toc:
       - hidden: ./obs-aw-security-fixer.md
       - hidden: ./obs-aw-security-issue-superseder.md
       - hidden: ./obs-aw-security-triage.md
+      - hidden: ./onboard-phase2-ready.md
       - hidden: ./security-aw-client-template.md
       - hidden: ./security-scanning-ruleset.md
       - hidden: ./sync-control-plane-dashboard.md
