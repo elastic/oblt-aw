@@ -75,7 +75,7 @@
         {
           "id": "swiftpm",
           "name": "Swift Package Manager dependencies",
-          "description": "Auto-merge for Swift package manifest and resolved dependency updates.",
+          "description": "Auto-merge for Swift package manifest, resolved dependency, and Xcode project updates.",
           "default_enabled": false
         },
         {

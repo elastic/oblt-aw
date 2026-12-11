@@ -436,6 +436,26 @@ for (const { id, files } of [
   });
 }
 
+for (const { enabled, status } of [
+  { enabled: ['obs:automerge', 'obs:automerge:swiftpm'], status: 'allowed' },
+  { enabled: ['obs:automerge', 'obs:automerge:all-files'], status: 'disabled' },
+]) {
+  test(`classifyChangedFiles reports ${status} for Xcode project Swift dependency bumps`, () => {
+    const { collections } = JSON.parse(fs.readFileSync(CATALOG_PATH, 'utf8'));
+    assert.deepEqual(
+      classifyChangedFiles(
+        [
+          'WeatherDemo.xcodeproj/project.pbxproj',
+          'WeatherDemo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved',
+        ],
+        collections,
+        enabledAutomergeCollectionIds(enabled)
+      ),
+      { status, collectionId: 'swiftpm' }
+    );
+  });
+}
+
 test('classifyChangedFiles leaves PRs spanning mobile and Node ecosystems unmerged', () => {
   const { collections } = JSON.parse(fs.readFileSync(CATALOG_PATH, 'utf8'));
   const enabled = [

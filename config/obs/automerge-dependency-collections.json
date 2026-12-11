@@ -112,12 +112,13 @@
     },
     {
       "id": "swiftpm",
-      "description": "Swift package manifest and resolved dependency updates",
+      "description": "Swift package manifest, resolved dependency, and Xcode project updates",
       "file-glob": [
         "Package.swift",
         "Package.resolved",
         "**/Package.swift",
-        "**/Package.resolved"
+        "**/Package.resolved",
+        "**/*.xcodeproj/project.pbxproj"
       ]
     },
     {

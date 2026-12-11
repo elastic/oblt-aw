@@ -194,7 +194,7 @@ Classify by **changed paths** and **what the diff bumps**. Prefer these path fam
 - `go.mod`, `go.sum`, `**/go.mod`, `**/go.sum` (and related NOTICE / `beats` bumps when those land together) → **Go** (or Go + related manifests)
 - `package.json`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml` (and `**/` variants) → **npm/Node**
 - `**/build.gradle`, `**/build.gradle.kts`, `**/gradle/*.versions.toml`, `**/gradle/wrapper/gradle-wrapper.properties`, `**/gradle/wrapper/gradle-wrapper.jar`, `**/gradlew`, `**/gradlew.bat` → **Gradle**
-- `Package.swift`, `Package.resolved` (and `**/` variants) → **Swift Package Manager**
+- `Package.swift`, `Package.resolved` (and `**/` variants), `**/*.xcodeproj/project.pbxproj` → **Swift Package Manager**
 - `*.podspec`, `Podfile`, `Podfile.lock` (and `**/` variants) → **CocoaPods**
 - `pyproject.toml`, `requirements*.txt`, `Pipfile*`, `poetry.lock`, `uv.lock` (and `**/` variants) → **Python**
 - `**/*.tf`, `**/*.tfvars`, `**/.terraform.lock.hcl`, `**/terragrunt.hcl`, version pin files for Terraform/OpenTofu/Terragrunt → **Terraform**
