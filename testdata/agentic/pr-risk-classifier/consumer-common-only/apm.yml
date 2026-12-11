@@ -1,0 +1,9 @@
+# Common-grain-only consumer: must NOT count as pr-risk-classifier risk defs.
+x-oblt-aw:
+  version: 1
+  obs:
+    common:
+      inputs:
+        additional-instructions: |
+          PRC_COMMON_ONLY_INLINE_MARKER
+          This is fleet-wide text, not risk-level definitions for pr-risk-classifier.

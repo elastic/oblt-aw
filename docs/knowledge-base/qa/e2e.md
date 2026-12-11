@@ -35,6 +35,7 @@ Quarantined or missing required cases **block** production promote (fail-closed)
 | Dependency review | [dependency-review-e2e](../../testing/dependency-review-e2e.md) |
 | ESTC PR Buildkite Detective | [estc-pr-buildkite-detective-e2e](../../testing/estc-pr-buildkite-detective-e2e.md) |
 | PR Actions Detective | [pr-actions-detective-e2e](../../testing/pr-actions-detective-e2e.md) |
+| PR risk classifier | [pr-risk-classifier-e2e](../../testing/pr-risk-classifier-e2e.md) |
 
 ## See also
 

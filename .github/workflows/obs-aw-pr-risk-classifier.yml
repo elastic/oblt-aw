@@ -1,0 +1,536 @@
+name: PR Risk Classifier
+on:
+  workflow_call:
+    inputs:
+      shared-proceed:
+        description: Dashboard gate for this route from aw-prelude.
+        required: true
+        type: string
+      shared-org-key:
+        description: >-
+          Consuming org key for dashboard/APM identity (obs today).
+        required: true
+        type: string
+      shared-token-policy:
+        required: true
+        type: string
+# Nested GH-AW jobs mint OIDC ephemeral tokens when github-token-policy is non-empty.
+permissions:
+  contents: read
+
+jobs:
+
+  resolve-apm-assets:
+    if: inputs.shared-proceed == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/aw-resolve-agentic-assets.yml
+    with:
+      workflow-basename: obs-aw-pr-risk-classifier.yml
+      org-key: ${{ inputs.shared-org-key }}
+      # Empty consumer-ref → default branch tip (trusted AI assets; never PR head).
+
+  decide:
+    if: inputs.shared-proceed == 'true'
+    needs: [resolve-apm-assets]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      risk-defs-present: ${{ steps.decide.outputs.risk-defs-present }}
+      classification-labels: ${{ steps.decide.outputs.classification-labels }}
+      trigger-labels-json: ${{ steps.decide.outputs.trigger-labels-json }}
+      max-risk-for-label: ${{ steps.decide.outputs.max-risk-for-label }}
+      mode: ${{ steps.decide.outputs.mode }}
+    steps:
+      - name: Decide whether to run the agent
+        id: decide
+        env:
+          LAYERS_JSON: ${{ needs.resolve-apm-assets.outputs.resolved-instruction-layers-json }}
+          INPUTS_JSON: ${{ needs.resolve-apm-assets.outputs.resolved-inputs-json }}
+          ASSET_SOURCE: ${{ needs.resolve-apm-assets.outputs.asset-source }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          layers_doc = json.loads(os.environ.get("LAYERS_JSON") or "{}")
+          layers = layers_doc.get("layers") if isinstance(layers_doc, dict) else []
+          if not isinstance(layers, list):
+              layers = []
+          asset_source = (os.environ.get("ASSET_SOURCE") or "").strip()
+          # Common-grain instructions are not this route's risk definitions.
+          layer_present = False
+          for layer in layers:
+              if not isinstance(layer, dict):
+                  continue
+              name = layer.get("layer")
+              if name in ("consumer-fragments", "consumer-inline") and layer.get("present"):
+                  layer_present = True
+                  break
+          present = asset_source in ("workflow", "inner-workflow") and layer_present
+          inputs = json.loads(os.environ.get("INPUTS_JSON") or "{}")
+          if not isinstance(inputs, dict):
+              inputs = {}
+          labels = inputs.get("classification-labels")
+          labels_str = labels.strip() if isinstance(labels, str) else ""
+          trigger_raw = inputs.get("trigger-labels")
+          trigger_str = trigger_raw.strip() if isinstance(trigger_raw, str) else ""
+          trigger = [p.strip() for p in trigger_str.split(",") if p.strip()]
+          ceiling_raw = inputs.get("max-risk-for-label")
+          ceiling = (
+              ceiling_raw.strip()
+              if isinstance(ceiling_raw, str) and ceiling_raw.strip()
+              else "low"
+          )
+          mode_raw = inputs.get("mode")
+          mode = (
+              mode_raw.strip()
+              if isinstance(mode_raw, str) and mode_raw.strip()
+              else "comment-only"
+          )
+          out = Path(os.environ["GITHUB_OUTPUT"])
+          with out.open("a", encoding="utf-8") as fh:
+              fh.write(f"risk-defs-present={'true' if present else 'false'}\n")
+              fh.write(f"classification-labels={labels_str}\n")
+              fh.write(f"trigger-labels-json={json.dumps(trigger, ensure_ascii=False)}\n")
+              fh.write(f"max-risk-for-label={ceiling}\n")
+              fh.write(f"mode={mode}\n")
+          print(
+              f"asset-source={asset_source!r} risk-defs-present={present} "
+              f"classification-labels={labels_str!r} trigger-labels={trigger!r} "
+              f"max-risk-for-label={ceiling!r} mode={mode!r}"
+          )
+          PY
+
+  # Drop allowlisted Automerge labels before re-classification so a stale
+  # synchronize head cannot keep prior authorization while Automerge races.
+  strip-stale-labels:
+    if: inputs.shared-proceed == 'true'
+    needs: [decide]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - name: Create ephemeral GitHub token
+        id: create-token
+        if: inputs.shared-token-policy != ''
+        uses: elastic/oblt-actions/github/create-token@v1
+        with:
+          token-policy: ${{ inputs.shared-token-policy }}
+
+      - name: Strip allowlisted trigger labels before classify
+        env:
+          GH_TOKEN: ${{ steps.create-token.outputs.token || secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          TRIGGER_LABELS_JSON: ${{ needs.decide.outputs.trigger-labels-json }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          repo = os.environ["REPO"]
+          pr = os.environ["PR_NUMBER"]
+          token = os.environ["GH_TOKEN"]
+          try:
+              allow = json.loads(os.environ.get("TRIGGER_LABELS_JSON") or "[]")
+          except json.JSONDecodeError:
+              allow = []
+          if not isinstance(allow, list):
+              allow = []
+          allow = [x for x in allow if isinstance(x, str) and x.strip()]
+          if not allow:
+              print("No APM trigger-labels configured; nothing to strip")
+              raise SystemExit(0)
+
+          def api(method: str, path: str) -> object:
+              req = urllib.request.Request(
+                  f"https://api.github.com{path}",
+                  method=method,
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      "User-Agent": "obs-aw-pr-risk-classifier",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req) as resp:
+                      body = resp.read().decode("utf-8")
+                      return json.loads(body) if body else None
+              except urllib.error.HTTPError as exc:
+                  detail = exc.read().decode("utf-8", errors="replace")
+                  raise RuntimeError(f"{method} {path} failed: {exc.code} {detail}") from exc
+
+          labels_payload = api("GET", f"/repos/{repo}/issues/{pr}/labels?per_page=100")
+          if not isinstance(labels_payload, list):
+              raise RuntimeError("unexpected labels payload")
+          present = [
+              item.get("name")
+              for item in labels_payload
+              if isinstance(item, dict) and isinstance(item.get("name"), str)
+          ]
+          to_remove = [name for name in present if name in allow]
+          if not to_remove:
+              print("Pre-classify strip: no allowlisted labels present")
+              raise SystemExit(0)
+          for name in to_remove:
+              print(f"Pre-classify strip: removing {name}")
+              encoded = urllib.parse.quote(name, safe="")
+              api("DELETE", f"/repos/{repo}/issues/{pr}/labels/{encoded}")
+          PY
+
+  highest-risk-comment:
+    if: >-
+      inputs.shared-proceed == 'true' &&
+      needs.decide.outputs.risk-defs-present != 'true'
+    needs: [resolve-apm-assets, decide, strip-stale-labels]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - name: Create ephemeral GitHub token
+        id: create-token
+        if: inputs.shared-token-policy != ''
+        uses: elastic/oblt-actions/github/create-token@v1
+        with:
+          token-policy: ${{ inputs.shared-token-policy }}
+
+      - name: Comment highest risk (no risk-level definitions)
+        env:
+          GH_TOKEN: ${{ steps.create-token.outputs.token || secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # App/Vault tokens cannot call GET /user; pick known bot from token source.
+          COMMENT_BOT_LOGIN: ${{ steps.create-token.outcome == 'success' && 'elastic-vault-github-plugin-prod[bot]' || 'github-actions[bot]' }}
+        run: |
+          set -euo pipefail
+          MARKER='<!-- obs-aw-pr-risk-classifier:highest-default -->'
+          # Sanitizer-stable delimiters (same contract as agent comments via add_comment).
+          VERDICT='---pr-risk-classifier:verdict---
+          risk: high
+          label_eligible: false
+          reasons:
+          - Workflow enabled but no consumer risk-level definitions were resolved from the default branch
+          - Fail-closed default is highest risk; no Automerge trigger label applied
+          ---/pr-risk-classifier:verdict---'
+          body="$(printf '%s\n\n%s\n\n%s\n\n%s\n\n%s' \
+            "$MARKER" \
+            '## PR risk classification' \
+            'This workflow is enabled, but no consumer Markdown risk-level definitions were found on the repository default branch. The verdict defaults to **high** and no Automerge trigger label is applied.' \
+            "$VERDICT" \
+            "Workflow run: ${RUN_URL}")"
+          me="${COMMENT_BOT_LOGIN}"
+          comment_id="$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate \
+            | jq -s -r --arg marker "$MARKER" --arg me "$me" \
+              'add | .[] | select(.user.login == $me and (.body | contains($marker))) | .id' \
+            | head -n 1)"
+          if [ -n "$comment_id" ]; then
+            gh api --method PATCH "repos/${REPO}/issues/comments/${comment_id}" -f body="$body" >/dev/null
+          else
+            gh pr comment "$PR_NUMBER" --repo "$REPO" --body "$body"
+          fi
+
+  pr-risk-classifier:
+    if: >-
+      inputs.shared-proceed == 'true' &&
+      needs.decide.outputs.risk-defs-present == 'true'
+    needs: [resolve-apm-assets, decide, strip-stale-labels]
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: write
+      copilot-requests: write
+      id-token: write
+    uses: ./.github/workflows/gh-aw-pr-risk-classifier.lock.yml
+    with:
+      additional-instructions: ${{ needs.resolve-apm-assets.outputs.resolved-additional-instructions }}
+      model: ${{ fromJSON(needs.resolve-apm-assets.outputs.resolved-inputs-json).model || 'gpt-5.3-codex' }}
+      setup-commands: ""
+      # Empty allowlist: agent never publishes labels; reconcile applies after gates.
+      classification-labels: ""
+      github-token-policy: ${{ inputs.shared-token-policy }}
+
+  reconcile-labels:
+    # Always re-run after classify (including agent failure/cancel) so a prior
+    # eligible label cannot survive an unclassified head.
+    if: >-
+      always() &&
+      inputs.shared-proceed == 'true' &&
+      needs.decide.result == 'success' &&
+      needs.strip-stale-labels.result == 'success'
+    needs: [decide, strip-stale-labels, highest-risk-comment, pr-risk-classifier]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - name: Create ephemeral GitHub token
+        id: create-token
+        if: inputs.shared-token-policy != ''
+        uses: elastic/oblt-actions/github/create-token@v1
+        with:
+          token-policy: ${{ inputs.shared-token-policy }}
+
+      - name: Apply or remove allowlisted trigger labels (deterministic)
+        env:
+          GH_TOKEN: ${{ steps.create-token.outputs.token || secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          TRIGGER_LABELS_JSON: ${{ needs.decide.outputs.trigger-labels-json }}
+          RISK_DEFS_PRESENT: ${{ needs.decide.outputs.risk-defs-present }}
+          CLASSIFICATION_LABELS: ${{ needs.decide.outputs.classification-labels }}
+          MAX_RISK_FOR_LABEL: ${{ needs.decide.outputs.max-risk-for-label }}
+          MODE: ${{ needs.decide.outputs.mode }}
+          AGENT_RESULT: ${{ needs.pr-risk-classifier.result }}
+          HIGHEST_RESULT: ${{ needs.highest-risk-comment.result }}
+          TRUSTED_COMMENT_ACTORS: elastic-vault-github-plugin-prod[bot],github-actions[bot]
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          RISK_RANK = {"low": 0, "medium": 1, "high": 2}
+
+          repo = os.environ["REPO"]
+          pr = os.environ["PR_NUMBER"]
+          token = os.environ["GH_TOKEN"]
+          risk_defs = os.environ.get("RISK_DEFS_PRESENT") == "true"
+          class_labels = (os.environ.get("CLASSIFICATION_LABELS") or "").strip()
+          ceiling = (os.environ.get("MAX_RISK_FOR_LABEL") or "low").strip().lower()
+          mode = (os.environ.get("MODE") or "comment-only").strip().lower()
+          agent_result = (os.environ.get("AGENT_RESULT") or "").strip().lower()
+          highest_result = (os.environ.get("HIGHEST_RESULT") or "").strip().lower()
+          trusted_raw = os.environ.get("TRUSTED_COMMENT_ACTORS") or ""
+          trusted = {p.strip().lower() for p in trusted_raw.split(",") if p.strip()}
+          try:
+              allow = json.loads(os.environ.get("TRIGGER_LABELS_JSON") or "[]")
+          except json.JSONDecodeError:
+              allow = []
+          if not isinstance(allow, list):
+              allow = []
+          allow = [x for x in allow if isinstance(x, str) and x.strip()]
+          if not allow:
+              print("No APM trigger-labels configured; nothing to reconcile")
+              raise SystemExit(0)
+
+          def api(method: str, path: str, *, data: bytes | None = None) -> object:
+              headers = {
+                  "Authorization": f"Bearer {token}",
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "obs-aw-pr-risk-classifier",
+              }
+              if data is not None:
+                  headers["Content-Type"] = "application/json"
+              req = urllib.request.Request(
+                  f"https://api.github.com{path}",
+                  method=method,
+                  data=data,
+                  headers=headers,
+              )
+              try:
+                  with urllib.request.urlopen(req) as resp:
+                      body = resp.read().decode("utf-8")
+                      return json.loads(body) if body else None
+              except urllib.error.HTTPError as exc:
+                  detail = exc.read().decode("utf-8", errors="replace")
+                  raise RuntimeError(f"{method} {path} failed: {exc.code} {detail}") from exc
+
+          def list_all_issue_comments() -> list[dict]:
+              """Paginate issue comments so the latest verdict is not lost past page 1."""
+              out: list[dict] = []
+              page = 1
+              while True:
+                  batch = api(
+                      "GET",
+                      f"/repos/{repo}/issues/{pr}/comments?per_page=100&page={page}",
+                  )
+                  if not isinstance(batch, list) or not batch:
+                      break
+                  for item in batch:
+                      if isinstance(item, dict):
+                          out.append(item)
+                  if len(batch) < 100:
+                      break
+                  page += 1
+                  if page > 50:
+                      raise RuntimeError("comment pagination exceeded safety limit")
+              return out
+
+          def strip_allowlisted(present_names: list[str]) -> None:
+              to_remove = [name for name in present_names if name in allow]
+              if not to_remove:
+                  print("Label reconcile: no allowlisted labels present")
+                  return
+              for name in to_remove:
+                  print(f"Removing trigger label: {name}")
+                  encoded = urllib.parse.quote(name, safe="")
+                  api("DELETE", f"/repos/{repo}/issues/{pr}/labels/{encoded}")
+
+          def apply_labels(names: list[str]) -> None:
+              payload = json.dumps({"labels": names}).encode("utf-8")
+              api("POST", f"/repos/{repo}/issues/{pr}/labels", data=payload)
+
+          labels_payload = api("GET", f"/repos/{repo}/issues/{pr}/labels?per_page=100")
+          if not isinstance(labels_payload, list):
+              raise RuntimeError("unexpected labels payload")
+          present = [
+              item.get("name")
+              for item in labels_payload
+              if isinstance(item, dict) and isinstance(item.get("name"), str)
+          ]
+
+          # Fail closed: missing defs, shadow mode, empty apply allowlist, or
+          # unsuccessful/skipped agent when defs were expected → strip only.
+          force_strip = (
+              (not risk_defs)
+              or (not class_labels)
+              or mode != "apply-label"
+              or (risk_defs and agent_result != "success")
+              or (not risk_defs and highest_result != "success")
+          )
+          if force_strip:
+              print(
+                  "Label reconcile: force strip "
+                  f"(risk_defs={risk_defs} class_labels={bool(class_labels)} "
+                  f"mode={mode!r} agent={agent_result!r} highest={highest_result!r})"
+              )
+              strip_allowlisted(present)
+              raise SystemExit(0)
+
+          pr_obj = api("GET", f"/repos/{repo}/pulls/{pr}")
+          if not isinstance(pr_obj, dict):
+              raise RuntimeError("unexpected pull request payload")
+          if pr_obj.get("draft") is True:
+              print("Label reconcile: PR is draft; stripping")
+              strip_allowlisted(present)
+              raise SystemExit(0)
+
+          # Agent labeling only after a successful model job this run (labels
+          # were stripped pre-classify). Require a bounded verdict block with
+          # explicit label_eligible: true from a trusted bot; ignore forged
+          # humans and the highest-default short-circuit marker.
+          # Prefer sanitizer-stable ---…--- delimiters; accept legacy HTML.
+          VERDICT_START = "---pr-risk-classifier:verdict---"
+          VERDICT_END = "---/pr-risk-classifier:verdict---"
+          VERDICT_START_HTML = "<!-- pr-risk-classifier:verdict -->"
+          VERDICT_END_HTML = "<!-- /pr-risk-classifier:verdict -->"
+          HIGHEST_MARKER = "<!-- obs-aw-pr-risk-classifier:highest-default -->"
+
+          def _iter_blocks(body: str, start: str, end: str):
+              blocks = []
+              pos = 0
+              while True:
+                  begin = body.find(start, pos)
+                  if begin < 0:
+                      break
+                  finish = body.find(end, begin + len(start))
+                  if finish < 0:
+                      break
+                  blocks.append(body[begin + len(start) : finish])
+                  pos = finish + len(end)
+              return blocks
+
+          def parse_verdict_block(body: str):
+              # Exactly one complete block across both delimiter formats.
+              dash = _iter_blocks(body, VERDICT_START, VERDICT_END)
+              html = _iter_blocks(body, VERDICT_START_HTML, VERDICT_END_HTML)
+              if len(dash) + len(html) != 1:
+                  return None
+              block = dash[0] if dash else html[0]
+              # Count every key (including invalid values); reject unknowns.
+              risks = re.findall(r"(?im)^risk:\s*(\S+)\s*$", block)
+              eligibles = re.findall(
+                  r"(?im)^label_eligible:\s*(\S+)\s*$", block
+              )
+              if len(risks) != 1 or len(eligibles) != 1:
+                  return None
+              risk = risks[0].lower()
+              eligible = eligibles[0].lower()
+              if risk not in RISK_RANK or eligible not in ("true", "false"):
+                  return None
+              return {
+                  "risk": risk,
+                  "label_eligible": eligible == "true",
+              }
+
+          verdict = None
+          comments = list_all_issue_comments()
+          for comment in reversed(comments):
+              body = comment.get("body")
+              if not isinstance(body, str):
+                  continue
+              if HIGHEST_MARKER in body:
+                  continue
+              user = comment.get("user")
+              login = ""
+              if isinstance(user, dict):
+                  raw_login = user.get("login")
+                  if isinstance(raw_login, str):
+                      login = raw_login.strip().lower()
+              if trusted and login not in trusted:
+                  print(f"Ignoring verdict comment from untrusted author {login!r}")
+                  continue
+              parsed = parse_verdict_block(body)
+              if parsed is not None:
+                  verdict = parsed
+                  break
+
+          if verdict is None:
+              print("Label reconcile: no trusted complete agent verdict; stripping")
+              strip_allowlisted(present)
+              raise SystemExit(0)
+          if not verdict["label_eligible"]:
+              print(
+                  "Label reconcile: label_eligible is false "
+                  f"(risk={verdict['risk']!r}); stripping"
+              )
+              strip_allowlisted(present)
+              raise SystemExit(0)
+
+          risk = verdict["risk"]
+          if risk not in RISK_RANK or ceiling not in RISK_RANK:
+              print(f"Label reconcile: invalid risk/ceiling ({risk!r}/{ceiling!r})")
+              strip_allowlisted(present)
+              raise SystemExit(0)
+          if RISK_RANK[risk] > RISK_RANK[ceiling]:
+              print(
+                  f"Label reconcile: risk {risk!r} above ceiling {ceiling!r}; stripping"
+              )
+              strip_allowlisted(present)
+              raise SystemExit(0)
+
+          # Apply first allowlisted label from APM; strip siblings first.
+          target = class_labels.split(",")[0].strip()
+          if not target or target not in allow:
+              print(f"Label reconcile: target {target!r} not in allowlist; stripping")
+              strip_allowlisted(present)
+              raise SystemExit(0)
+          strip_allowlisted([n for n in present if n != target])
+          if target not in present:
+              print(f"Label reconcile: applying {target!r} (risk={risk})")
+              apply_labels([target])
+          else:
+              print(f"Label reconcile: keeping {target!r} (risk={risk})")
+          PY

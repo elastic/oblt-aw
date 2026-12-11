@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "workflow_id": "obs:pr-risk-classifier",
+  "consumer_repo": "elastic/oblt-aw",
+  "pull_request_trigger_workflow_file": "trigger-obs-aw-pull-request.yml",
+  "poll_timeout_seconds": 1800,
+  "poll_interval_seconds": 20,
+  "e2e_pr": {
+    "label": "e2e:pr-risk-classifier",
+    "branch_prefix": "e2e/pr-risk-classifier/",
+    "title_template": "[e2e] PR risk classifier empty risk definitions",
+    "body": "Ephemeral E2E fixture PR for obs:pr-risk-classifier (fail-closed path: no consumer risk-level Markdown). Created as Vault app so pull_request workflows run without Approve-and-run."
+  },
+  "required_dashboard_ids": ["obs:pr-risk-classifier"],
+  "pr_risk_classifier_comment_markers": [
+    "<!-- obs-aw-pr-risk-classifier:highest-default -->",
+    "---pr-risk-classifier:verdict---",
+    "---/pr-risk-classifier:verdict---"
+  ],
+  "allowed_pr_author": "elastic-vault-github-plugin-prod[bot]"
+}

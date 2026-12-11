@@ -2,10 +2,11 @@ name: Observability Agentic Workflow — Pull Request Event
 
 # Event-scoped orchestrator: one shared prelude chain for all pull_request routes.
 # Skip agentic PR routes for dedicated same-repo E2E fixtures:
-# - ESTC: skip automerge + dependency-review (status-path fixture must not burn credits).
+# - ESTC: skip automerge + dependency-review + pr-risk-classifier (status-path fixture).
 # - dependency-review: skip automerge only (fixture must still run DR; merge-ready must
 #   not arm automerge:github-actions on the Actions pin-bump PR).
-# - PR Actions Detective: skip automerge + dependency-review for the workflow_run fixture.
+# - PR Actions Detective: skip automerge + dependency-review + pr-risk-classifier.
+# - pr-risk-classifier: skip automerge so a fixture trigger label cannot arm merge.
 on:
   workflow_call:
 permissions:
@@ -20,7 +21,7 @@ jobs:
     with:
       org-key: obs
       control-plane-workflows: >-
-        ["obs-aw-automerge.yml","obs-aw-dependency-review.yml"]
+        ["obs-aw-automerge.yml","obs-aw-dependency-review.yml","obs-aw-pr-risk-classifier.yml"]
       load-allowed-authors: true
 
   # Author / fork / trigger-label gates live in obs-aw-automerge verify (apm.yml policy).
@@ -42,6 +43,11 @@ jobs:
       !(
         contains(github.event.pull_request.labels.*.name, 'e2e:dependency-review') &&
         startsWith(github.event.pull_request.head.ref, 'e2e/dependency-review/') &&
+        github.event.pull_request.head.repo.full_name == github.repository
+      ) &&
+      !(
+        contains(github.event.pull_request.labels.*.name, 'e2e:pr-risk-classifier') &&
+        startsWith(github.event.pull_request.head.ref, 'e2e/pr-risk-classifier/') &&
         github.event.pull_request.head.repo.full_name == github.repository
       ) &&
       fromJSON(needs.run-aw-prelude.outputs.proceed-by-workflow)['obs-aw-automerge.yml'] == 'true' &&
@@ -78,6 +84,11 @@ jobs:
           contains(github.event.pull_request.labels.*.name, 'e2e:pr-actions-detective') &&
           github.event.pull_request.head.ref == 'e2e/pr-actions-detective' &&
           github.event.pull_request.head.repo.full_name == github.repository
+        ) ||
+        (
+          contains(github.event.pull_request.labels.*.name, 'e2e:pr-risk-classifier') &&
+          startsWith(github.event.pull_request.head.ref, 'e2e/pr-risk-classifier/') &&
+          github.event.pull_request.head.repo.full_name == github.repository
         )
       ) &&
       fromJSON(needs.run-aw-prelude.outputs.proceed-by-workflow)['obs-aw-dependency-review.yml'] == 'true' &&
@@ -95,4 +106,41 @@ jobs:
     with:
       shared-org-key: obs
       shared-proceed: ${{ fromJSON(needs.run-aw-prelude.outputs.proceed-by-workflow)['obs-aw-dependency-review.yml'] }}
+      shared-token-policy: ${{ needs.run-aw-prelude.outputs.token-policy }}
+
+  pr-risk-classifier:
+    needs: run-aw-prelude
+    if: >-
+      !(
+        (
+          contains(github.event.pull_request.labels.*.name, 'e2e:estc-pr-buildkite-detective') &&
+          github.event.pull_request.head.ref == 'e2e/estc-pr-buildkite-detective' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        ) ||
+        (
+          contains(github.event.pull_request.labels.*.name, 'e2e:pr-actions-detective') &&
+          github.event.pull_request.head.ref == 'e2e/pr-actions-detective' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        ) ||
+        (
+          contains(github.event.pull_request.labels.*.name, 'e2e:dependency-review') &&
+          startsWith(github.event.pull_request.head.ref, 'e2e/dependency-review/') &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        )
+      ) &&
+      fromJSON(needs.run-aw-prelude.outputs.proceed-by-workflow)['obs-aw-pr-risk-classifier.yml'] == 'true' &&
+      github.event_name == 'pull_request' &&
+      contains(fromJSON('["opened","synchronize","reopened"]'), github.event.action) &&
+      contains(fromJSON(needs.run-aw-prelude.outputs.allowed-pr-authors-json), github.event.pull_request.user.login)
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+      copilot-requests: write
+    uses: ./.github/workflows/obs-aw-pr-risk-classifier.yml
+    with:
+      shared-org-key: obs
+      shared-proceed: ${{ fromJSON(needs.run-aw-prelude.outputs.proceed-by-workflow)['obs-aw-pr-risk-classifier.yml'] }}
       shared-token-policy: ${{ needs.run-aw-prelude.outputs.token-policy }}
