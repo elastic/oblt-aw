@@ -214,6 +214,8 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # App/Vault tokens cannot call GET /user; pick known bot from token source.
+          COMMENT_BOT_LOGIN: ${{ steps.create-token.outcome == 'success' && 'elastic-vault-github-plugin-prod[bot]' || 'github-actions[bot]' }}
         run: |
           set -euo pipefail
           MARKER='<!-- obs-aw-pr-risk-classifier:highest-default -->'
@@ -230,8 +232,7 @@ jobs:
             'This workflow is enabled, but no consumer Markdown risk-level definitions were found on the repository default branch. The verdict defaults to **high** and no Automerge trigger label is applied.' \
             "$VERDICT" \
             "Workflow run: ${RUN_URL}")"
-          # Only upsert a comment owned by this token's user (Vault / Actions bot).
-          me="$(gh api user --jq .login)"
+          me="${COMMENT_BOT_LOGIN}"
           comment_id="$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate \
             | jq -s -r --arg marker "$MARKER" --arg me "$me" \
               'add | .[] | select(.user.login == $me and (.body | contains($marker))) | .id' \
@@ -426,19 +427,37 @@ jobs:
               raise SystemExit(0)
 
           # Agent labeling only after a successful model job this run (labels
-          # were stripped pre-classify). Nested lock runs have a different
-          # run_id, so do not require the parent RUN_URL in the agent comment.
-          # Still require a trusted bot author and a structured verdict; ignore
-          # forged human comments and the highest-default short-circuit marker.
-          risk: str | None = None
+          # were stripped pre-classify). Require a bounded verdict block with
+          # explicit label_eligible: true from a trusted bot; ignore forged
+          # humans and the highest-default short-circuit marker.
+          VERDICT_START = "<!-- pr-risk-classifier:verdict -->"
+          VERDICT_END = "<!-- /pr-risk-classifier:verdict -->"
+          HIGHEST_MARKER = "<!-- obs-aw-pr-risk-classifier:highest-default -->"
+
+          def parse_verdict_block(body: str):
+              if VERDICT_START not in body:
+                  return None
+              start = body.find(VERDICT_START)
+              end = body.find(VERDICT_END, start + len(VERDICT_START))
+              if end < 0:
+                  return None
+              block = body[start + len(VERDICT_START) : end]
+              risk_m = re.search(r"(?im)^risk:\s*(low|medium|high)\s*$", block)
+              elig_m = re.search(r"(?im)^label_eligible:\s*(true|false)\s*$", block)
+              if risk_m is None or elig_m is None:
+                  return None
+              return {
+                  "risk": risk_m.group(1).lower(),
+                  "label_eligible": elig_m.group(1).lower() == "true",
+              }
+
+          verdict = None
           comments = list_all_issue_comments()
           for comment in reversed(comments):
               body = comment.get("body")
               if not isinstance(body, str):
                   continue
-              if "<!-- pr-risk-classifier:verdict -->" not in body:
-                  continue
-              if "<!-- obs-aw-pr-risk-classifier:highest-default -->" in body:
+              if HIGHEST_MARKER in body:
                   continue
               user = comment.get("user")
               login = ""
@@ -449,19 +468,24 @@ jobs:
               if trusted and login not in trusted:
                   print(f"Ignoring verdict comment from untrusted author {login!r}")
                   continue
-              match = re.search(
-                  r"(?im)^risk:\s*(low|medium|high)\s*$",
-                  body,
-              )
-              if match:
-                  risk = match.group(1).lower()
+              parsed = parse_verdict_block(body)
+              if parsed is not None:
+                  verdict = parsed
                   break
 
-          if risk is None:
-              print("Label reconcile: no trusted agent verdict; stripping")
+          if verdict is None:
+              print("Label reconcile: no trusted complete agent verdict; stripping")
+              strip_allowlisted(present)
+              raise SystemExit(0)
+          if not verdict["label_eligible"]:
+              print(
+                  "Label reconcile: label_eligible is false "
+                  f"(risk={verdict['risk']!r}); stripping"
+              )
               strip_allowlisted(present)
               raise SystemExit(0)
 
+          risk = verdict["risk"]
           if risk not in RISK_RANK or ceiling not in RISK_RANK:
               print(f"Label reconcile: invalid risk/ceiling ({risk!r}/{ceiling!r})")
               strip_allowlisted(present)

@@ -127,6 +127,20 @@ class TestPrRiskClassifierWrapperLockWiring:
             agent_needs = [agent_needs]
         assert "strip-stale-labels" in agent_needs
 
+    def test_highest_risk_uses_known_bot_not_get_user(self) -> None:
+        source = WRAPPER_PATH.read_text(encoding="utf-8")
+        assert "gh api user" not in source
+        assert "COMMENT_BOT_LOGIN" in source
+        assert "elastic-vault-github-plugin-prod[bot]" in source
+
+    def test_reconcile_requires_label_eligible_true(self) -> None:
+        source = WRAPPER_PATH.read_text(encoding="utf-8")
+        assert "label_eligible" in source
+        assert (
+            "label_eligible is false" in source
+            or 'not verdict["label_eligible"]' in source
+        )
+
     def test_wrapper_workflow_call_inputs_are_slim(self) -> None:
         wrapper = _load_yaml(WRAPPER_PATH)
         inputs = (
