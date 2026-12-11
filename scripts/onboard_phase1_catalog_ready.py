@@ -16,10 +16,10 @@
 
 """Phase 1 catalog-ready check for onboard Phase 2 gate.
 
-Onboard selector alone is not enough: an earlier org registration or a
-separate allowlist PR can list the consumer on the onboard TokenPolicy while
-sync/distribute/settings selectors are still missing. Require every mapped
-org-scoped policy from registering-a-repository step 2e before Phase 2.
+Require the consumer on the onboard-agent TokenPolicy and mapped org-scoped
+sync / distribute / settings allowlists (registering-a-repository step 2e).
+The onboard-agent selector is required so Phase 2 can open consumer
+CODEOWNERS / Renovate PRs.
 """
 
 from __future__ import annotations

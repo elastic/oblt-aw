@@ -186,7 +186,7 @@ steps:
           if [[ -n "${open_pr_url}" ]]; then
             comment+=" Open catalog PR: ${open_pr_url}."
           fi
-          comment+=" Merge the Phase 1 catalog-info PR (onboard + org-scoped sync/distribute/settings TokenPolicy selectors), wait for vault-realizer, then check Phase 2 again (or wait for onboard-phase2-ready to retry)."
+          comment+=" Merge the Phase 1 catalog-info PR (consumer TokenPolicy + onboard-agent and org-scoped sync/distribute/settings selectors), wait for vault-realizer, then check Phase 2 again (or wait for onboard-phase2-ready to retry)."
           jq -n --arg body "${comment}" '{body:$body}' \
             | gh_host_write gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}/comments" -X POST --input -
         else
@@ -201,7 +201,7 @@ steps:
         echo "vault_token=" >> "${GITHUB_OUTPUT}"
         echo "::notice::Phase 2 aborted on host (${reason}); re-armed awaiting-catalog"
       }
-      # Full Phase 1: onboard + sync + distribute + settings selectors (not onboard alone).
+      # Onboard-agent + org-scoped sync/distribute/settings selectors.
       if ! python3 scripts/onboard_phase1_catalog_ready.py \
         --catalog-root "${CATALOG_ROOT}" \
         --org-key "${ORG_KEY}" \
@@ -394,7 +394,7 @@ Map each matching open PR to one inventory concern by repository (and title):
 
 | Concern | Allowlisted repo | Typical title contains | Phase |
 |---------|------------------|------------------------|-------|
-| catalog | `elastic/catalog-info` | `Add token policy` (consumer TokenPolicy + mapped org-scoped sync/distribute + settings selectors + **onboard agent TokenPolicy selector**) | 1 |
+| catalog | `elastic/catalog-info` | `Add token policy` (consumer TokenPolicy + onboard-agent and mapped org-scoped sync/distribute + settings selectors) | 1 |
 | catalog-settings-selector | `elastic/catalog-info` | `observability-github-settings token policy` / settings selector / allowlist | 1 (gap-fill) |
 | registration | `elastic/oblt-aw` | `Register` / `active repositories` | 2 |
 | settings | `elastic/observability-github-settings` | `branch protection` | 2 |
@@ -414,7 +414,7 @@ Then:
 
 **Read and follow** these docs in the workspace. They are the technical contract. Do **not** invent parallel steps.
 
-1. `docs/onboarding/registering-a-repository.md` — especially **Pull request inventory**, **Consumer secrets discovery**, **Automation contract**, **Steps** (including step **2e** and onboard TokenPolicy selector), and the TokenPolicy appendix.
+1. `docs/onboarding/registering-a-repository.md` — especially **Pull request inventory**, **Consumer secrets discovery**, **Automation contract**, **Steps** (including step **2e** org-scoped allowlists), and the TokenPolicy appendix.
 2. `docs/user-guide/onboard-a-repository.md` — two-phase UX and post-merge dashboard enablement to cite in the issue comment.
 
 Edit the checked-out trees named in the Automation contract (`repos/catalog-info`, `repos/observability-github-settings`, `repos/observability-github-secrets`, this repository root for `elastic/oblt-aw`, and `repos/consumer` for CODEOWNERS / Renovate in Phase 2). Settings stacks live under `resources/<settings-org>/branch-protections/<repo>/` (`docs`→`obs` until `orgs.json` has docs).
@@ -425,18 +425,18 @@ Follow registering-resources step **2e** in full, **and** add `elastic/<repo>` t
 
 In the catalog concern PR: (1) add the consumer TokenPolicy for `trigger-<org>-aw-*.yml@*`. (2) Map the registration org-key to the policy suffix — `obs`→`obs`, `security`→`security`, `docs`→`obs` (temporary). Ensure the consumer’s github-repository RRE lives under `resources/github/engineering/<backstage-org>/`. (3) Ensure these list `elastic/<repo>`:
 
+- `token-policy-oblt-aw-onboard-repository.yaml` (onboard agent; required so Phase 2 can open consumer CODEOWNERS / Renovate PRs)
 - `token-policy-oblt-aw-sync-control-plane-dashboard-<suffix>.yaml`
 - `token-policy-oblt-aw-distribute-client-workflow-<suffix>.yaml`
 - `token-policy-observability-github-settings-<suffix>.yaml`
-- `token-policy-oblt-aw-onboard-repository.yaml` (onboard agent; required so Phase 2 can open consumer PRs)
 
-Do **not** install or edit `token-policy-oblt-aw-onboard-phase2-ready.yaml` here. That policy is platform infrastructure for the `onboard-phase2-ready` schedule (separate catalog-info change). Phase 2 readiness validates **these Phase 1 selectors** on catalog-info `main` and a live Vault mint for the onboard agent — not the poller TokenPolicy.
+Do **not** install or edit `token-policy-oblt-aw-onboard-phase2-ready.yaml` here. That policy is platform infrastructure for the `onboard-phase2-ready` schedule (separate catalog-info change). Phase 2 readiness validates **these Phase 1 selectors** on catalog-info `main`, a **merged** Phase 1 catalog PR, and a live Vault mint that can access the consumer — not the poller TokenPolicy.
 
-(4) **Related issue (recommended on every catalog PR body)** — Every `create-pull-request` targeting `elastic/catalog-info` should include a line exactly like:
+(4) **Related issue (required on every catalog PR body)** — Every `create-pull-request` targeting `elastic/catalog-info` must include a line exactly like:
 
 `Related issue: https://github.com/elastic/oblt-aw/issues/<N>`
 
-where `<N>` is this onboard issue number (helps humans and reviewers).
+where `<N>` is this onboard issue number (Phase 2 auto-start binds to that link).
 
 Run `python .github/scripts/update-token-policy-obs-repositories/update_token_policy.py --org <suffix>` (or append sorted selector rows) for the org-scoped policies. For the onboard policy, append a selector row for `elastic/<repo>` when missing (keep existing platform and consumer selectors). Prefer folding into `temporary_id` `aw_catalog`; on retry use `aw_catalog_settings` when the open catalog PR lacks allowlist or onboard-selector coverage. Do **not** invent `-docs` policies or use `ALWAYS_INCLUDE_REPOS`. Never rely on a later weekly job or on `active-repositories.json` alone.
 

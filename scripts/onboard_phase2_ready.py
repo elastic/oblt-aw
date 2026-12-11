@@ -18,10 +18,10 @@
 
 Runs from ``.github/workflows/onboard-phase2-ready.yml`` in ``elastic/oblt-aw``.
 Only issues labeled ``oblt-aw/onboard/awaiting-catalog`` (armed when Phase 1
-opens the catalog-info PR) are considered. When Phase 1 selectors are on
-catalog-info default branch and Phase 2 is unchecked, check Phase 2,
-``repository_dispatch`` onboard, and remove the awaiting label. Vault
-readiness stays in the onboard host gate.
+opens the catalog-info PR) are considered. When org-scoped Phase 1 selectors
+are on catalog-info default branch, the Phase 1 catalog PR is merged, and
+Phase 2 is unchecked, check Phase 2, ``repository_dispatch`` onboard, and
+remove the awaiting label. Vault readiness stays in the onboard host gate.
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ from onboard_phase2_labels import (
     HOLD_LABEL,
     ONBOARD_LABEL,
     PHASE2_DISPATCH,
+    catalog_phase1_pr_merged,
     dispatch_event,
     gh_api,
     label_names,
@@ -203,6 +204,12 @@ def process_issue(
             ),
             False,
         )
+    merged, merge_detail = catalog_phase1_pr_merged(token, repository, number)
+    if not merged:
+        return (
+            f"#{number}: catalog not ready for {repository} ({merge_detail})",
+            False,
+        )
     try:
         new_body, changed = check_phase2_box(body)
     except ValueError:
@@ -215,7 +222,7 @@ def process_issue(
             (
                 f"#{number}: dry-run would "
                 f"{'check Phase 2 and ' if changed else ''}"
-                f"dispatch for {repository}"
+                f"dispatch for {repository} ({merge_detail})"
             ),
             True,
         )
@@ -252,11 +259,13 @@ def process_issue(
     try:
         if changed:
             comment = (
-                "Phase 1 TokenPolicy selectors are on catalog-info default branch "
-                f"for `{repository}`. Checking **Phase 2 — Remaining PRs** and "
-                "dispatching onboard. The onboard host still remints the "
-                "**onboard agent** TokenPolicy until that mint can access the "
-                "consumer (or aborts and unchecks Phase 2)."
+                "Phase 1 catalog-info PR is merged and TokenPolicy selectors "
+                f"(onboard-agent + org-scoped allowlists) are on catalog-info "
+                f"default branch for `{repository}` ({merge_detail}). Checking "
+                "**Phase 2 — Remaining PRs** and dispatching onboard. The "
+                "onboard host still remints the **onboard agent** TokenPolicy "
+                "until that mint can access the consumer (or aborts and "
+                "unchecks Phase 2)."
             )
             gh_api(
                 token,

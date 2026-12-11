@@ -58,6 +58,19 @@ def _write_all_policies(catalog: Path) -> None:
         )
 
 
+def _patch_catalog_merged(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    merged: bool = True,
+    detail: str = "catalog Phase 1 PR merged (https://example.test/pr/1)",
+) -> None:
+    monkeypatch.setattr(
+        mod,
+        "catalog_phase1_pr_merged",
+        lambda _token, _repo, _number: (merged, detail),
+    )
+
+
 def _open_issue(
     number: int,
     body: str,
@@ -161,6 +174,7 @@ def test_process_issue_dry_run_when_catalog_ready(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_all_policies(tmp_path)
+    _patch_catalog_merged(monkeypatch)
     body = (
         "### Repository\n"
         "elastic/example-repo\n"
@@ -187,6 +201,7 @@ def test_process_issue_skips_legacy_body_without_phase2_checkbox(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_all_policies(tmp_path)
+    _patch_catalog_merged(monkeypatch)
     body = (
         "### Repository\n"
         "elastic/example-repo\n"
@@ -211,6 +226,7 @@ def test_process_issue_skips_when_repository_changed_before_patch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_all_policies(tmp_path)
+    _patch_catalog_merged(monkeypatch)
     body = (
         "### Repository\n"
         "elastic/example-repo\n"
@@ -251,6 +267,7 @@ def test_process_issue_rolls_back_when_dispatch_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_all_policies(tmp_path)
+    _patch_catalog_merged(monkeypatch)
     body = (
         "### Repository\n"
         "elastic/example-repo\n"
@@ -332,6 +349,66 @@ def test_process_issue_skips_when_catalog_incomplete(
     )
     assert woke is False
     assert "catalog not ready" in status
+
+
+def test_process_issue_skips_when_catalog_pr_still_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_all_policies(tmp_path)
+    _patch_catalog_merged(
+        monkeypatch,
+        merged=False,
+        detail="catalog Phase 1 PR still open (https://example.test/pr/9)",
+    )
+    body = (
+        "### Repository\n"
+        "elastic/example-repo\n"
+        "### Organization key\n"
+        "obs\n"
+        "- [x] **Phase 1 — Catalog**\n"
+        "- [ ] **Phase 2 — Remaining PRs**\n"
+    )
+    _patch_fetch(monkeypatch, _open_issue(21, body))
+    status, woke = mod.process_issue(
+        "token",
+        "elastic/oblt-aw",
+        {"number": 21},
+        catalog_root=tmp_path,
+        event_type="oblt-aw-onboard-phase2",
+        dry_run=True,
+    )
+    assert woke is False
+    assert "catalog Phase 1 PR still open" in status
+
+
+def test_process_issue_skips_when_no_merged_catalog_pr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_all_policies(tmp_path)
+    _patch_catalog_merged(
+        monkeypatch,
+        merged=False,
+        detail="no merged catalog Phase 1 PR found",
+    )
+    body = (
+        "### Repository\n"
+        "elastic/example-repo\n"
+        "### Organization key\n"
+        "obs\n"
+        "- [x] **Phase 1 — Catalog**\n"
+        "- [ ] **Phase 2 — Remaining PRs**\n"
+    )
+    _patch_fetch(monkeypatch, _open_issue(22, body))
+    status, woke = mod.process_issue(
+        "token",
+        "elastic/oblt-aw",
+        {"number": 22},
+        catalog_root=tmp_path,
+        event_type="oblt-aw-onboard-phase2",
+        dry_run=True,
+    )
+    assert woke is False
+    assert "no merged catalog Phase 1 PR found" in status
 
 
 def test_process_issue_disarms_when_phase2_already_checked(

@@ -31,9 +31,11 @@ WATCH_DISPATCH = "oblt-aw-onboard-watch-catalog"
 PHASE2_DISPATCH = "oblt-aw-onboard-phase2"
 
 _RELATED_ISSUE_RE = re.compile(
-    r"Related issue:\s*https://github\.com/[^/\s]+/[^/\s]+/issues/(\d+)",
+    r"Related issue:\s*https://github\.com/elastic/oblt-aw/issues/(\d+)(?!\d)",
     re.IGNORECASE,
 )
+# owner/repo as a whole token (avoid example-repo matching example-repo-extra).
+_REPO_TOKEN_RE_TMPL = r"(?<![A-Za-z0-9._-]){repo}(?![A-Za-z0-9._-])"
 
 
 def gh_env(token: str) -> dict[str, str]:
@@ -126,6 +128,42 @@ def remove_label(token: str, repo_full: str, issue_number: int, label: str) -> b
     return True
 
 
+def _title_mentions_consumer(title: str, consumer_repo: str) -> bool:
+    """Return True when *title* contains *consumer_repo* as a full token."""
+    pattern = _REPO_TOKEN_RE_TMPL.format(repo=re.escape(consumer_repo))
+    return re.search(pattern, title) is not None
+
+
+def _body_related_to_issue(body: str, issue_number: int) -> bool:
+    """Return True when *body* links this *issue_number* on elastic/oblt-aw."""
+    match = _RELATED_ISSUE_RE.search(body)
+    return bool(match and int(match.group(1)) == issue_number)
+
+
+def _pick_catalog_onboard_pr(
+    items: list[object],
+    consumer_repo: str,
+    issue_number: int,
+) -> dict[str, object] | None:
+    """Pick a ``[oblt-aw][onboard]`` catalog PR bound to *consumer_repo* + issue."""
+    matches: list[dict[str, object]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "")
+        if not title.startswith("[oblt-aw][onboard]"):
+            continue
+        if not _title_mentions_consumer(title, consumer_repo):
+            continue
+        body = str(item.get("body") or "")
+        if not _body_related_to_issue(body, issue_number):
+            continue
+        matches.append(item)
+    if not matches:
+        return None
+    return matches[0]
+
+
 def find_open_catalog_onboard_pr(
     token: str, consumer_repo: str, issue_number: int
 ) -> dict[str, object] | None:
@@ -142,28 +180,59 @@ def find_open_catalog_onboard_pr(
     )
     if not isinstance(result, list):
         return None
-    related = f"Related issue: https://github.com/elastic/oblt-aw/issues/{issue_number}"
-    matches: list[dict[str, object]] = []
-    for item in result:
-        if not isinstance(item, dict):
-            continue
-        title = str(item.get("title") or "")
-        if not title.startswith("[oblt-aw][onboard]"):
-            continue
-        if consumer_repo not in title:
-            continue
-        matches.append(item)
-    if not matches:
+    return _pick_catalog_onboard_pr(result, consumer_repo, issue_number)
+
+
+def find_merged_catalog_onboard_pr(
+    token: str, consumer_repo: str, issue_number: int
+) -> dict[str, object] | None:
+    """Return a merged catalog-info Phase 1 onboard PR for *consumer_repo*."""
+    # Search is narrower than listing every closed PR on catalog-info.
+    query = (
+        "repo:elastic/catalog-info is:pr is:merged "
+        f'"[oblt-aw][onboard]" "{consumer_repo}"'
+    )
+    result = gh_api(
+        token,
+        "search/issues",
+        raw_fields={
+            "q": query,
+            "per_page": "20",
+            "sort": "updated",
+            "order": "desc",
+        },
+    )
+    if not isinstance(result, dict):
         return None
-    for item in matches:
-        body = str(item.get("body") or "")
-        if related in body or _RELATED_ISSUE_RE.search(body):
-            match = _RELATED_ISSUE_RE.search(body)
-            if match and int(match.group(1)) == issue_number:
-                return item
-            if related in body:
-                return item
-    return matches[0]
+    items = result.get("items")
+    if not isinstance(items, list):
+        return None
+    return _pick_catalog_onboard_pr(items, consumer_repo, issue_number)
+
+
+def catalog_phase1_pr_merged(
+    token: str, consumer_repo: str, issue_number: int
+) -> tuple[bool, str]:
+    """Return whether Phase 1 catalog PR is merged, plus a status reason."""
+    open_pr = find_open_catalog_onboard_pr(token, consumer_repo, issue_number)
+    if open_pr is not None:
+        pr_url = str(open_pr.get("html_url") or open_pr.get("url") or "")
+        detail = (
+            f"catalog Phase 1 PR still open ({pr_url})"
+            if pr_url
+            else ("catalog Phase 1 PR still open")
+        )
+        return False, detail
+    merged = find_merged_catalog_onboard_pr(token, consumer_repo, issue_number)
+    if merged is None:
+        return False, "no merged catalog Phase 1 PR found"
+    pr_url = str(merged.get("html_url") or merged.get("url") or "")
+    detail = (
+        f"catalog Phase 1 PR merged ({pr_url})"
+        if pr_url
+        else ("catalog Phase 1 PR merged")
+    )
+    return True, detail
 
 
 def dispatch_event(
