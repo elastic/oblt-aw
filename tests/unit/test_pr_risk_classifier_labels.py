@@ -127,6 +127,32 @@ class TestParseVerdictBlock:
         )
         assert parse_verdict_block(body) is None
 
+    def test_rejects_conflicting_complete_blocks(self) -> None:
+        body = (
+            f"{VERDICT_START}\n"
+            "risk: low\n"
+            "label_eligible: true\n"
+            f"{VERDICT_END}\n"
+            f"{VERDICT_START}\n"
+            "risk: high\n"
+            "label_eligible: false\n"
+            f"{VERDICT_END}\n"
+        )
+        assert parse_verdict_block(body) is None
+
+    def test_rejects_mixed_delimiter_complete_blocks(self) -> None:
+        body = (
+            f"{VERDICT_START}\n"
+            "risk: low\n"
+            "label_eligible: true\n"
+            f"{VERDICT_END}\n"
+            "<!-- pr-risk-classifier:verdict -->\n"
+            "risk: high\n"
+            "label_eligible: false\n"
+            "<!-- /pr-risk-classifier:verdict -->\n"
+        )
+        assert parse_verdict_block(body) is None
+
     def test_html_markers_stripped_outside_fence_fail_parse(self) -> None:
         published = simulate_add_comment_sanitizer(
             _verdict_body(html_markers=True)["body"]

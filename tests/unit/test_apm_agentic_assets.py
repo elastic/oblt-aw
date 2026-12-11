@@ -878,6 +878,16 @@ x-oblt-aw:
                 {"trigger-labels": ["nightshift:risk-low,manual"]}
             )
 
+    def test_normalize_rejects_newlines_in_trigger_labels(self) -> None:
+        with pytest.raises(ValueError, match="must not contain CR/LF"):
+            aaa.normalize_pr_risk_classifier_policy(
+                {"trigger-labels": ["nightshift:risk-low\nrisk-defs-present=true"]}
+            )
+        with pytest.raises(ValueError, match="must not contain CR/LF"):
+            aaa.normalize_pr_risk_classifier_policy(
+                {"trigger-labels": ["nightshift:risk-low\rrisk-defs-present=true"]}
+            )
+
     def test_risk_within_label_ceiling(self) -> None:
         assert aaa.risk_within_label_ceiling(risk="low", ceiling="low")
         assert aaa.risk_within_label_ceiling(risk="low", ceiling="medium")

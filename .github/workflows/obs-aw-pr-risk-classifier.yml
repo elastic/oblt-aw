@@ -438,21 +438,27 @@ jobs:
           VERDICT_END_HTML = "<!-- /pr-risk-classifier:verdict -->"
           HIGHEST_MARKER = "<!-- obs-aw-pr-risk-classifier:highest-default -->"
 
-          def _extract_block(body: str, start: str, end: str):
-              if start not in body:
-                  return None
-              begin = body.find(start)
-              finish = body.find(end, begin + len(start))
-              if finish < 0:
-                  return None
-              return body[begin + len(start) : finish]
+          def _iter_blocks(body: str, start: str, end: str):
+              blocks = []
+              pos = 0
+              while True:
+                  begin = body.find(start, pos)
+                  if begin < 0:
+                      break
+                  finish = body.find(end, begin + len(start))
+                  if finish < 0:
+                      break
+                  blocks.append(body[begin + len(start) : finish])
+                  pos = finish + len(end)
+              return blocks
 
           def parse_verdict_block(body: str):
-              block = _extract_block(body, VERDICT_START, VERDICT_END)
-              if block is None:
-                  block = _extract_block(body, VERDICT_START_HTML, VERDICT_END_HTML)
-              if block is None:
+              # Exactly one complete block across both delimiter formats.
+              dash = _iter_blocks(body, VERDICT_START, VERDICT_END)
+              html = _iter_blocks(body, VERDICT_START_HTML, VERDICT_END_HTML)
+              if len(dash) + len(html) != 1:
                   return None
+              block = dash[0] if dash else html[0]
               # Count every key (including invalid values); reject unknowns.
               risks = re.findall(r"(?im)^risk:\s*(\S+)\s*$", block)
               eligibles = re.findall(

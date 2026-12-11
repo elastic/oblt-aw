@@ -583,11 +583,20 @@ def parse_verdict_comment(body: str) -> dict[str, Any] | None:
     markers_present = {marker: marker in body for marker in COMMENT_MARKERS}
     if not all(markers_present.values()):
         return None
-    start = body.find(VERDICT_MARKER)
-    end = body.find(VERDICT_END_MARKER, start + len(VERDICT_MARKER))
-    if start < 0 or end < 0:
+    blocks: list[str] = []
+    pos = 0
+    while True:
+        start = body.find(VERDICT_MARKER, pos)
+        if start < 0:
+            break
+        end = body.find(VERDICT_END_MARKER, start + len(VERDICT_MARKER))
+        if end < 0:
+            break
+        blocks.append(body[start + len(VERDICT_MARKER) : end])
+        pos = end + len(VERDICT_END_MARKER)
+    if len(blocks) != 1:
         return None
-    block = body[start + len(VERDICT_MARKER) : end]
+    block = blocks[0]
     risks = re.findall(r"(?im)^risk:\s*(\S+)\s*$", block)
     eligibles = re.findall(r"(?im)^label_eligible:\s*(\S+)\s*$", block)
     if len(risks) != 1 or len(eligibles) != 1:

@@ -96,32 +96,39 @@ def simulate_add_comment_sanitizer(body: str) -> str:
     return rebuilt
 
 
-def _extract_verdict_block(body: str, start: str, end: str) -> str | None:
-    if start not in body:
-        return None
-    begin = body.find(start)
-    finish = body.find(end, begin + len(start))
-    if finish < 0:
-        return None
-    return body[begin + len(start) : finish]
+def _iter_complete_blocks(body: str, start: str, end: str) -> list[str]:
+    """Return every complete start/end delimited inner block (non-overlapping)."""
+    blocks: list[str] = []
+    pos = 0
+    while True:
+        begin = body.find(start, pos)
+        if begin < 0:
+            break
+        finish = body.find(end, begin + len(start))
+        if finish < 0:
+            break
+        blocks.append(body[begin + len(start) : finish])
+        pos = finish + len(end)
+    return blocks
 
 
 def parse_verdict_block(body: str) -> ParsedVerdict | None:
     """
     Parse one bounded ``pr-risk-classifier:verdict`` block.
 
-    Prefers sanitizer-stable ``---…---`` delimiters, then legacy HTML markers.
-    Requires exactly one ``risk`` and one ``label_eligible`` line inside the
-    markers. Duplicate or conflicting fields are rejected (no first-match win).
+    Accepts sanitizer-stable ``---…---`` delimiters or legacy HTML markers.
+    Requires exactly one complete block across both delimiter formats, and
+    exactly one ``risk`` and one ``label_eligible`` line inside that block.
+    Duplicate or conflicting fields/blocks are rejected (no first-match win).
     Returns ``None`` when the block is missing, incomplete, or ambiguous.
     """
     if not isinstance(body, str):
         return None
-    block = _extract_verdict_block(body, VERDICT_START, VERDICT_END)
-    if block is None:
-        block = _extract_verdict_block(body, VERDICT_START_HTML, VERDICT_END_HTML)
-    if block is None:
+    dash_blocks = _iter_complete_blocks(body, VERDICT_START, VERDICT_END)
+    html_blocks = _iter_complete_blocks(body, VERDICT_START_HTML, VERDICT_END_HTML)
+    if len(dash_blocks) + len(html_blocks) != 1:
         return None
+    block = dash_blocks[0] if dash_blocks else html_blocks[0]
     # Count every key occurrence (including invalid values) — reject unknowns
     # and duplicates rather than ignoring non-enum lines.
     risks = re.findall(r"(?im)^risk:\s*(\S+)\s*$", block)

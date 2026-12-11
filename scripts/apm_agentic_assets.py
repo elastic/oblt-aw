@@ -1139,6 +1139,13 @@ def normalize_pr_risk_classifier_policy(raw: Any) -> dict[str, Any]:
                     f"(got {item!r}); commas break the classification-labels "
                     "transport"
                 )
+            if "\n" in item or "\r" in item:
+                raise ValueError(
+                    "workflows.pr-risk-classifier.policy.trigger-labels "
+                    "entries must not contain CR/LF "
+                    f"(got {item!r}); newlines break the GITHUB_OUTPUT "
+                    "classification-labels write"
+                )
         trigger_labels = _as_string_list(labels_raw)
     else:
         trigger_labels = list(defaults["trigger-labels"])

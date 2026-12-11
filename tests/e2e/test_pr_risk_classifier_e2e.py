@@ -497,6 +497,18 @@ def test_parse_verdict_comment_rejects_outside_block_fields() -> None:
     assert parsed["label_eligible"] is True
 
 
+def test_parse_verdict_comment_rejects_conflicting_blocks() -> None:
+    body = (
+        f"{harness.VERDICT_MARKER}\n"
+        "risk: low\nlabel_eligible: true\n"
+        f"{harness.VERDICT_END_MARKER}\n"
+        f"{harness.VERDICT_MARKER}\n"
+        "risk: high\nlabel_eligible: false\n"
+        f"{harness.VERDICT_END_MARKER}\n"
+    )
+    assert harness.parse_verdict_comment(body) is None
+
+
 # --- oracle ---------------------------------------------------------------
 
 
