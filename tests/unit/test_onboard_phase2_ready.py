@@ -43,14 +43,20 @@ def _labels(*names: str) -> list[dict[str, str]]:
     return [{"name": name} for name in names]
 
 
-def _write_all_policies(catalog: Path) -> None:
+def _write_all_policies(catalog: Path, org_key: str = "obs") -> None:
+    """Write Phase 1 TokenPolicy stubs for *org_key* (onboard + framework suffixes)."""
+    from onboard_org_suffix import onboard_framework_suffix, onboard_org_suffix
+
+    onboard = onboard_org_suffix(org_key)
+    framework = onboard_framework_suffix(org_key)
+    assert onboard is not None and framework is not None
     policies = catalog / "resources/github-token-policies"
     policies.mkdir(parents=True, exist_ok=True)
     for name in (
-        "token-policy-oblt-aw-onboard-repository-obs.yaml",
-        "token-policy-oblt-aw-sync-control-plane-dashboard-obs.yaml",
-        "token-policy-oblt-aw-distribute-client-workflow-obs.yaml",
-        "token-policy-observability-github-settings-obs.yaml",
+        f"token-policy-oblt-aw-onboard-repository-{onboard}.yaml",
+        f"token-policy-oblt-aw-sync-control-plane-dashboard-{framework}.yaml",
+        f"token-policy-oblt-aw-distribute-client-workflow-{framework}.yaml",
+        f"token-policy-observability-github-settings-{framework}.yaml",
     ):
         (policies / name).write_text(
             "spec:\n  implementation:\n    kind: TokenPolicy\n" + _SELECTOR,
@@ -440,3 +446,77 @@ def test_process_issue_disarms_when_phase2_already_checked(
     assert woke is False
     assert "disarmed" in status
     assert removed == [f"8:{_AWAITING}"]
+
+
+@pytest.mark.parametrize(
+    ("org_key", "expected_event"),
+    [
+        ("docs", "oblt-aw-onboard-docs"),
+        ("obs", "oblt-aw-onboard-obs"),
+        ("security", "oblt-aw-onboard-security"),
+    ],
+)
+def test_process_issue_derives_event_type_from_org_key(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    org_key: str,
+    expected_event: str,
+) -> None:
+    """event_type=None must dispatch the org-derived lock event before disarm."""
+    _write_all_policies(tmp_path, org_key)
+    _patch_catalog_merged(monkeypatch)
+    body = (
+        "### Repository\n"
+        "elastic/example-repo\n"
+        "### Organization key\n"
+        f"{org_key}\n"
+        "- [x] **Phase 1 — Catalog**\n"
+        "- [ ] **Phase 2 — Remaining PRs**\n"
+    )
+    issue = _open_issue(101, body)
+    _patch_fetch(monkeypatch, issue)
+    dispatch_calls: list[tuple[str, int]] = []
+    removed: list[str] = []
+
+    def fake_api(
+        _token: str,
+        endpoint: str,
+        *,
+        method: str = "GET",
+        raw_fields: dict[str, str] | None = None,
+        json_body: dict[str, object] | None = None,
+    ) -> object:
+        del raw_fields
+        if method == "PATCH" and json_body is not None:
+            new_body = str(json_body.get("body") or "")
+            issue["body"] = new_body
+            return {"body": new_body}
+        if endpoint.endswith("/comments"):
+            return {"id": 1}
+        return {}
+
+    def fake_dispatch(
+        _token: str, _repo: str, event_type: str, issue_number: int
+    ) -> None:
+        dispatch_calls.append((event_type, issue_number))
+
+    def fake_remove(_token: str, _repo: str, number: int, label: str) -> bool:
+        removed.append(f"{number}:{label}")
+        return True
+
+    monkeypatch.setattr(mod, "gh_api", fake_api)
+    monkeypatch.setattr(mod, "dispatch_event", fake_dispatch)
+    monkeypatch.setattr(mod, "remove_label", fake_remove)
+    status, woke = mod.process_issue(
+        "token",
+        "elastic/oblt-aw",
+        {"number": 101},
+        catalog_root=tmp_path,
+        event_type=None,
+        dry_run=False,
+    )
+    assert woke is True
+    assert "checked+dispatched" in status
+    assert "disarmed" in status
+    assert dispatch_calls == [(expected_event, 101)]
+    assert removed == [f"101:{_AWAITING}"]
