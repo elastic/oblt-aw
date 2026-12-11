@@ -310,11 +310,24 @@ def _fake_gh_squash_script(
           exit 0
         fi
         """
+    pr_view_json = (
+        "{"
+        '"title":"Sync main into staging",'
+        '"baseRefName":"staging",'
+        '"headRefName":"sync/main-into-staging",'
+        f'"author":{{"login":"{_PR_AUTHOR}"}},'
+        '"labels":[{"name":"oblt-aw/ai/merge-ready"}]'
+        "}"
+    )
     return f"""\
         #!/usr/bin/env bash
         set -euo pipefail
         if [[ "$*" == *"--jq"* && "$*" == *".head.sha"* ]]; then
           printf '%s\\n' {head_sha}
+          exit 0
+        fi
+        if [[ "${{1:-}}" == "pr" && "${{2:-}}" == "view" && "$*" == *"--json"* ]]; then
+          printf '%s\\n' {shlex.quote(pr_view_json)}
           exit 0
         fi
         {labels_block}
@@ -339,6 +352,256 @@ def test_squash_merge_at_sha_binds_expected_sha(tmp_path: pathlib.Path) -> None:
     result = _bash_merge(_squash(), env=env)
     assert result.returncode == 0, result.stderr
     assert "MERGE_RESULT=merged" in result.stdout
+
+
+def test_merge_at_sha_passes_configured_merge_method(tmp_path: pathlib.Path) -> None:
+    """Optional 5th arg must reach gh api -f merge_method=."""
+    seen = tmp_path / "merge-args.txt"
+    reviews = _approved_reviews_json(head_sha=_VALID_SHA)
+    timeline = (
+        '[{"event":"labeled","label":{"name":"oblt-aw/ai/merge-ready"},'
+        '"actor":{"login":"' + _APPROVER + '"}}]'
+    )
+    script = textwrap.dedent(
+        """\
+        #!/usr/bin/env bash
+        set -euo pipefail
+        if [[ "$*" == *"--jq"* && "$*" == *".head.sha"* ]]; then
+          printf '%s\\n' __HEAD_SHA__
+          exit 0
+        fi
+        if [[ "$*" == *"--jq"* && "$*" == *".labels"* ]]; then
+          printf '%s\\n' __LABELS__
+          exit 0
+        fi
+        if [[ "${1:-}" == "api" && "${2:-}" == *"/reviews"* ]]; then
+          printf '%s\\n' __REVIEWS__
+          exit 0
+        fi
+        if [[ "$*" == *"/timeline"* ]]; then
+          printf '%s\\n' __TIMELINE__
+          exit 0
+        fi
+        if [[ "$*" == *"pulls/"*"/merge"* ]]; then
+          printf '%s\\n' "$*" > __SEEN__
+          if [[ "$*" != *"merge_method=merge"* ]]; then
+            echo "expected merge_method=merge; got: $*" >&2
+            exit 2
+          fi
+          if [[ "$*" != *"sha=__HEAD_SHA__"* ]]; then
+            echo "merge must bind asserted sha; got: $*" >&2
+            exit 2
+          fi
+          echo '{"merged":true}'
+          exit 0
+        fi
+        echo "unexpected gh args: $*" >&2
+        exit 99
+        """
+    )
+    script = (
+        script.replace("__HEAD_SHA__", _VALID_SHA)
+        .replace("__LABELS__", shlex.quote(_MERGE_READY_LABELS_JQ))
+        .replace("__REVIEWS__", shlex.quote(reviews))
+        .replace("__TIMELINE__", shlex.quote(timeline))
+        .replace("__SEEN__", shlex.quote(str(seen)))
+    )
+    env = _install_fake_gh(tmp_path, script)
+    result = _bash_merge(f"{_squash()} merge", env=env)
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "MERGE_RESULT=merged" in result.stdout
+    assert "merge_method=merge" in seen.read_text(encoding="utf-8")
+
+
+def test_merge_at_sha_rejects_invalid_merge_method(tmp_path: pathlib.Path) -> None:
+    env = _install_fake_gh(
+        tmp_path,
+        _fake_gh_squash_script(head_sha=_VALID_SHA, allow_merge=False),
+    )
+    result = _bash_merge(f"{_squash()} fast-forward", env=env)
+    assert result.returncode == 1
+    assert "MERGE_RESULT=merge_failed" in result.stdout
+    assert "Invalid merge method" in result.stderr
+
+
+def test_merge_at_sha_reresolves_method_from_live_policy(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Unchanged head + label rule: live resolve must override verify squash hint."""
+    import json
+
+    seen = tmp_path / "merge-args.txt"
+    policy = {
+        "merge-method": {
+            "default": "squash",
+            "rules": [
+                {
+                    "when": {"trigger-labels": ["oblt-aw/ai/merge-ready"]},
+                    "method": "merge",
+                }
+            ],
+        }
+    }
+    reviews = _approved_reviews_json(head_sha=_VALID_SHA)
+    timeline = (
+        '[{"event":"labeled","label":{"name":"oblt-aw/ai/merge-ready"},'
+        '"actor":{"login":"' + _APPROVER + '"}}]'
+    )
+    pr_view = json.dumps(
+        {
+            "title": "Bump left-pad",
+            "baseRefName": "main",
+            "headRefName": "dependabot/npm_and_yarn/left-pad-1.0.0",
+            "author": {"login": _PR_AUTHOR},
+            "labels": [{"name": "oblt-aw/ai/merge-ready"}],
+        }
+    )
+    script = textwrap.dedent(
+        """\
+        #!/usr/bin/env bash
+        set -euo pipefail
+        if [[ "$*" == *"--jq"* && "$*" == *".head.sha"* ]]; then
+          printf '%s\\n' __HEAD_SHA__
+          exit 0
+        fi
+        if [[ "${1:-}" == "pr" && "${2:-}" == "view" && "$*" == *"--json"* ]]; then
+          printf '%s\\n' __PR_VIEW__
+          exit 0
+        fi
+        if [[ "$*" == *"--jq"* && "$*" == *".labels"* ]]; then
+          printf '%s\\n' __LABELS__
+          exit 0
+        fi
+        if [[ "${1:-}" == "api" && "${2:-}" == *"/reviews"* ]]; then
+          printf '%s\\n' __REVIEWS__
+          exit 0
+        fi
+        if [[ "$*" == *"/timeline"* ]]; then
+          printf '%s\\n' __TIMELINE__
+          exit 0
+        fi
+        if [[ "$*" == *"pulls/"*"/merge"* ]]; then
+          printf '%s\\n' "$*" > __SEEN__
+          if [[ "$*" != *"merge_method=merge"* ]]; then
+            echo "expected live merge_method=merge; got: $*" >&2
+            exit 2
+          fi
+          echo '{"merged":true}'
+          exit 0
+        fi
+        echo "unexpected gh args: $*" >&2
+        exit 99
+        """
+    )
+    script = (
+        script.replace("__HEAD_SHA__", _VALID_SHA)
+        .replace("__PR_VIEW__", shlex.quote(pr_view))
+        .replace("__LABELS__", shlex.quote(_MERGE_READY_LABELS_JQ))
+        .replace("__REVIEWS__", shlex.quote(reviews))
+        .replace("__TIMELINE__", shlex.quote(timeline))
+        .replace("__SEEN__", shlex.quote(str(seen)))
+    )
+    env = _install_fake_gh(tmp_path, script)
+    env["AUTOMERGE_POLICY_JSON"] = json.dumps(policy)
+    env["AUTOMERGE_RESOLVE_MERGE_METHOD_CLI"] = str(
+        ROOT / "scripts" / "resolve_merge_method_cli.py"
+    )
+    env["PYTHONPATH"] = str(ROOT / "scripts")
+    # Verify-time hint was squash; live label rule must select merge.
+    result = _bash_merge(f"{_squash()} squash", env=env)
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "MERGE_RESULT=merged" in result.stdout
+    assert "merge_method=merge" in seen.read_text(encoding="utf-8")
+    assert "Re-resolved merge method 'merge'" in result.stderr
+
+
+def test_merge_at_sha_reresolves_normalizes_app_author_login(
+    tmp_path: pathlib.Path,
+) -> None:
+    """GraphQL app/<slug> from gh pr view must match REST …[bot] author rules."""
+    import json
+
+    seen = tmp_path / "merge-args.txt"
+    policy = {
+        "merge-method": {
+            "default": "squash",
+            "rules": [
+                {
+                    "when": {"authors": ["github-actions[bot]"]},
+                    "method": "merge",
+                }
+            ],
+        }
+    }
+    reviews = _approved_reviews_json(head_sha=_VALID_SHA)
+    timeline = (
+        '[{"event":"labeled","label":{"name":"oblt-aw/ai/merge-ready"},'
+        '"actor":{"login":"' + _APPROVER + '"}}]'
+    )
+    pr_view = json.dumps(
+        {
+            "title": "Sync main into staging",
+            "baseRefName": "staging",
+            "headRefName": "sync/main-into-staging",
+            "author": {"login": "app/github-actions"},
+            "labels": [{"name": "oblt-aw/ai/merge-ready"}],
+        }
+    )
+    script = textwrap.dedent(
+        """\
+        #!/usr/bin/env bash
+        set -euo pipefail
+        if [[ "$*" == *"--jq"* && "$*" == *".head.sha"* ]]; then
+          printf '%s\\n' __HEAD_SHA__
+          exit 0
+        fi
+        if [[ "${1:-}" == "pr" && "${2:-}" == "view" && "$*" == *"--json"* ]]; then
+          printf '%s\\n' __PR_VIEW__
+          exit 0
+        fi
+        if [[ "$*" == *"--jq"* && "$*" == *".labels"* ]]; then
+          printf '%s\\n' __LABELS__
+          exit 0
+        fi
+        if [[ "${1:-}" == "api" && "${2:-}" == *"/reviews"* ]]; then
+          printf '%s\\n' __REVIEWS__
+          exit 0
+        fi
+        if [[ "$*" == *"/timeline"* ]]; then
+          printf '%s\\n' __TIMELINE__
+          exit 0
+        fi
+        if [[ "$*" == *"pulls/"*"/merge"* ]]; then
+          printf '%s\\n' "$*" > __SEEN__
+          if [[ "$*" != *"merge_method=merge"* ]]; then
+            echo "expected merge_method=merge after app/ author norm; got: $*" >&2
+            exit 2
+          fi
+          echo '{"merged":true}'
+          exit 0
+        fi
+        echo "unexpected gh args: $*" >&2
+        exit 99
+        """
+    )
+    script = (
+        script.replace("__HEAD_SHA__", _VALID_SHA)
+        .replace("__PR_VIEW__", shlex.quote(pr_view))
+        .replace("__LABELS__", shlex.quote(_MERGE_READY_LABELS_JQ))
+        .replace("__REVIEWS__", shlex.quote(reviews))
+        .replace("__TIMELINE__", shlex.quote(timeline))
+        .replace("__SEEN__", shlex.quote(str(seen)))
+    )
+    env = _install_fake_gh(tmp_path, script)
+    env["AUTOMERGE_POLICY_JSON"] = json.dumps(policy)
+    env["AUTOMERGE_RESOLVE_MERGE_METHOD_CLI"] = str(
+        ROOT / "scripts" / "resolve_merge_method_cli.py"
+    )
+    env["PYTHONPATH"] = str(ROOT / "scripts")
+    result = _bash_merge(f"{_squash()} squash", env=env)
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "MERGE_RESULT=merged" in result.stdout
+    assert "merge_method=merge" in seen.read_text(encoding="utf-8")
 
 
 def test_squash_merge_at_sha_rejects_head_drift(tmp_path: pathlib.Path) -> None:

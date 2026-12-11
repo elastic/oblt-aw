@@ -620,6 +620,7 @@ x-oblt-aw:
         }
         assert "label-actors" not in policy
         assert policy["allowed-days-of-week"] == []
+        assert policy["merge-method"] == {"default": "squash", "rules": []}
         text = aaa.format_automerge_policy_instructions(policy)
         assert "Effective Automerge Policy" in text
         assert "nightshift:risk-low" in text
@@ -629,6 +630,8 @@ x-oblt-aw:
         assert "all UTC weekdays" in text
         assert "Do **not** withhold approval" in text
         assert "merge-only" in text
+        assert "`squash`" in text
+        assert "none; always default" in text
 
     def test_normalize_automerge_policy_paths_fail_closed(self) -> None:
         with pytest.raises(TypeError, match="paths must be a mapping"):
@@ -712,6 +715,186 @@ x-oblt-aw:
     def test_normalize_automerge_policy_rejects_unknown_weekday(self) -> None:
         with pytest.raises(ValueError, match="unknown weekday"):
             aaa.normalize_automerge_policy({"allowed-days-of-week": ["monady"]})
+
+    def test_normalize_automerge_policy_merge_method(self) -> None:
+        policy = aaa.normalize_automerge_policy(
+            {
+                "merge-method": {
+                    "default": "squash",
+                    "rules": [
+                        {
+                            "when": {
+                                "base-branch": "^staging$",
+                                "head-branch": "^sync/main-into-staging",
+                            },
+                            "method": "merge",
+                        }
+                    ],
+                }
+            }
+        )
+        assert policy["merge-method"]["default"] == "squash"
+        assert policy["merge-method"]["rules"] == [
+            {
+                "when": {
+                    "base-branch": "^staging$",
+                    "head-branch": "^sync/main-into-staging",
+                },
+                "method": "merge",
+            }
+        ]
+        text = aaa.format_automerge_policy_instructions(policy)
+        assert "1 rule(s); first match wins" in text
+
+    def test_normalize_automerge_policy_merge_method_fail_closed(self) -> None:
+        with pytest.raises(ValueError, match="merge-method.default"):
+            aaa.normalize_automerge_policy({"merge-method": {"default": "ff"}})
+        with pytest.raises(ValueError, match="at least one matcher"):
+            aaa.normalize_automerge_policy(
+                {"merge-method": {"rules": [{"when": {}, "method": "merge"}]}}
+            )
+        with pytest.raises(ValueError, match="not a valid regex"):
+            aaa.normalize_automerge_policy(
+                {
+                    "merge-method": {
+                        "rules": [{"when": {"base-branch": "("}, "method": "merge"}]
+                    }
+                }
+            )
+        with pytest.raises(ValueError, match="JavaScript RegExp-compatible"):
+            aaa.normalize_automerge_policy(
+                {
+                    "merge-method": {
+                        "rules": [
+                            {
+                                "when": {"head-branch": r"\Async/main-into-staging\Z"},
+                                "method": "merge",
+                            }
+                        ]
+                    }
+                }
+            )
+
+    def test_resolve_merge_method_first_match_and_default(self) -> None:
+        policy = aaa.normalize_automerge_policy(
+            {
+                "merge-method": {
+                    "default": "squash",
+                    "rules": [
+                        {
+                            "when": {
+                                "base-branch": "^staging$",
+                                "head-branch": "^sync/main-into-staging",
+                            },
+                            "method": "merge",
+                        },
+                        {
+                            "when": {"trigger-labels": ["oblt-aw/ai/merge-ready"]},
+                            "method": "rebase",
+                        },
+                    ],
+                }
+            }
+        )
+        assert (
+            aaa.resolve_merge_method(
+                policy,
+                base_branch="staging",
+                head_branch="sync/main-into-staging",
+                title="Sync",
+                author_login="bot",
+                label_names=["oblt-aw/ai/merge-ready"],
+            )
+            == "merge"
+        )
+        assert (
+            aaa.resolve_merge_method(
+                policy,
+                base_branch="main",
+                head_branch="dependabot/x",
+                title="Bump",
+                author_login="dependabot[bot]",
+                label_names=["oblt-aw/ai/merge-ready"],
+            )
+            == "rebase"
+        )
+        assert (
+            aaa.resolve_merge_method(
+                policy,
+                base_branch="main",
+                head_branch="feature/x",
+                title="Feature",
+                author_login="alice",
+                label_names=["unrelated"],
+            )
+            == "squash"
+        )
+
+    def test_resolve_merge_method_word_class_matches_js_ascii(self) -> None:
+        """Python ``\\w`` is Unicode by default; live resolve must match JS ASCII."""
+        policy = aaa.normalize_automerge_policy(
+            {
+                "merge-method": {
+                    "default": "merge",
+                    "rules": [
+                        {
+                            "when": {"head-branch": r"^sync/\w+$"},
+                            "method": "squash",
+                        }
+                    ],
+                }
+            }
+        )
+        assert (
+            aaa.resolve_merge_method(
+                policy,
+                base_branch="staging",
+                head_branch="sync/main",
+                title="Sync",
+                author_login="bot",
+                label_names=[],
+            )
+            == "squash"
+        )
+        # ``été`` is word chars in Unicode Python re, not in JS RegExp ASCII ``\\w``.
+        assert (
+            aaa.resolve_merge_method(
+                policy,
+                base_branch="staging",
+                head_branch="sync/été",
+                title="Sync",
+                author_login="bot",
+                label_names=[],
+            )
+            == "merge"
+        )
+
+    def test_resolve_merge_method_whitespace_matches_js_nbsp(self) -> None:
+        """JS ``\\s`` matches NBSP; live resolve must not use ASCII-only ``\\s``."""
+        policy = aaa.normalize_automerge_policy(
+            {
+                "merge-method": {
+                    "default": "squash",
+                    "rules": [
+                        {
+                            "when": {"title": r"^chore:\s*sync main"},
+                            "method": "merge",
+                        }
+                    ],
+                }
+            }
+        )
+        assert (
+            aaa.resolve_merge_method(
+                policy,
+                base_branch="main",
+                head_branch="sync/main",
+                title="chore:\u00a0sync main",
+                author_login="bot",
+                label_names=[],
+            )
+            == "merge"
+        )
 
     def test_resolve_dependency_review_policy_from_apm(
         self, repo: pathlib.Path

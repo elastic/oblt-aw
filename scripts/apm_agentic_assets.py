@@ -41,6 +41,7 @@ Precedence within the org block for the running ``org-key``:
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -560,7 +561,20 @@ _AUTOMERGE_POLICY_KNOWN_KEYS = frozenset(
         "authors",
         "forks",
         "label-actors",
+        "merge-method",
         "paths",
+        "trigger-labels",
+    }
+)
+
+_AUTOMERGE_MERGE_METHODS = frozenset({"merge", "rebase", "squash"})
+_AUTOMERGE_MERGE_METHOD_KNOWN_KEYS = frozenset({"default", "rules"})
+_AUTOMERGE_MERGE_METHOD_WHEN_KEYS = frozenset(
+    {
+        "authors",
+        "base-branch",
+        "head-branch",
+        "title",
         "trigger-labels",
     }
 )
@@ -604,6 +618,11 @@ def default_automerge_policy() -> dict[str, Any]:
         },
         # Empty means unrestricted (all UTC weekdays).
         "allowed-days-of-week": [],
+        # Squash remains the product default; empty rules → always default.
+        "merge-method": {
+            "default": "squash",
+            "rules": [],
+        },
     }
 
 
@@ -715,6 +734,248 @@ def _normalize_allowed_days_of_week(raw: Any, *, present: bool) -> list[str]:
     return out
 
 
+def _assert_merge_method_value(value: Any, *, field_name: str) -> str:
+    if not isinstance(value, str):
+        raise TypeError(
+            f"{field_name} must be one of merge, rebase, squash; "
+            f"got {type(value).__name__}"
+        )
+    method = value.strip()
+    if method not in _AUTOMERGE_MERGE_METHODS:
+        raise ValueError(
+            f"{field_name} must be one of merge, rebase, squash; got {value.strip()!r}"
+        )
+    return method
+
+
+# Patterns that Python ``re`` accepts but JavaScript ``RegExp`` treats differently
+# (or rejects). Runtime matching is JavaScript; reject these at normalize time.
+_JS_INCOMPATIBLE_REGEX = re.compile(
+    r"(?<!\\)(?:\\\\)*\\[AZz]"  # \A \Z \z (Python string anchors)
+    r"|\(\?P<"  # Python named groups
+    r"|\(\?#"  # Python regex comments
+    r"|\(\?\("  # Python conditionals
+)
+
+
+def _assert_js_compatible_regex(pattern: str, *, field_name: str) -> None:
+    """Reject Python-only regex constructs; matchers run as JavaScript RegExp."""
+    if _JS_INCOMPATIBLE_REGEX.search(pattern):
+        raise ValueError(
+            f"{field_name} must use a JavaScript RegExp-compatible subset "
+            f"(rejecting \\A/\\Z/\\z, (?P<…>), (?#…), and (?(…)); got {pattern!r})"
+        )
+
+
+def _expand_js_ascii_shorthands(pattern: str) -> str:
+    """Map JS-ASCII ``\\w``/``\\d`` (and inverses) to classes; leave ``\\s`` Unicode.
+
+    JavaScript ``RegExp`` treats ``\\w``/``\\d`` as ASCII and ``\\s`` as Unicode
+    whitespace (including NBSP). Python ``re.ASCII`` forces all three to ASCII,
+    so expand only the word/digit shorthands and search without that flag.
+    """
+    out: list[str] = []
+    i = 0
+    while i < len(pattern):
+        char = pattern[i]
+        if char == "\\" and i + 1 < len(pattern):
+            nxt = pattern[i + 1]
+            if nxt == "w":
+                out.append("[A-Za-z0-9_]")
+                i += 2
+                continue
+            if nxt == "W":
+                out.append("[^A-Za-z0-9_]")
+                i += 2
+                continue
+            if nxt == "d":
+                out.append("[0-9]")
+                i += 2
+                continue
+            if nxt == "D":
+                out.append("[^0-9]")
+                i += 2
+                continue
+            out.append(char)
+            out.append(nxt)
+            i += 2
+            continue
+        out.append(char)
+        i += 1
+    return "".join(out)
+
+
+def _assert_compilable_regex(pattern: str, *, field_name: str) -> str:
+    if pattern != pattern.strip() or not pattern:
+        raise ValueError(
+            f"{field_name} must be a non-empty regex without leading/trailing whitespace"
+        )
+    try:
+        re.compile(_expand_js_ascii_shorthands(pattern))
+    except re.error as exc:
+        raise ValueError(f"{field_name} is not a valid regex: {exc}") from exc
+    _assert_js_compatible_regex(pattern, field_name=field_name)
+    return pattern
+
+
+def _regex_search_js_compatible(pattern: str, value: str) -> bool:
+    """Search so live Python resolve matches JS ``RegExp`` ``\\w``/``\\d``/``\\s``."""
+    return re.search(_expand_js_ascii_shorthands(pattern), value) is not None
+
+
+def resolve_merge_method(
+    policy: dict[str, Any],
+    *,
+    base_branch: str,
+    head_branch: str,
+    title: str,
+    author_login: str,
+    label_names: list[str],
+) -> str:
+    """First matching ``merge-method`` rule wins; otherwise ``default`` (squash).
+
+    Matcher semantics match ``automergePolicy.ts`` ``resolveMergeMethod`` (JS RegExp
+    subset at normalize time; ASCII ``\\w``/``\\d``, Unicode ``\\s`` including NBSP).
+    """
+    merge_method = policy.get("merge-method") or {}
+    default = str(merge_method.get("default") or "squash")
+    labels = set(label_names)
+    for rule in merge_method.get("rules") or []:
+        when = rule.get("when") or {}
+        if "base-branch" in when and not _regex_search_js_compatible(
+            when["base-branch"], base_branch
+        ):
+            continue
+        if "head-branch" in when and not _regex_search_js_compatible(
+            when["head-branch"], head_branch
+        ):
+            continue
+        if "title" in when and not _regex_search_js_compatible(when["title"], title):
+            continue
+        authors = when.get("authors") or []
+        if authors and author_login not in authors:
+            continue
+        trigger_labels = when.get("trigger-labels") or []
+        if trigger_labels and not any(name in labels for name in trigger_labels):
+            continue
+        method = rule.get("method")
+        if isinstance(method, str) and method in _AUTOMERGE_MERGE_METHODS:
+            return method
+    return default if default in _AUTOMERGE_MERGE_METHODS else "squash"
+
+
+def _normalize_merge_method_string_list(raw: Any, *, field_name: str) -> list[str]:
+    if not isinstance(raw, list):
+        raise TypeError(f"{field_name} must be a non-empty array of strings")
+    if not raw:
+        raise ValueError(f"{field_name} must be a non-empty array of strings")
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in raw:
+        if not isinstance(item, str):
+            raise TypeError(
+                f"{field_name} entries must be strings; got {type(item).__name__}"
+            )
+        if item != item.strip() or not item:
+            raise ValueError(
+                f"{field_name} entries must be non-empty without leading/trailing whitespace"
+            )
+        if item in seen:
+            continue
+        seen.add(item)
+        out.append(item)
+    return out
+
+
+def _normalize_merge_method_when(raw: Any, *, rule_index: int) -> dict[str, Any]:
+    field = f"merge-method.rules[{rule_index}].when"
+    if not isinstance(raw, dict):
+        raise TypeError(f"{field} must be a mapping with at least one matcher")
+    unknown = sorted(set(raw) - _AUTOMERGE_MERGE_METHOD_WHEN_KEYS)
+    if unknown:
+        raise ValueError(
+            f"{field} contains unknown key(s): "
+            + ", ".join(unknown)
+            + " (expected authors, base-branch, head-branch, title, trigger-labels)"
+        )
+    if not raw:
+        raise ValueError(f"{field} must include at least one matcher")
+
+    when: dict[str, Any] = {}
+    for regex_key in ("base-branch", "head-branch", "title"):
+        if regex_key not in raw:
+            continue
+        value = raw[regex_key]
+        if not isinstance(value, str):
+            raise TypeError(f"{field}.{regex_key} must be a string")
+        when[regex_key] = _assert_compilable_regex(
+            value, field_name=f"{field}.{regex_key}"
+        )
+    if "authors" in raw:
+        when["authors"] = _normalize_merge_method_string_list(
+            raw["authors"], field_name=f"{field}.authors"
+        )
+    if "trigger-labels" in raw:
+        when["trigger-labels"] = _normalize_merge_method_string_list(
+            raw["trigger-labels"], field_name=f"{field}.trigger-labels"
+        )
+    return when
+
+
+def _normalize_merge_method_rules(raw: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        raise TypeError("merge-method.rules must be an array, or omitted / []")
+    rules: list[dict[str, Any]] = []
+    for index, item in enumerate(raw):
+        field = f"merge-method.rules[{index}]"
+        if not isinstance(item, dict):
+            raise TypeError(f"{field} must be a mapping with when and method")
+        unknown = sorted(set(item) - {"method", "when"})
+        if unknown:
+            raise ValueError(
+                f"{field} contains unknown key(s): "
+                + ", ".join(unknown)
+                + " (expected method, when)"
+            )
+        if "when" not in item or "method" not in item:
+            raise ValueError(f"{field} requires both when and method")
+        rules.append(
+            {
+                "when": _normalize_merge_method_when(item["when"], rule_index=index),
+                "method": _assert_merge_method_value(
+                    item["method"], field_name=f"{field}.method"
+                ),
+            }
+        )
+    return rules
+
+
+def _normalize_merge_method_policy(raw: Any, *, present: bool) -> dict[str, Any]:
+    """Normalize ``merge-method``; invalid shapes raise (fail closed)."""
+    if not present:
+        return {"default": "squash", "rules": []}
+    if not isinstance(raw, dict):
+        raise TypeError(
+            "merge-method must be a mapping with optional default and rules"
+        )
+    unknown = sorted(set(raw) - _AUTOMERGE_MERGE_METHOD_KNOWN_KEYS)
+    if unknown:
+        raise ValueError(
+            "merge-method contains unknown key(s): "
+            + ", ".join(unknown)
+            + " (expected default, rules)"
+        )
+    default = "squash"
+    if "default" in raw:
+        default = _assert_merge_method_value(
+            raw["default"], field_name="merge-method.default"
+        )
+    rules: list[dict[str, Any]] = []
+    if "rules" in raw:
+        rules = _normalize_merge_method_rules(raw["rules"])
+    return {"default": default, "rules": rules}
+
+
 def normalize_automerge_policy(raw: Any) -> dict[str, Any]:
     """
     Normalize ``workflows.automerge.policy`` (kebab-case).
@@ -763,6 +1024,9 @@ def normalize_automerge_policy(raw: Any) -> dict[str, Any]:
     allowed_days = _normalize_allowed_days_of_week(
         raw.get("allowed-days-of-week"), present=days_present
     )
+    merge_method = _normalize_merge_method_policy(
+        raw.get("merge-method"), present="merge-method" in raw
+    )
 
     result: dict[str, Any] = {
         "trigger-labels": trigger_labels,
@@ -777,6 +1041,7 @@ def normalize_automerge_policy(raw: Any) -> dict[str, Any]:
         },
         "allowed-days-of-week": allowed_days,
         "paths": paths,
+        "merge-method": merge_method,
     }
 
     if "label-actors" in raw:
@@ -868,6 +1133,15 @@ def format_automerge_policy_instructions(policy: dict[str, Any]) -> str:
         ", ".join(f"`{name}`" for name in paths.get("deny") or []) or "_(none)_"
     )
 
+    merge_method = policy.get("merge-method") or {}
+    merge_default = merge_method.get("default") or "squash"
+    merge_rules = merge_method.get("rules") or []
+    merge_rules_text = (
+        f"{len(merge_rules)} rule(s); first match wins"
+        if merge_rules
+        else "_(none; always default)_"
+    )
+
     return "\n".join(
         [
             "## Effective Automerge Policy",
@@ -889,6 +1163,8 @@ def format_automerge_policy_instructions(policy: dict[str, Any]) -> str:
             f"- **All-files path allow**: {paths_allow}",
             f"- **All-files path deny**: {paths_deny}",
             f"- **Allowed days of week (UTC, merge-only)**: {allowed_days}",
+            f"- **Merge method default**: `{merge_default}`",
+            f"- **Merge method rules**: {merge_rules_text}",
             "",
             "Approve when the PR matches this policy (labels/authors/forks), is not",
             "draft, and head ref differs from base ref. Do **not** withhold approval",
