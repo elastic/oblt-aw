@@ -99,13 +99,16 @@ def test_skips_locks_without_input(tmp_path: pathlib.Path) -> None:
     path.write_text(
         "name: Test\non:\n  workflow_call:\njobs:\n"
         "  agent:\n"
-        "    uses: elastic/ai-github-actions/.github/workflows/"
-        "gh-aw-log-searching-agent.lock.yml@main\n"
+        "    uses: ./.github/workflows/gh-aw-log-searching-agent.lock.yml\n"
         "    with:\n"
         "      workflow: ci.yml\n",
         encoding="utf-8",
     )
     assert validator.validate_workflow(path, ROUTE_RE) == []
+    assert (
+        "gh-aw-log-searching-agent.lock.yml"
+        in validator.LOCKS_WITHOUT_REPORT_FAILURE_INPUT
+    )
 
 
 def test_skips_in_repo_dependency_review_lock(tmp_path: pathlib.Path) -> None:

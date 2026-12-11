@@ -64,6 +64,7 @@ Shared framework jobs use **kebab-case, action-oriented** ids with domain contex
 - [E2E repo scheduled](e2e-repo-scheduled.md)
 - [Issue Fixer](obs-aw-issue-fixer.md)
 - [Issue Triage](obs-aw-issue-triage.md)
+- [Log searching agent source](gh-aw-log-searching-agent.md)
 - [Mention in Issue](obs-aw-mention-in-issue.md)
 - [Observability client templates](obs-aw-client-template.md)
 - [Observability issue-comment event router](obs-aw-event-issue-comment.md)
