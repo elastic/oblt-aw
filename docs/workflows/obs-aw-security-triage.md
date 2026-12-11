@@ -14,7 +14,7 @@ This reusable workflow triages security-related issues labeled `oblt-aw/detector
 
 The job `security-issue-triage` calls:
 
-- [elastic/ai-github-actions/.github/workflows/gh-aw-issue-triage.lock.yml@main](https://github.com/elastic/ai-github-actions/blob/main/.github/workflows/gh-aw-issue-triage.lock.yml)
+- [`./.github/workflows/gh-aw-issue-triage.lock.yml`](https://github.com/elastic/oblt-aw/blob/main/.github/workflows/gh-aw-issue-triage.lock.yml) (in-repo lock, relative path; see [gh-aw-issue-triage.md](gh-aw-issue-triage.md))
 
 The nested workflow receives **`classification-labels`** matching the security triage allowlist below.
 
@@ -36,9 +36,29 @@ Permissions:
 
 ## API / Interface
 
-`workflow_call` contract:
+The wrapper passes these inputs to the lock:
 
-- Input: `allowed-bot-users` (`required: true`) — comma-separated GitHub logins for the upstream issue triage lock; ingress passes `allowed_issue_authors_csv` from [allowed_issue_authors.json](https://github.com/elastic/oblt-aw/blob/main/config/obs/allowed_issue_authors.json).
+- `additional-instructions`: resolved platform, framework, and consumer instructions from `aw-resolve-agentic-assets`
+- `allowed-bot-users`: `inputs.shared-allowed-issue-authors-csv`, built from [allowed_issue_authors.json](https://github.com/elastic/oblt-aw/blob/main/config/obs/allowed_issue_authors.json)
+- `classification-labels`: the security triage allowlist above plus `oblt-aw/ai/fix-ready`
+- `github-token-policy`: `inputs.shared-token-policy`
+- `model`: `resolved-inputs-json.model` from `apm.yml`, or `gpt-5.3-codex` when unset
+
+## Cutover and rollback
+
+**Cutover:** the wrapper `uses` relative `./.github/workflows/gh-aw-issue-triage.lock.yml` instead of `elastic/ai-github-actions/...@main` ([#2648](https://github.com/elastic/oblt-aw/issues/2648)). Event routing, labels, and instructions are unchanged. The wrapper no longer passes `report-failure-as-issue`, because the in-repo lock turns failure issues off through [`obs-defaults`](https://github.com/elastic/oblt-aw/blob/main/.github/workflows/gh-aw-fragments/obs-defaults.md) and does not declare that input.
+
+**Rollback:** point the `security-issue-triage` job back at the previous upstream lock and add the failure-reporting override again:
+
+```yaml
+uses: elastic/ai-github-actions/.github/workflows/gh-aw-issue-triage.lock.yml@main
+with:
+  # keep the existing allowed-bot-users, classification-labels,
+  # additional-instructions, github-token-policy, and model inputs
+  report-failure-as-issue: false
+```
+
+Copies in `elastic/ai-github-actions` remain for other consumers; this cutover does not deprecate or remove them.
 
 ## Resolution Plan Structure
 
@@ -52,4 +72,6 @@ The triage agent appends a resolution plan to confirmed security issues with:
 ## References
 
 - [GitHub Actions Security Hardening](https://docs.github.com/en/actions/security-guides/security-hardening-for-github-actions)
+- In-repo source: [gh-aw-issue-triage.md](gh-aw-issue-triage.md)
+- Prior upstream (rollback / other consumers): [elastic/ai-github-actions](https://github.com/elastic/ai-github-actions) — [`.github/workflows/gh-aw-issue-triage.lock.yml`](https://github.com/elastic/ai-github-actions/blob/main/.github/workflows/gh-aw-issue-triage.lock.yml)
 - Routing rules: [docs/routing/security-routing.md](../routing/security-routing.md)
