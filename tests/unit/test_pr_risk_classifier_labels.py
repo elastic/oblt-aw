@@ -13,10 +13,13 @@ sys.path.insert(0, str(_root / "scripts" / "obs"))
 from pr_risk_classifier_labels import (
     DEFAULT_ACTIONS_BOT,
     DEFAULT_VAULT_BOT,
+    VERDICT_END,
+    VERDICT_START,
     comment_bot_login,
     decide_label_reconcile,
     parse_verdict_block,
     select_trusted_agent_verdict,
+    simulate_add_comment_sanitizer,
 )
 
 ALLOW = ["nightshift:risk-low"]
@@ -29,17 +32,31 @@ def _verdict_body(
     eligible: str = "true",
     author: str = VAULT,
     highest: bool = False,
+    fenced: bool = False,
+    html_markers: bool = False,
 ) -> dict:
     marker = "<!-- obs-aw-pr-risk-classifier:highest-default -->\n" if highest else ""
-    body = (
-        f"{marker}"
-        "<!-- pr-risk-classifier:verdict -->\n"
-        f"risk: {risk}\n"
-        f"label_eligible: {eligible}\n"
-        "reasons:\n"
-        "- test\n"
-        "<!-- /pr-risk-classifier:verdict -->\n"
-    )
+    if html_markers:
+        block = (
+            "<!-- pr-risk-classifier:verdict -->\n"
+            f"risk: {risk}\n"
+            f"label_eligible: {eligible}\n"
+            "reasons:\n"
+            "- test\n"
+            "<!-- /pr-risk-classifier:verdict -->\n"
+        )
+    else:
+        block = (
+            f"{VERDICT_START}\n"
+            f"risk: {risk}\n"
+            f"label_eligible: {eligible}\n"
+            "reasons:\n"
+            "- test\n"
+            f"{VERDICT_END}\n"
+        )
+    if fenced:
+        block = f"```text\n{block}```\n"
+    body = f"{marker}{block}"
     return {"body": body, "user": {"login": author}}
 
 
@@ -50,44 +67,85 @@ class TestParseVerdictBlock:
         assert parsed.risk == "low"
         assert parsed.label_eligible is True
 
+    def test_parses_legacy_html_markers(self) -> None:
+        parsed = parse_verdict_block(_verdict_body(html_markers=True)["body"])
+        assert parsed is not None
+        assert parsed.risk == "low"
+
     def test_rejects_missing_label_eligible(self) -> None:
-        body = (
-            "<!-- pr-risk-classifier:verdict -->\n"
-            "risk: high\n"
-            "<!-- /pr-risk-classifier:verdict -->\n"
-        )
+        body = f"{VERDICT_START}\nrisk: high\n{VERDICT_END}\n"
         assert parse_verdict_block(body) is None
 
     def test_rejects_unbounded_risk_outside_markers(self) -> None:
         body = (
             "risk: low\n"
             "label_eligible: true\n"
-            "<!-- pr-risk-classifier:verdict -->\n"
+            f"{VERDICT_START}\n"
             "risk: high\n"
-            "<!-- /pr-risk-classifier:verdict -->\n"
+            f"{VERDICT_END}\n"
         )
         assert parse_verdict_block(body) is None
 
     def test_rejects_duplicate_conflicting_fields(self) -> None:
         body = (
-            "<!-- pr-risk-classifier:verdict -->\n"
+            f"{VERDICT_START}\n"
             "risk: low\n"
             "risk: high\n"
             "label_eligible: true\n"
             "label_eligible: false\n"
-            "<!-- /pr-risk-classifier:verdict -->\n"
+            f"{VERDICT_END}\n"
         )
         assert parse_verdict_block(body) is None
 
     def test_rejects_duplicate_same_value(self) -> None:
         body = (
-            "<!-- pr-risk-classifier:verdict -->\n"
+            f"{VERDICT_START}\n"
             "risk: low\n"
             "risk: low\n"
             "label_eligible: true\n"
-            "<!-- /pr-risk-classifier:verdict -->\n"
+            f"{VERDICT_END}\n"
         )
         assert parse_verdict_block(body) is None
+
+    def test_html_markers_stripped_outside_fence_fail_parse(self) -> None:
+        published = simulate_add_comment_sanitizer(
+            _verdict_body(html_markers=True)["body"]
+        )
+        assert "<!-- pr-risk-classifier:verdict -->" not in published
+        assert parse_verdict_block(published) is None
+
+    def test_stable_markers_survive_sanitizer_without_fence(self) -> None:
+        published = simulate_add_comment_sanitizer(_verdict_body()["body"])
+        parsed = parse_verdict_block(published)
+        assert parsed is not None
+        assert parsed.risk == "low"
+        assert parsed.label_eligible is True
+
+    def test_fenced_html_markers_survive_sanitizer(self) -> None:
+        published = simulate_add_comment_sanitizer(
+            _verdict_body(html_markers=True, fenced=True)["body"]
+        )
+        parsed = parse_verdict_block(published)
+        assert parsed is not None
+        assert parsed.label_eligible is True
+
+    def test_publication_round_trip_applies_after_sanitize(self) -> None:
+        published = simulate_add_comment_sanitizer(
+            _verdict_body(risk="low", eligible="true", fenced=True)["body"]
+        )
+        d = decide_label_reconcile(
+            allow=ALLOW,
+            risk_defs_present=True,
+            classification_labels="nightshift:risk-low",
+            mode="apply-label",
+            max_risk_for_label="low",
+            agent_result="success",
+            highest_result="skipped",
+            draft=False,
+            comments=[{"body": published, "user": {"login": VAULT}}],
+        )
+        assert d.action == "apply"
+        assert d.target == "nightshift:risk-low"
 
 
 class TestCommentBotLogin:
@@ -177,11 +235,7 @@ class TestDecideLabelReconcile:
         assert "label_eligible is false" in d.reason
 
     def test_missing_label_eligible_strips(self) -> None:
-        body = (
-            "<!-- pr-risk-classifier:verdict -->\n"
-            "risk: low\n"
-            "<!-- /pr-risk-classifier:verdict -->\n"
-        )
+        body = f"{VERDICT_START}\nrisk: low\n{VERDICT_END}\n"
         d = _decide(comments=[{"body": body, "user": {"login": VAULT}}])
         assert d.action == "strip"
         assert "no trusted complete" in d.reason

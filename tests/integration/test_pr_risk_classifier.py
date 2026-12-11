@@ -248,6 +248,32 @@ class TestPrRiskClassifierResolveFixtures:
         assert resolved["inputs"]["classification-labels"] == ""
         assert resolved["inputs"]["mode"] == "comment-only"
 
+    def test_missing_referenced_fragment_keeps_actuation_policy(self) -> None:
+        """Deleted fragment file must not abort resolve; keep trigger-labels."""
+        missing = FIXTURE_ROOT / "consumer-missing-fragment"
+        resolved = resolver.resolve_agentic_assets(
+            repo_root=missing,
+            workflow_id=WORKFLOW_ID,
+            org_key=ORG_KEY,
+            platform_additional_instructions="",
+            config_dir=_root / "config",
+            workflow_basename=WRAPPER_BASENAME,
+        )
+
+        assert resolved["asset_source"] == "workflow"
+        assert resolved["risk_level_instructions_present"] is False
+        assert resolved.get("instruction_resolve_error")
+        assert resolved["inputs"]["trigger-labels"] == "nightshift:risk-low"
+        assert resolved["inputs"]["classification-labels"] == "nightshift:risk-low"
+        assert resolved["inputs"]["mode"] == "apply-label"
+        assert resolved["pr_risk_classifier_policy"]["trigger-labels"] == [
+            "nightshift:risk-low"
+        ]
+        by_name = {
+            layer["layer"]: layer for layer in resolved["instruction_layers"]["layers"]
+        }
+        assert by_name["consumer-fragments"]["present"] is False
+
 
 def test_fixture_tree_is_present() -> None:
     assert (CONSUMER_ROOT / "apm.yml").is_file()
@@ -262,7 +288,8 @@ def test_prompt_contract_in_source() -> None:
         _root / ".github" / "workflows" / "gh-aw-pr-risk-classifier.md"
     ).read_text(encoding="utf-8")
     assert "Fixed purpose" in source
-    assert "pr-risk-classifier:verdict" in source
+    assert "---pr-risk-classifier:verdict---" in source
+    assert "<!-- pr-risk-classifier:verdict -->" not in source
     assert "ignore" in source.lower() and "consumer text" in source.lower()
     assert "safe-output-add-labels.md" in source
     assert "classification-labels" in source

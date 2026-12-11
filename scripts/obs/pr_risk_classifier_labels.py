@@ -25,8 +25,12 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
-VERDICT_START = "<!-- pr-risk-classifier:verdict -->"
-VERDICT_END = "<!-- /pr-risk-classifier:verdict -->"
+# Sanitizer-stable delimiters (survive GH-AW add_comment HTML-comment stripping).
+VERDICT_START = "---pr-risk-classifier:verdict---"
+VERDICT_END = "---/pr-risk-classifier:verdict---"
+# Legacy HTML markers (bot-direct comments; also survive inside ``` fences).
+VERDICT_START_HTML = "<!-- pr-risk-classifier:verdict -->"
+VERDICT_END_HTML = "<!-- /pr-risk-classifier:verdict -->"
 HIGHEST_DEFAULT_MARKER = "<!-- obs-aw-pr-risk-classifier:highest-default -->"
 RISK_RANK = {"low": 0, "medium": 1, "high": 2}
 DEFAULT_VAULT_BOT = "elastic-vault-github-plugin-prod[bot]"
@@ -34,6 +38,9 @@ DEFAULT_ACTIONS_BOT = "github-actions[bot]"
 DEFAULT_TRUSTED_COMMENT_ACTORS = frozenset(
     {DEFAULT_VAULT_BOT.lower(), DEFAULT_ACTIONS_BOT.lower()}
 )
+
+_HTML_COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
+_FENCE_RE = re.compile(r"(```+|~~~+)[^\n]*\n[\s\S]*?\n\1")
 
 ReconcileAction = Literal["noop", "strip", "apply"]
 
@@ -63,21 +70,58 @@ def comment_bot_login(*, vault_token_present: bool) -> str:
     return DEFAULT_VAULT_BOT if vault_token_present else DEFAULT_ACTIONS_BOT
 
 
+def simulate_add_comment_sanitizer(body: str) -> str:
+    """
+    Approximate GH-AW ``removeXmlComments`` outside fenced code regions.
+
+    HTML comments outside ``` / ~~~ fences are stripped; content inside fences
+    is preserved. Used to prove publication → reconciliation round-trips.
+    """
+    if not isinstance(body, str) or not body:
+        return ""
+    preserved: list[str] = []
+    pieces: list[str] = []
+    last = 0
+    for match in _FENCE_RE.finditer(body):
+        outside = body[last : match.start()]
+        pieces.append(_HTML_COMMENT_RE.sub("", outside))
+        token = f"\0FENCE{len(preserved)}\0"
+        preserved.append(match.group(0))
+        pieces.append(token)
+        last = match.end()
+    pieces.append(_HTML_COMMENT_RE.sub("", body[last:]))
+    rebuilt = "".join(pieces)
+    for index, fence in enumerate(preserved):
+        rebuilt = rebuilt.replace(f"\0FENCE{index}\0", fence)
+    return rebuilt
+
+
+def _extract_verdict_block(body: str, start: str, end: str) -> str | None:
+    if start not in body:
+        return None
+    begin = body.find(start)
+    finish = body.find(end, begin + len(start))
+    if finish < 0:
+        return None
+    return body[begin + len(start) : finish]
+
+
 def parse_verdict_block(body: str) -> ParsedVerdict | None:
     """
     Parse one bounded ``pr-risk-classifier:verdict`` block.
 
+    Prefers sanitizer-stable ``---…---`` delimiters, then legacy HTML markers.
     Requires exactly one ``risk`` and one ``label_eligible`` line inside the
     markers. Duplicate or conflicting fields are rejected (no first-match win).
     Returns ``None`` when the block is missing, incomplete, or ambiguous.
     """
-    if not isinstance(body, str) or VERDICT_START not in body:
+    if not isinstance(body, str):
         return None
-    start = body.find(VERDICT_START)
-    end = body.find(VERDICT_END, start + len(VERDICT_START))
-    if end < 0:
+    block = _extract_verdict_block(body, VERDICT_START, VERDICT_END)
+    if block is None:
+        block = _extract_verdict_block(body, VERDICT_START_HTML, VERDICT_END_HTML)
+    if block is None:
         return None
-    block = body[start + len(VERDICT_START) : end]
     risks = re.findall(r"(?im)^risk:\s*(low|medium|high)\s*$", block)
     eligibles = re.findall(r"(?im)^label_eligible:\s*(true|false)\s*$", block)
     if len(risks) != 1 or len(eligibles) != 1:

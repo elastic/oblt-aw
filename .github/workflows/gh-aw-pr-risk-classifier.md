@@ -165,19 +165,22 @@ Only these verdict risk values are valid: `low`, `medium`, `high`.
 
 ## Structured verdict (mandatory in the comment)
 
-Your PR comment **must** include a machine-readable block exactly like:
+Your PR comment **must** include a machine-readable verdict. Wrap the entire
+block in a Markdown fenced code block whose language tag is `text` (required so
+markers survive `add_comment` sanitization). Use these exact delimiters — do
+**not** use HTML comments for the verdict:
 
 ```text
-<!-- pr-risk-classifier:verdict -->
+---pr-risk-classifier:verdict---
 risk: <low|medium|high>
 label_eligible: <true|false>
 reasons:
 - <short reason>
 - <short reason>
-<!-- /pr-risk-classifier:verdict -->
+---/pr-risk-classifier:verdict---
 ```
 
-Also include a short human summary above that block.
+Also include a short human summary above that fenced block.
 
 `label_eligible` must be `true` only when risk is at or below **max-risk-for-label** from the Effective Policy **and** hard gates pass **and** mode is `apply-label` with a non-empty allowlist.
 

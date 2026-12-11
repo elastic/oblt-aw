@@ -62,7 +62,7 @@ MERGE_READY_LABEL = "oblt-aw/ai/merge-ready"
 FORBIDDEN_TRIGGER_LABELS = (MERGE_READY_LABEL,)
 
 HIGHEST_DEFAULT_MARKER = "<!-- obs-aw-pr-risk-classifier:highest-default -->"
-VERDICT_MARKER = "<!-- pr-risk-classifier:verdict -->"
+VERDICT_MARKER = "---pr-risk-classifier:verdict---"
 COMMENT_MARKERS = (HIGHEST_DEFAULT_MARKER, VERDICT_MARKER)
 
 # Leaf jobs under the nested wrapper call on the caller run

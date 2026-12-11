@@ -433,6 +433,7 @@ def resolve_apm_assets(
     platform_inputs: dict[str, Any] | None = None,
     config_dir: Path | None = None,
     workflow_basename: str = "",
+    on_missing_instruction_files: str = "raise",
 ) -> dict[str, Any]:
     """
     Resolve APM assets from ``apm.yml`` for one agentic workflow run.
@@ -445,7 +446,17 @@ def resolve_apm_assets(
     - inputs (dict)
     - setup_commands (list[str])
     - instruction_layers (list[dict]): consumer fragment/inline layers
+
+    ``on_missing_instruction_files``:
+    - ``raise`` (default): missing fragment / instruction files fail resolution.
+    - ``absent``: treat missing instruction files as empty consumer definitions
+      (used by pr-risk-classifier so actuation policy can still strip labels).
     """
+    if on_missing_instruction_files not in ("raise", "absent"):
+        raise ValueError(
+            "on_missing_instruction_files must be 'raise' or 'absent'; "
+            f"got {on_missing_instruction_files!r}"
+        )
     validate_workflow_id(workflow_id, org_key, config_dir=config_dir)
     platform_inputs = platform_inputs or {}
 
@@ -494,14 +505,33 @@ def resolve_apm_assets(
         block.get("additional-instructions-fragments"),
         field="additional-instructions-fragments",
     )
-    consumer_fragments = materialize_consumer_fragments(
-        repo_root=repo_root,
-        org_extension=org_extension,
-        fragment_ids=fragment_ids,
-        org_key=org_key,
-    )
+    instruction_error: str | None = None
+    consumer_fragments = ""
+    try:
+        consumer_fragments = materialize_consumer_fragments(
+            repo_root=repo_root,
+            org_extension=org_extension,
+            fragment_ids=fragment_ids,
+            org_key=org_key,
+        )
+    except FileNotFoundError as exc:
+        if on_missing_instruction_files != "absent":
+            raise
+        instruction_error = str(exc)
+    except ValueError as exc:
+        # Unknown fragment id / missing fragments map — same fail-closed path.
+        if on_missing_instruction_files != "absent":
+            raise
+        instruction_error = str(exc)
 
-    apm_inputs = materialize_inputs(repo_root, block.get("inputs"))
+    try:
+        apm_inputs = materialize_inputs(repo_root, block.get("inputs"))
+    except FileNotFoundError as exc:
+        if on_missing_instruction_files != "absent":
+            raise
+        instruction_error = instruction_error or str(exc)
+        apm_inputs = {}
+
     setup_commands = extract_setup_commands(block, repo_root=repo_root)
 
     merged_inputs = merge_platform_and_apm_inputs(platform_inputs, apm_inputs)
@@ -515,8 +545,11 @@ def resolve_apm_assets(
     for layer in layers:
         if layer.get("layer") == "consumer-fragments":
             layer["ids"] = fragment_ids
+            if instruction_error is not None and not consumer_fragments.strip():
+                layer["present"] = False
+                layer["error"] = instruction_error
 
-    return {
+    result: dict[str, Any] = {
         "apm_manifest_present": True,
         "apm_extension_present": True,
         "asset_source": asset_source,
@@ -525,6 +558,9 @@ def resolve_apm_assets(
         "setup_commands": setup_commands,
         "instruction_layers": layers,
     }
+    if instruction_error is not None:
+        result["instruction_resolve_error"] = instruction_error
+    return result
 
 
 MERGE_READY_LABEL = "oblt-aw/ai/merge-ready"
@@ -1072,6 +1108,13 @@ def normalize_pr_risk_classifier_policy(raw: Any) -> dict[str, Any]:
                 raise TypeError(
                     "workflows.pr-risk-classifier.policy.trigger-labels "
                     "entries must be strings"
+                )
+            if "," in item:
+                raise ValueError(
+                    "workflows.pr-risk-classifier.policy.trigger-labels "
+                    "entries must not contain commas "
+                    f"(got {item!r}); commas break the classification-labels "
+                    "transport"
                 )
         trigger_labels = _as_string_list(labels_raw)
     else:

@@ -39,7 +39,7 @@ CANONICAL_HIGHEST_RISK_JOB_SUFFIX = " / pr-risk-classifier / highest-risk-commen
 CANONICAL_RECONCILE_JOB_SUFFIX = " / pr-risk-classifier / reconcile-labels"
 CANONICAL_MODEL_JOB_SUFFIX = " / pr-risk-classifier / pr-risk-classifier / conclusion"
 CANONICAL_HIGHEST_DEFAULT_MARKER = "<!-- obs-aw-pr-risk-classifier:highest-default -->"
-CANONICAL_VERDICT_MARKER = "<!-- pr-risk-classifier:verdict -->"
+CANONICAL_VERDICT_MARKER = "---pr-risk-classifier:verdict---"
 CANONICAL_VERDICT_RISK = "high"
 CANONICAL_FORBIDDEN_TRIGGER_LABELS = ("oblt-aw/ai/merge-ready",)
 

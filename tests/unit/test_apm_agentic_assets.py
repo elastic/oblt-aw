@@ -872,6 +872,12 @@ x-oblt-aw:
         with pytest.raises(ValueError, match="unknown keys"):
             aaa.normalize_pr_risk_classifier_policy({"labels": ["x"]})
 
+    def test_normalize_rejects_commas_in_trigger_labels(self) -> None:
+        with pytest.raises(ValueError, match="must not contain commas"):
+            aaa.normalize_pr_risk_classifier_policy(
+                {"trigger-labels": ["nightshift:risk-low,manual"]}
+            )
+
     def test_risk_within_label_ceiling(self) -> None:
         assert aaa.risk_within_label_ceiling(risk="low", ceiling="low")
         assert aaa.risk_within_label_ceiling(risk="low", ceiling="medium")

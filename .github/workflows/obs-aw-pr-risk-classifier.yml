@@ -219,13 +219,14 @@ jobs:
         run: |
           set -euo pipefail
           MARKER='<!-- obs-aw-pr-risk-classifier:highest-default -->'
-          VERDICT='<!-- pr-risk-classifier:verdict -->
+          # Sanitizer-stable delimiters (same contract as agent comments via add_comment).
+          VERDICT='---pr-risk-classifier:verdict---
           risk: high
           label_eligible: false
           reasons:
           - Workflow enabled but no consumer risk-level definitions were resolved from the default branch
           - Fail-closed default is highest risk; no Automerge trigger label applied
-          <!-- /pr-risk-classifier:verdict -->'
+          ---/pr-risk-classifier:verdict---'
           body="$(printf '%s\n\n%s\n\n%s\n\n%s\n\n%s' \
             "$MARKER" \
             '## PR risk classification' \
@@ -430,18 +431,28 @@ jobs:
           # were stripped pre-classify). Require a bounded verdict block with
           # explicit label_eligible: true from a trusted bot; ignore forged
           # humans and the highest-default short-circuit marker.
-          VERDICT_START = "<!-- pr-risk-classifier:verdict -->"
-          VERDICT_END = "<!-- /pr-risk-classifier:verdict -->"
+          # Prefer sanitizer-stable ---…--- delimiters; accept legacy HTML.
+          VERDICT_START = "---pr-risk-classifier:verdict---"
+          VERDICT_END = "---/pr-risk-classifier:verdict---"
+          VERDICT_START_HTML = "<!-- pr-risk-classifier:verdict -->"
+          VERDICT_END_HTML = "<!-- /pr-risk-classifier:verdict -->"
           HIGHEST_MARKER = "<!-- obs-aw-pr-risk-classifier:highest-default -->"
 
+          def _extract_block(body: str, start: str, end: str):
+              if start not in body:
+                  return None
+              begin = body.find(start)
+              finish = body.find(end, begin + len(start))
+              if finish < 0:
+                  return None
+              return body[begin + len(start) : finish]
+
           def parse_verdict_block(body: str):
-              if VERDICT_START not in body:
+              block = _extract_block(body, VERDICT_START, VERDICT_END)
+              if block is None:
+                  block = _extract_block(body, VERDICT_START_HTML, VERDICT_END_HTML)
+              if block is None:
                   return None
-              start = body.find(VERDICT_START)
-              end = body.find(VERDICT_END, start + len(VERDICT_START))
-              if end < 0:
-                  return None
-              block = body[start + len(VERDICT_START) : end]
               risks = re.findall(r"(?im)^risk:\s*(low|medium|high)\s*$", block)
               eligibles = re.findall(
                   r"(?im)^label_eligible:\s*(true|false)\s*$", block
