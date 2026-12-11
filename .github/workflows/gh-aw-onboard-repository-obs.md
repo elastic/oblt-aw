@@ -1,7 +1,7 @@
 ---
 inlined-imports: true
 name: "Onboard Repository (obs)"
-description: "Onboard a repository for docs/obs org-keys (shared host steps + prompt fragments)"
+description: "Onboard a repository for the obs org-key (shared host steps + prompt fragments)"
 imports:
   - gh-aw-fragments/elastic-tools.md
   - gh-aw-fragments/ephemeral-github-token.md
@@ -46,6 +46,6 @@ timeout-minutes: 90
 
 # Onboard repository (obs)
 
-Org lock for `docs` and `obs`. Shared host steps and prompt come from
+Org lock for `obs`. Shared host steps and prompt come from
 `gh-aw-fragments/onboard-repository-host.md` and
 `gh-aw-fragments/onboard-repository-prompt.md`.

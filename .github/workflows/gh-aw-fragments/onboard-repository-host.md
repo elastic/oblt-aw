@@ -79,14 +79,15 @@ steps:
         echo "allowed_sinks_json=${allowed_sinks_json}"
       } >> "$GITHUB_OUTPUT"
       echo "Parsed repository='${repo}' org_key='${org_key}' phase=${phase} phase2_checked=${phase2} allowed_repos=${allowed_repos}"
-      # This lock owns one control-plane suffix (obs or security). docs→obs.
+      # This lock owns one onboard suffix (docs, obs, or security).
       suffix="${ONBOARD_ORG_SUFFIX:-}"
       if [[ -z "${suffix}" ]]; then
         echo "::error::ONBOARD_ORG_SUFFIX is not set on this onboard lock"
         exit 1
       fi
       case "${org_key}" in
-        docs|obs) mapped="obs" ;;
+        docs) mapped="docs" ;;
+        obs) mapped="obs" ;;
         security) mapped="security" ;;
         *)
           echo "::error::Unsupported Organization key '${org_key}'"

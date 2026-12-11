@@ -51,8 +51,8 @@ For each open issue labeled `oblt-aw/onboard/awaiting-catalog` (and
 3. Require the Phase 1 catalog-info PR for that issue to be **merged**
    (exact `Related issue` link; still-open matching PR blocks auto-start).
 4. Check **Phase 2**, comment, `repository_dispatch` type
-   `oblt-aw-onboard-obs` or `oblt-aw-onboard-security` (from the issue org-key;
-   `docs`→obs), and remove `awaiting-catalog`.
+   `oblt-aw-onboard-docs`, `oblt-aw-onboard-obs`, or `oblt-aw-onboard-security`
+   (from the issue org-key), and remove `awaiting-catalog`.
 5. The matching `gh-aw-onboard-repository-<suffix>` lock runs Phase 2 (Vault
    poll of that org’s onboard-agent mint against the consumer, then remaining
    PRs). If the host aborts (Vault not ready), it re-arms `awaiting-catalog` so

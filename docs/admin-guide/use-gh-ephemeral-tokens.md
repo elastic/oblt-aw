@@ -74,6 +74,7 @@ Some framework workflows use explicit policy ids in YAML (not copied into consum
 |----------|--------------------------|
 | [distribute-client-workflow-obs](../workflows/distribute-client-workflow.md) | `token-policy-b30d4481761c` |
 | [distribute-client-workflow-security](../workflows/distribute-client-workflow.md) | `token-policy-63c1b5b6691c` |
+| [gh-aw-onboard-repository-docs](../workflows/gh-aw-onboard-repository.md) | `token-policy-1419ecc5976b` |
 | [gh-aw-onboard-repository-obs](../workflows/gh-aw-onboard-repository.md) | `token-policy-57e2e7e12229` |
 | [gh-aw-onboard-repository-security](../workflows/gh-aw-onboard-repository.md) | `token-policy-6694f8b00a76` |
 | [sync-control-plane-dashboard-obs](../workflows/sync-control-plane-dashboard.md) | `token-policy-a95a5021fec0` |
@@ -81,7 +82,7 @@ Some framework workflows use explicit policy ids in YAML (not copied into consum
 
 When adding another org, create matching entrypoints and catalog TokenPolicies — see [Add a new org key](add-a-new-org.md).
 
-Their `permissionset.selector` lists in `elastic/catalog-info` must cover the repositories that org’s sync/distribute jobs touch. Control-plane key `docs` still uses the **`obs`** policies and engineering tree until Backstage labels match. Weekly `update-token-policy-obs-repositories` rebuilds selectors from `resources/github/engineering/<org>/` (one PR per org via `--org`) and does not read `active-repositories.json`. See [Registering resources](../onboarding/registering-a-repository.md) and [Add a new org key](add-a-new-org.md).
+Their `permissionset.selector` lists in `elastic/catalog-info` must cover the repositories that org’s sync/distribute jobs touch. Control-plane key `docs` has its own **onboard** lock/role; sync/distribute/settings still use the **`obs`** policies and engineering tree until Backstage labels and `-docs` entrypoints match. Weekly `update-token-policy-obs-repositories` rebuilds selectors from `resources/github/engineering/<org>/` (one PR per org via `--org`) and does not read `active-repositories.json`. See [Registering resources](../onboarding/registering-a-repository.md) and [Add a new org key](add-a-new-org.md).
 
 ## Example: workflow without repository secrets
 

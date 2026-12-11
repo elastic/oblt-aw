@@ -18,8 +18,15 @@
 
 from __future__ import annotations
 
-# Registration org-key → onboard lock suffix (docs→obs, same as settings).
+# Registration org-key → onboard lock suffix (1:1 with gh-aw-onboard-repository-<suffix>).
 _ORG_SUFFIX: dict[str, str] = {
+    "docs": "docs",
+    "obs": "obs",
+    "security": "security",
+}
+
+# Sync / distribute / settings still map docs→obs until -docs entrypoints exist.
+_FRAMEWORK_SUFFIX: dict[str, str] = {
     "docs": "obs",
     "obs": "obs",
     "security": "security",
@@ -27,8 +34,13 @@ _ORG_SUFFIX: dict[str, str] = {
 
 
 def onboard_org_suffix(org_key: str) -> str | None:
-    """Return ``obs`` or ``security`` for *org_key*, or None if unknown."""
+    """Return ``docs``, ``obs``, or ``security`` for *org_key*, or None if unknown."""
     return _ORG_SUFFIX.get(org_key.strip())
+
+
+def onboard_framework_suffix(org_key: str) -> str | None:
+    """Return sync/distribute/settings policy suffix for *org_key*, or None."""
+    return _FRAMEWORK_SUFFIX.get(org_key.strip())
 
 
 def onboard_dispatch_type(org_key: str) -> str | None:

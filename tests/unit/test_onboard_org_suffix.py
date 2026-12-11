@@ -31,18 +31,22 @@ mod = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(mod)
 
 
-def test_docs_maps_to_obs() -> None:
-    assert mod.onboard_org_suffix("docs") == "obs"
-    assert mod.onboard_dispatch_type("docs") == "oblt-aw-onboard-obs"
+def test_docs_maps_to_docs_onboard() -> None:
+    assert mod.onboard_org_suffix("docs") == "docs"
+    assert mod.onboard_dispatch_type("docs") == "oblt-aw-onboard-docs"
+    assert mod.onboard_framework_suffix("docs") == "obs"
 
 
 def test_obs_and_security() -> None:
     assert mod.onboard_org_suffix("obs") == "obs"
     assert mod.onboard_dispatch_type("obs") == "oblt-aw-onboard-obs"
+    assert mod.onboard_framework_suffix("obs") == "obs"
     assert mod.onboard_org_suffix("security") == "security"
     assert mod.onboard_dispatch_type("security") == "oblt-aw-onboard-security"
+    assert mod.onboard_framework_suffix("security") == "security"
 
 
 def test_unknown_org() -> None:
     assert mod.onboard_org_suffix("nope") is None
     assert mod.onboard_dispatch_type("nope") is None
+    assert mod.onboard_framework_suffix("nope") is None

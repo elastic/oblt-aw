@@ -25,7 +25,7 @@ If the agent comments that the issue body was filtered by integrity policy, the 
    ```
 
 2. Check the Actions run for `onboard-repository-route` and the org lock
-   (`gh-aw-onboard-repository-obs` or `-security`). Detail:
+   (`gh-aw-onboard-repository-docs`, `-obs`, or `-security`). Detail:
    [gh-aw-onboard-repository](../../workflows/gh-aw-onboard-repository.md).
 
    ```bash
