@@ -9,7 +9,7 @@ Automerge has two layers:
 
 This lets a team say: “We trust Automerge for these update types, but not for the rest.”
 
-For Dependabot-style bumps end to end, follow [Automerge dependency PRs](automerge-dependency-prs.md). For non-dependency PRs (for example risk-labeled human or automation work), enable the **All files (non-dependency)** collection (`all-files`, off by default) and set consumer policy in `apm.yml` under `x-oblt-aw.<org>.workflows.automerge.policy`. The control plane only turns features on or off; labels, authors, forks, and optional path allow/deny rules stay in the consumer repo. For all Automerge policy knobs, see [Customize Automerge](configure-automerge.md). For step-by-step enablement, see [Automerge any PR based on conditions](automerge-user-journeys.md).
+For Dependabot-style bumps end to end, follow [Automerge dependency PRs](automerge-dependency-prs.md). For non-dependency PRs (for example risk-labeled human or automation work), enable the **All files (non-dependency)** collection (`all-files`, off by default) and set consumer policy in `apm.yml` under `x-oblt-aw.<org>.workflows.automerge.policy`. The control plane only turns features on or off; labels, authors, forks, and optional path allow/deny rules stay in the consumer repo. For all Automerge policy knobs, see [Configure Automerge](configure-automerge.md). For step-by-step enablement, see [Automerge any PR based on conditions](automerge-user-journeys.md).
 
 :::{image} ../images/control-plane-dashboard-checkboxes.png
 :alt: Automerge parent checkbox with nested dependency collection checkboxes on the Control Plane dashboard
@@ -77,7 +77,7 @@ On the Control Plane dashboard, that collection appears as an indented checkbox 
 
 ## Consumer policy (`apm.yml`) [consumer-policy-apmyml]
 
-How-to entry point for dashboard enablement plus every policy key: [Customize Automerge](configure-automerge.md).
+How-to entry point for dashboard enablement plus every policy key: [Configure Automerge](configure-automerge.md).
 
 Optional under `x-oblt-aw.<org>.workflows.automerge.policy`:
 
@@ -127,7 +127,7 @@ x-oblt-aw:
 - **Defaults when `policy` is omitted:** merge-ready only, no label-actor gate, forks disabled, authors allow-list with no extras (today’s bot path), no path restriction, all UTC weekdays allowed.
 - **CODEOWNERS / merge queue:** Automerge still squash-merges over REST as the Vault app when `shared-token-policy` is set (bypass classic BP / rulesets). It does not enqueue into a merge queue.
 
-See also [Customize Automerge](configure-automerge.md), [Automerge dependency PRs](automerge-dependency-prs.md), [Automerge any PR based on conditions](automerge-user-journeys.md), [Local AI assets](local-ai-assets.md), and [Automerge routing](../routing/automerge-routing.md).
+See also [Configure Automerge](configure-automerge.md), [Automerge dependency PRs](automerge-dependency-prs.md), [Automerge any PR based on conditions](automerge-user-journeys.md), [Local AI assets](local-ai-assets.md), and [Automerge routing](../routing/automerge-routing.md).
 
 ## Choosing what to enable
 

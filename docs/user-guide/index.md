@@ -25,7 +25,7 @@ Procedures for developers and target repository owners who use OBLT Agentic Work
 | Configure the Dependency Review agentic workflow | [Configure Dependency Review](configure-dependency-review.md) |
 | Automerge dependency PRs | [Automerge dependency PRs](automerge-dependency-prs.md) |
 | Automerge any PR based on conditions | [Automerge any PR based on conditions](automerge-user-journeys.md) |
-| Customize (or configure) the Automerge agentic workflow | [Customize Automerge](configure-automerge.md) |
+| Configure the Automerge agentic workflow | [Configure Automerge](configure-automerge.md) |
 | Opt in or opt out of Automerge dependency collections from the Control Plane dashboard | [Opt in or opt out of Automerge dependency collections](opt-in-opt-out.md) |
 | See which Automerge dependency collections exist | [Choose Automerge dependency collections](automerge-services.md) |
 | Define local AI assets for shipped agentic workflows | [Define local AI assets](local-ai-assets.md) |

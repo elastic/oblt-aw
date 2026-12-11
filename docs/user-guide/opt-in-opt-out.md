@@ -23,7 +23,7 @@ If onboarding is not complete, follow [Onboard a repository](onboard-a-repositor
 3. Check one or more Automerge dependency collection checkboxes under that parent.
 4. Wait for the next supported client workflow trigger (`pull_request`, `schedule`, and so on).
 
-For an end-to-end dependency Automerge how-to, see [Automerge dependency PRs](automerge-dependency-prs.md). For collection meanings, see [Choose Automerge dependency collections](automerge-services.md). For dashboard plus `apm.yml` policy knobs, see [Customize Automerge](configure-automerge.md). For condition-based Automerge (`all-files` plus `apm.yml` policy), see [Automerge any PR based on conditions](automerge-user-journeys.md).
+For an end-to-end dependency Automerge how-to, see [Automerge dependency PRs](automerge-dependency-prs.md). For collection meanings, see [Choose Automerge dependency collections](automerge-services.md). For dashboard plus `apm.yml` policy knobs, see [Configure Automerge](configure-automerge.md). For condition-based Automerge (`all-files` plus `apm.yml` policy), see [Automerge any PR based on conditions](automerge-user-journeys.md).
 
 ## Opt out (disable) Automerge collections
 

@@ -1,4 +1,4 @@
-# Customize (or configure) the Automerge agentic workflow
+# Configure the Automerge agentic workflow
 
 ## Overview
 
