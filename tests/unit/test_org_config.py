@@ -120,6 +120,10 @@ class TestPinClass:
             "elastic/bar",
             "elastic/foo",
         ]
+        assert common.parse_historical_repository_pin_classes(content) == {
+            "elastic/bar": common.PIN_CLASS_DEVELOPMENT,
+            "elastic/foo": common.PIN_CLASS_DEVELOPMENT,
+        }
         with pytest.raises(SystemExit, match="pin-class"):
             common.parse_repositories(content)
 
