@@ -23,6 +23,7 @@ LIVE_CASE_ID = "empty-risk-defs-live"
 
 HIGHEST_LEAF = "run-obs-aw-pull-request / pr-risk-classifier / highest-risk-comment"
 RECONCILE_LEAF = "run-obs-aw-pull-request / pr-risk-classifier / reconcile-labels"
+MODEL_CALL = "run-obs-aw-pull-request / pr-risk-classifier / pr-risk-classifier"
 MODEL_LEAF = (
     "run-obs-aw-pull-request / pr-risk-classifier / pr-risk-classifier / conclusion"
 )
@@ -72,14 +73,12 @@ def _synthetic_live_outcome(**overrides: object) -> dict:
             "reconcile_matched_job_name": RECONCILE_LEAF,
             "model_job_executed": False,
             "model_job_conclusion": "skipped",
-            "model_matched_job_name": MODEL_LEAF,
+            "model_matched_job_name": MODEL_CALL,
         },
         "pr_risk_classifier_comment": {
             "id": 1,
-            "markers_present": {
-                harness.HIGHEST_DEFAULT_MARKER: True,
-                harness.VERDICT_MARKER: True,
-            },
+            "user": harness.ALLOWED_AUTHOR,
+            "markers_present": {m: True for m in harness.COMMENT_MARKERS},
             "verdict_risk": "high",
             "label_eligible": False,
         },
@@ -308,7 +307,7 @@ def test_run_live_case_cleanup_error_blocks_outcome(
         "jobs": [
             {"name": HIGHEST_LEAF, "conclusion": "success"},
             {"name": RECONCILE_LEAF, "conclusion": "success"},
-            {"name": MODEL_LEAF, "conclusion": "skipped"},
+            {"name": MODEL_CALL, "conclusion": "skipped"},
         ],
     }
     monkeypatch.setattr(harness, "wait_for_route_run", lambda *_a, **_k: run_detail)
@@ -317,6 +316,7 @@ def test_run_live_case_cleanup_error_blocks_outcome(
         "find_verdict_comment",
         lambda *_a, **_k: {
             "id": 1,
+            "user": harness.ALLOWED_AUTHOR,
             "markers_present": {m: True for m in harness.COMMENT_MARKERS},
             "verdict_risk": "high",
             "label_eligible": False,
@@ -396,13 +396,13 @@ def test_leaf_matcher_requires_canonical_leaves() -> None:
             },
             {"name": HIGHEST_LEAF, "conclusion": "success"},
             {"name": RECONCILE_LEAF, "conclusion": "success"},
-            {"name": MODEL_LEAF, "conclusion": "skipped"},
+            {"name": MODEL_CALL, "conclusion": "skipped"},
         ]
     }
     assert harness.highest_risk_job_executed(detail) is True
     assert harness.highest_risk_matched_job_name(detail) == HIGHEST_LEAF
     assert harness.reconcile_labels_matched_job_name(detail) == RECONCILE_LEAF
-    assert harness.model_job_matched_name(detail) == MODEL_LEAF
+    assert harness.model_job_matched_name(detail) == MODEL_CALL
     assert harness.model_job_conclusion(detail) == "skipped"
     assert harness.model_job_executed(detail) is False
     assert harness.route_ready(detail) is True
@@ -451,6 +451,17 @@ def test_model_job_matched_when_lock_leaf_ran() -> None:
     assert harness.model_job_executed(detail) is True
 
 
+def test_model_job_prefers_executed_leaf_over_skipped_call() -> None:
+    detail = {
+        "jobs": [
+            {"name": MODEL_CALL, "conclusion": "skipped"},
+            {"name": MODEL_LEAF, "conclusion": "success"},
+        ]
+    }
+    assert harness.model_job_matched_name(detail) == MODEL_LEAF
+    assert harness.model_job_executed(detail) is True
+
+
 def test_model_job_absent_is_not_skipped() -> None:
     detail = {"jobs": [{"name": HIGHEST_LEAF, "conclusion": "success"}]}
     assert harness.model_job_match(detail) is None
@@ -462,6 +473,7 @@ def test_parse_verdict_comment() -> None:
     body = (
         f"{harness.HIGHEST_DEFAULT_MARKER}\n\n{harness.VERDICT_MARKER}\n"
         "risk: high\nlabel_eligible: false\n"
+        f"{harness.VERDICT_END_MARKER}\n"
     )
     parsed = harness.parse_verdict_comment(body)
     assert parsed is not None
@@ -469,6 +481,20 @@ def test_parse_verdict_comment() -> None:
     assert parsed["label_eligible"] is False
     assert harness.parse_verdict_comment(harness.HIGHEST_DEFAULT_MARKER) is None
     assert harness.parse_verdict_comment(harness.VERDICT_MARKER) is None
+
+
+def test_parse_verdict_comment_rejects_outside_block_fields() -> None:
+    body = (
+        f"{harness.HIGHEST_DEFAULT_MARKER}\n"
+        "risk: high\nlabel_eligible: false\n"
+        f"{harness.VERDICT_MARKER}\n"
+        "risk: low\nlabel_eligible: true\n"
+        f"{harness.VERDICT_END_MARKER}\n"
+    )
+    parsed = harness.parse_verdict_comment(body)
+    assert parsed is not None
+    assert parsed["verdict_risk"] == "low"
+    assert parsed["label_eligible"] is True
 
 
 # --- oracle ---------------------------------------------------------------
@@ -494,7 +520,14 @@ def test_canonical_constants_lockstep() -> None:
     assert oracle.CANONICAL_RECONCILE_JOB_SUFFIX == harness.RECONCILE_LABELS_LEAF_SUFFIX
     assert oracle.CANONICAL_HIGHEST_DEFAULT_MARKER == harness.HIGHEST_DEFAULT_MARKER
     assert oracle.CANONICAL_VERDICT_MARKER == harness.VERDICT_MARKER
+    assert oracle.CANONICAL_VERDICT_END_MARKER == harness.VERDICT_END_MARKER
+    assert oracle.CANONICAL_MODEL_CALL_SUFFIX == harness.MODEL_CALL_SUFFIX
+    assert oracle.CANONICAL_MODEL_JOB_SUFFIX == harness.MODEL_LEAF_SUFFIX
     assert oracle.CANONICAL_FORBIDDEN_TRIGGER_LABELS == harness.FORBIDDEN_TRIGGER_LABELS
+    assert (
+        oracle.CANONICAL_VERDICT_COMMENT_ACTORS
+        == harness.TRUSTED_VERDICT_COMMENT_ACTORS
+    )
     assert tuple(harness.COMMENT_MARKERS) == tuple(
         _cfg()["pr_risk_classifier_comment_markers"]
     )
@@ -682,30 +715,48 @@ def test_oracle_rejects_executed_model_without_conclusion_field() -> None:
         },
         {
             "id": 1,
+            "user": harness.ALLOWED_AUTHOR,
             "markers_present": {
                 harness.HIGHEST_DEFAULT_MARKER: True,
                 harness.VERDICT_MARKER: False,
+                harness.VERDICT_END_MARKER: True,
             },
             "verdict_risk": "high",
             "label_eligible": False,
         },
         {
             "id": 1,
+            "user": harness.ALLOWED_AUTHOR,
             "markers_present": {m: True for m in harness.COMMENT_MARKERS},
             "verdict_risk": "low",
             "label_eligible": False,
         },
         {
             "id": 1,
+            "user": harness.ALLOWED_AUTHOR,
             "markers_present": {m: True for m in harness.COMMENT_MARKERS},
             "verdict_risk": "high",
             "label_eligible": True,
         },
         {
             "id": 1,
+            "user": harness.ALLOWED_AUTHOR,
             "markers_present": {m: True for m in harness.COMMENT_MARKERS},
             "verdict_risk": "high",
             "label_eligible": None,
+        },
+        {
+            "id": 1,
+            "user": "other-app[bot]",
+            "markers_present": {m: True for m in harness.COMMENT_MARKERS},
+            "verdict_risk": "high",
+            "label_eligible": False,
+        },
+        {
+            "id": 1,
+            "markers_present": {m: True for m in harness.COMMENT_MARKERS},
+            "verdict_risk": "high",
+            "label_eligible": False,
         },
     ],
 )

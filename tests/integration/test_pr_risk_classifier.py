@@ -274,6 +274,48 @@ class TestPrRiskClassifierResolveFixtures:
         }
         assert by_name["consumer-fragments"]["present"] is False
 
+    def test_missing_setup_file_keeps_actuation_policy(self) -> None:
+        """Unused setup-commands-file must not abort resolve for this route."""
+        missing = FIXTURE_ROOT / "consumer-missing-setup-file"
+        resolved = resolver.resolve_agentic_assets(
+            repo_root=missing,
+            workflow_id=WORKFLOW_ID,
+            org_key=ORG_KEY,
+            platform_additional_instructions="",
+            config_dir=_root / "config",
+            workflow_basename=WRAPPER_BASENAME,
+        )
+
+        assert resolved["setup_commands"] == []
+        assert resolved["inputs"]["trigger-labels"] == "nightshift:risk-low"
+        assert resolved["inputs"]["classification-labels"] == "nightshift:risk-low"
+        assert resolved["risk_level_instructions_present"] is False
+
+    def test_missing_fragment_clears_inline_definitions(self) -> None:
+        """Any instruction error clears both fragment and inline consumer defs."""
+        mixed = FIXTURE_ROOT / "consumer-missing-fragment-with-inline"
+        resolved = resolver.resolve_agentic_assets(
+            repo_root=mixed,
+            workflow_id=WORKFLOW_ID,
+            org_key=ORG_KEY,
+            platform_additional_instructions="",
+            config_dir=_root / "config",
+            workflow_basename=WRAPPER_BASENAME,
+        )
+
+        assert resolved.get("instruction_resolve_error")
+        assert resolved["risk_level_instructions_present"] is False
+        assert (
+            "PRC_INLINE_SHOULD_BE_CLEARED_ON_FRAGMENT_ERROR"
+            not in (resolved["additional_instructions"])
+        )
+        assert resolved["inputs"]["trigger-labels"] == "nightshift:risk-low"
+        by_name = {
+            layer["layer"]: layer for layer in resolved["instruction_layers"]["layers"]
+        }
+        assert by_name["consumer-fragments"]["present"] is False
+        assert by_name["consumer-inline"]["present"] is False
+
 
 def test_fixture_tree_is_present() -> None:
     assert (CONSUMER_ROOT / "apm.yml").is_file()

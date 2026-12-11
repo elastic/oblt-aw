@@ -14,7 +14,8 @@
   "required_dashboard_ids": ["obs:pr-risk-classifier"],
   "pr_risk_classifier_comment_markers": [
     "<!-- obs-aw-pr-risk-classifier:highest-default -->",
-    "---pr-risk-classifier:verdict---"
+    "---pr-risk-classifier:verdict---",
+    "---/pr-risk-classifier:verdict---"
   ],
   "allowed_pr_author": "elastic-vault-github-plugin-prod[bot]"
 }

@@ -37,11 +37,19 @@ CANONICAL_FIXTURE_BRANCH_PREFIX = "e2e/pr-risk-classifier/"
 CANONICAL_FIXTURE_LABEL = "e2e:pr-risk-classifier"
 CANONICAL_HIGHEST_RISK_JOB_SUFFIX = " / pr-risk-classifier / highest-risk-comment"
 CANONICAL_RECONCILE_JOB_SUFFIX = " / pr-risk-classifier / reconcile-labels"
+CANONICAL_MODEL_CALL_SUFFIX = " / pr-risk-classifier / pr-risk-classifier"
 CANONICAL_MODEL_JOB_SUFFIX = " / pr-risk-classifier / pr-risk-classifier / conclusion"
 CANONICAL_HIGHEST_DEFAULT_MARKER = "<!-- obs-aw-pr-risk-classifier:highest-default -->"
 CANONICAL_VERDICT_MARKER = "---pr-risk-classifier:verdict---"
+CANONICAL_VERDICT_END_MARKER = "---/pr-risk-classifier:verdict---"
 CANONICAL_VERDICT_RISK = "high"
 CANONICAL_FORBIDDEN_TRIGGER_LABELS = ("oblt-aw/ai/merge-ready",)
+CANONICAL_VERDICT_COMMENT_ACTORS = frozenset(
+    {
+        "elastic-vault-github-plugin-prod[bot]",
+        "github-actions[bot]",
+    }
+)
 
 _LIVE_REQUIRED_EXPECTATION_KEYS = (
     "dashboard_enabled",
@@ -354,14 +362,19 @@ def _evaluate_live(
         executed = _as_bool(prc.get("model_job_executed"))
         model_name = str(prc.get("model_matched_job_name") or "")
         model_conclusion = prc.get("model_job_conclusion")
-        # Absence is not skip evidence: require the named leaf with conclusion
-        # skipped (or a non-skipped conclusion when skip is not expected).
-        named_ok = model_name.lower().endswith(CANONICAL_MODEL_JOB_SUFFIX.lower())
+        name_l = model_name.lower()
+        leaf_ok = name_l.endswith(CANONICAL_MODEL_JOB_SUFFIX.lower())
+        call_ok = name_l.endswith(
+            CANONICAL_MODEL_CALL_SUFFIX.lower()
+        ) and not name_l.endswith(CANONICAL_MODEL_JOB_SUFFIX.lower())
+        # Skip path: unexpanded reusable caller or skipped conclusion leaf.
+        # Executed path: require the conclusion leaf with a non-skipped result.
         if expected:
+            named_ok = leaf_ok or call_ok
             skip_ok = named_ok and not executed and model_conclusion == "skipped"
         else:
             skip_ok = (
-                named_ok
+                leaf_ok
                 and executed
                 and model_conclusion
                 not in (
@@ -395,17 +408,25 @@ def _evaluate_live(
             markers_ok = (
                 markers.get(CANONICAL_HIGHEST_DEFAULT_MARKER) is True
                 and markers.get(CANONICAL_VERDICT_MARKER) is True
+                and markers.get(CANONICAL_VERDICT_END_MARKER) is True
             )
             risk = comment_obj.get("verdict_risk")
             eligible = comment_obj.get("label_eligible")
+            user_raw = comment_obj.get("user")
+            user = user_raw.strip().lower() if isinstance(user_raw, str) else ""
+            publisher_ok = user in {
+                actor.lower() for actor in CANONICAL_VERDICT_COMMENT_ACTORS
+            }
             ok = (
                 ok
                 and markers_ok
+                and publisher_ok
                 and risk == CANONICAL_VERDICT_RISK
                 and eligible is False
             )
             detail += (
-                f" markers_ok={markers_ok} verdict_risk={risk!r} "
+                f" markers_ok={markers_ok} publisher_ok={publisher_ok} "
+                f"user={user_raw!r} verdict_risk={risk!r} "
                 f"label_eligible={eligible!r}"
             )
         _check(checks, "highest_risk_comment", ok, detail)

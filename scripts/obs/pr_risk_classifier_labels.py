@@ -122,13 +122,19 @@ def parse_verdict_block(body: str) -> ParsedVerdict | None:
         block = _extract_verdict_block(body, VERDICT_START_HTML, VERDICT_END_HTML)
     if block is None:
         return None
-    risks = re.findall(r"(?im)^risk:\s*(low|medium|high)\s*$", block)
-    eligibles = re.findall(r"(?im)^label_eligible:\s*(true|false)\s*$", block)
+    # Count every key occurrence (including invalid values) — reject unknowns
+    # and duplicates rather than ignoring non-enum lines.
+    risks = re.findall(r"(?im)^risk:\s*(\S+)\s*$", block)
+    eligibles = re.findall(r"(?im)^label_eligible:\s*(\S+)\s*$", block)
     if len(risks) != 1 or len(eligibles) != 1:
         return None
+    risk = risks[0].lower()
+    eligible = eligibles[0].lower()
+    if risk not in RISK_RANK or eligible not in ("true", "false"):
+        return None
     return ParsedVerdict(
-        risk=risks[0].lower(),
-        label_eligible=eligibles[0].lower() == "true",
+        risk=risk,
+        label_eligible=eligible == "true",
     )
 
 

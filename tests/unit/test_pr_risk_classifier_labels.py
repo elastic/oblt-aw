@@ -107,6 +107,26 @@ class TestParseVerdictBlock:
         )
         assert parse_verdict_block(body) is None
 
+    def test_rejects_unknown_risk_alongside_valid(self) -> None:
+        body = (
+            f"{VERDICT_START}\n"
+            "risk: low\n"
+            "risk: unknown\n"
+            "label_eligible: true\n"
+            f"{VERDICT_END}\n"
+        )
+        assert parse_verdict_block(body) is None
+
+    def test_rejects_unknown_label_eligible_alongside_valid(self) -> None:
+        body = (
+            f"{VERDICT_START}\n"
+            "risk: low\n"
+            "label_eligible: true\n"
+            "label_eligible: unknown\n"
+            f"{VERDICT_END}\n"
+        )
+        assert parse_verdict_block(body) is None
+
     def test_html_markers_stripped_outside_fence_fail_parse(self) -> None:
         published = simulate_add_comment_sanitizer(
             _verdict_body(html_markers=True)["body"]

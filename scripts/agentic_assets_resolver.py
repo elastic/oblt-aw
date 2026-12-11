@@ -116,7 +116,9 @@ def resolve_agentic_assets(
     parent_id = parent_registry_workflow_id(workflow_id)
     # pr-risk-classifier: missing risk-definition files must not abort resolve
     # so actuation policy (trigger-labels) still drives strip + highest-risk.
-    missing_mode = "absent" if parent_id == PR_RISK_CLASSIFIER_WORKFLOW_ID else "raise"
+    # Skip setup materialization entirely — a missing setup-commands-file must
+    # not abort before strip / highest-risk (setup is unused for this route).
+    is_prc = parent_id == PR_RISK_CLASSIFIER_WORKFLOW_ID
     resolved = resolve_apm_assets(
         repo_root=repo_root,
         workflow_id=workflow_id,
@@ -125,7 +127,8 @@ def resolve_agentic_assets(
         platform_inputs=platform_inputs,
         config_dir=config_dir,
         workflow_basename=workflow_basename,
-        on_missing_instruction_files=missing_mode,
+        on_missing_instruction_files=("absent" if is_prc else "raise"),
+        skip_setup_commands=is_prc,
     )
 
     apm_instructions = resolved["additional_instructions"]

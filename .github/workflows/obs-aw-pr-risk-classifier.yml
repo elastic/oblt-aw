@@ -453,16 +453,20 @@ jobs:
                   block = _extract_block(body, VERDICT_START_HTML, VERDICT_END_HTML)
               if block is None:
                   return None
-              risks = re.findall(r"(?im)^risk:\s*(low|medium|high)\s*$", block)
+              # Count every key (including invalid values); reject unknowns.
+              risks = re.findall(r"(?im)^risk:\s*(\S+)\s*$", block)
               eligibles = re.findall(
-                  r"(?im)^label_eligible:\s*(true|false)\s*$", block
+                  r"(?im)^label_eligible:\s*(\S+)\s*$", block
               )
-              # Exactly one of each key — reject duplicates / contradictions.
               if len(risks) != 1 or len(eligibles) != 1:
                   return None
+              risk = risks[0].lower()
+              eligible = eligibles[0].lower()
+              if risk not in RISK_RANK or eligible not in ("true", "false"):
+                  return None
               return {
-                  "risk": risks[0].lower(),
-                  "label_eligible": eligibles[0].lower() == "true",
+                  "risk": risk,
+                  "label_eligible": eligible == "true",
               }
 
           verdict = None

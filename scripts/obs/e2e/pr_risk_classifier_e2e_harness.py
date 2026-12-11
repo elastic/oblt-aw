@@ -63,14 +63,23 @@ FORBIDDEN_TRIGGER_LABELS = (MERGE_READY_LABEL,)
 
 HIGHEST_DEFAULT_MARKER = "<!-- obs-aw-pr-risk-classifier:highest-default -->"
 VERDICT_MARKER = "---pr-risk-classifier:verdict---"
-COMMENT_MARKERS = (HIGHEST_DEFAULT_MARKER, VERDICT_MARKER)
+VERDICT_END_MARKER = "---/pr-risk-classifier:verdict---"
+COMMENT_MARKERS = (HIGHEST_DEFAULT_MARKER, VERDICT_MARKER, VERDICT_END_MARKER)
+# Publishers of the wrapper ``highest-risk-comment`` job (not every [bot]).
+TRUSTED_VERDICT_COMMENT_ACTORS = frozenset(
+    {
+        "elastic-vault-github-plugin-prod[bot]",
+        "github-actions[bot]",
+    }
+)
 
 # Leaf jobs under the nested wrapper call on the caller run
 # (``run-obs-aw-pull-request / pr-risk-classifier / <job>``). With no risk
-# definitions the model lock (``… / pr-risk-classifier / pr-risk-classifier /
-# conclusion``) must be skipped.
+# definitions the model reusable call is skipped before expanding
+# ``/ conclusion``; executed runs still match the conclusion leaf.
 HIGHEST_RISK_LEAF_SUFFIX = " / pr-risk-classifier / highest-risk-comment"
 RECONCILE_LABELS_LEAF_SUFFIX = " / pr-risk-classifier / reconcile-labels"
+MODEL_CALL_SUFFIX = " / pr-risk-classifier / pr-risk-classifier"
 MODEL_LEAF_SUFFIX = " / pr-risk-classifier / pr-risk-classifier / conclusion"
 
 # Every one of these must be true in case.json; reject before any mutation.
@@ -155,8 +164,38 @@ def reconcile_labels_matched_job_name(run_detail: dict[str, Any] | None) -> str 
 def model_job_match(
     run_detail: dict[str, Any] | None,
 ) -> tuple[str, str] | None:
-    """Identity + conclusion for the model lock leaf (including ``skipped``)."""
-    return _leaf_match_including_skipped(run_detail, MODEL_LEAF_SUFFIX)
+    """Identity + conclusion for the model lock (executed leaf or skipped call).
+
+    Prefer a non-skipped ``… / conclusion`` leaf. When the reusable call is
+    skipped before expansion, GitHub reports the caller job (no ``/ conclusion``
+    child) — match that exact skipped call name.
+    """
+    if not run_detail:
+        return None
+    call_needle = MODEL_CALL_SUFFIX.lower()
+    leaf_needle = MODEL_LEAF_SUFFIX.lower()
+    skipped_leaf: tuple[str, str] | None = None
+    skipped_call: tuple[str, str] | None = None
+    for job in run_detail.get("jobs") or []:
+        raw_name = str(job.get("name") or "")
+        name = raw_name.lower()
+        conclusion = (job.get("conclusion") or "").lower()
+        if conclusion == "":
+            continue
+        if name.endswith(leaf_needle):
+            if conclusion == "skipped":
+                if skipped_leaf is None:
+                    skipped_leaf = (raw_name, "skipped")
+                continue
+            return (raw_name, conclusion)
+        if name.endswith(call_needle) and not name.endswith(leaf_needle):
+            if conclusion == "skipped":
+                if skipped_call is None:
+                    skipped_call = (raw_name, "skipped")
+                continue
+            if skipped_call is None:
+                skipped_call = (raw_name, conclusion)
+    return skipped_call or skipped_leaf
 
 
 def model_job_matched_name(run_detail: dict[str, Any] | None) -> str | None:
@@ -540,30 +579,41 @@ def wait_for_route_run(
 
 
 def parse_verdict_comment(body: str) -> dict[str, Any] | None:
-    """Return markers + parsed verdict fields when both markers are present."""
+    """Return markers + fields from exactly one complete bounded verdict block."""
     markers_present = {marker: marker in body for marker in COMMENT_MARKERS}
     if not all(markers_present.values()):
         return None
-    risk = re.search(r"^\s*risk:\s*(\w+)\s*$", body, flags=re.MULTILINE)
-    eligible = re.search(
-        r"^\s*label_eligible:\s*(true|false)\s*$", body, flags=re.MULTILINE
-    )
+    start = body.find(VERDICT_MARKER)
+    end = body.find(VERDICT_END_MARKER, start + len(VERDICT_MARKER))
+    if start < 0 or end < 0:
+        return None
+    block = body[start + len(VERDICT_MARKER) : end]
+    risks = re.findall(r"(?im)^risk:\s*(\S+)\s*$", block)
+    eligibles = re.findall(r"(?im)^label_eligible:\s*(\S+)\s*$", block)
+    if len(risks) != 1 or len(eligibles) != 1:
+        return None
+    risk = risks[0].lower()
+    eligible = eligibles[0].lower()
+    if risk not in ("low", "medium", "high") or eligible not in ("true", "false"):
+        return None
     return {
         "markers_present": markers_present,
-        "verdict_risk": risk.group(1).lower() if risk else None,
-        "label_eligible": (eligible.group(1).lower() == "true") if eligible else None,
+        "verdict_risk": risk,
+        "label_eligible": eligible == "true",
     }
 
 
 def find_verdict_comment(
     repo: str, pr_number: int, *, since: datetime
 ) -> dict[str, Any] | None:
+    trusted = {actor.lower() for actor in TRUSTED_VERDICT_COMMENT_ACTORS}
     for comment in estc._list_issue_comments(repo, pr_number):
         created_raw = comment.get("created_at") or comment.get("createdAt") or ""
         if not created_raw or estc._parse_gh_time(created_raw) < since:
             continue
-        login = (comment.get("user") or {}).get("login")
-        if not estc._is_bot_comment_author(login):
+        login_raw = (comment.get("user") or {}).get("login")
+        login = login_raw.strip() if isinstance(login_raw, str) else ""
+        if not login or login.lower() not in trusted:
             continue
         parsed = parse_verdict_comment(str(comment.get("body") or ""))
         if parsed is None:

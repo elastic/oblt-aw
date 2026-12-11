@@ -9,7 +9,10 @@ Live E2E only against `elastic/oblt-aw`:
 1. Check that the Control Plane dashboard enables `obs:pr-risk-classifier`, and that `apm.yml` on the default branch does not configure `pr-risk-classifier`. The harness never seeds risk-level Markdown.
 2. Open an ephemeral same-repo draft PR with one fixture file. The branch uses the prefix `e2e/pr-risk-classifier/` and the PR has the label `e2e:pr-risk-classifier`. The PR is authored as `elastic-vault-github-plugin-prod[bot]` through the Vault `create-token` action.
 3. Poll the caller workflow `trigger-obs-aw-pull-request.yml` for the leaf jobs `… / pr-risk-classifier / highest-risk-comment` and `… / pr-risk-classifier / reconcile-labels`. Both must succeed. The model leaf `… / pr-risk-classifier / pr-risk-classifier / conclusion` must be skipped.
-4. Find a bot comment that holds both markers (`<!-- obs-aw-pr-risk-classifier:highest-default -->` and `---pr-risk-classifier:verdict---`) with `risk: high` and `label_eligible: false`.
+4. Find a Vault/Actions bot comment that holds the highest-default marker and a
+   complete bounded verdict (`---pr-risk-classifier:verdict---` …
+   `---/pr-risk-classifier:verdict---`) with `risk: high` and
+   `label_eligible: false`.
 5. Read the final PR labels. `oblt-aw/ai/merge-ready` must not be present.
 6. Close the PR and delete the branch. The harness records that the PR state is `CLOSED` and the branch is gone. A cleanup error fails the run.
 

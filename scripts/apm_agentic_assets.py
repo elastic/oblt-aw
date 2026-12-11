@@ -434,6 +434,7 @@ def resolve_apm_assets(
     config_dir: Path | None = None,
     workflow_basename: str = "",
     on_missing_instruction_files: str = "raise",
+    skip_setup_commands: bool = False,
 ) -> dict[str, Any]:
     """
     Resolve APM assets from ``apm.yml`` for one agentic workflow run.
@@ -451,6 +452,9 @@ def resolve_apm_assets(
     - ``raise`` (default): missing fragment / instruction files fail resolution.
     - ``absent``: treat missing instruction files as empty consumer definitions
       (used by pr-risk-classifier so actuation policy can still strip labels).
+
+    ``skip_setup_commands``: when True, do not read ``setup-commands`` /
+    ``setup-commands-file`` (pr-risk-classifier never runs consumer setup).
     """
     if on_missing_instruction_files not in ("raise", "absent"):
         raise ValueError(
@@ -532,22 +536,41 @@ def resolve_apm_assets(
         instruction_error = instruction_error or str(exc)
         apm_inputs = {}
 
-    setup_commands = extract_setup_commands(block, repo_root=repo_root)
+    if skip_setup_commands:
+        setup_commands: list[str] = []
+    else:
+        setup_commands = extract_setup_commands(block, repo_root=repo_root)
 
     merged_inputs = merge_platform_and_apm_inputs(platform_inputs, apm_inputs)
     validate_model_input(merged_inputs)
+    # On any instruction-file error, clear both consumer definition sources so
+    # residual inline/fragment text cannot report defs present.
+    apm_inputs_for_compose: dict[str, Any]
+    if instruction_error is not None:
+        consumer_fragments = ""
+        apm_inputs_for_compose = {
+            key: value
+            for key, value in apm_inputs.items()
+            if key != "additional-instructions"
+        }
+    else:
+        apm_inputs_for_compose = apm_inputs
     additional, layers = compose_additional_instructions(
         platform_additional_instructions,
         consumer_fragments_text=consumer_fragments,
-        apm_inputs=apm_inputs,
+        apm_inputs=apm_inputs_for_compose,
     )
     # Attach resolved consumer fragment ids to the fragments layer entry.
     for layer in layers:
-        if layer.get("layer") == "consumer-fragments":
+        name = layer.get("layer")
+        if name == "consumer-fragments":
             layer["ids"] = fragment_ids
-            if instruction_error is not None and not consumer_fragments.strip():
-                layer["present"] = False
-                layer["error"] = instruction_error
+        if instruction_error is not None and name in (
+            "consumer-fragments",
+            "consumer-inline",
+        ):
+            layer["present"] = False
+            layer["error"] = instruction_error
 
     result: dict[str, Any] = {
         "apm_manifest_present": True,
