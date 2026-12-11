@@ -261,12 +261,8 @@ tools:
     # Prefer resolved Phase 2 remint / create-token (gh-aw allows one steps.* then secrets).
     github-token: ${{ steps.agent-github-token.outputs.token || secrets.GH_AW_GITHUB_MCP_SERVER_TOKEN || secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
     toolsets: [repos, issues, pull_requests, search, actions]
-    # Temporary override of obs-defaults `approved`: DIFC tags human-authored
-    # onboard issues as `none:public`, so issue_read under min-integrity: approved
-    # filters the body the agent must parse. Same workaround as
-    # gh-aw-create-pr-from-issue. Remove once DIFC integrity tags allow approved
-    # reads for write-gated issue authors.
-    min-integrity: none
+    # min-integrity: none must live on each thin lock frontmatter (docs/obs/security).
+    # An override here loses to obs-defaults when imported.
     # Compile-time floor: platform only (DIFC starts before parse). MCP gateway is
     # patched at runtime to platform + this issue's consumer (never elastic/*).
     allowed-repos:

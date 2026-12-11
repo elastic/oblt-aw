@@ -8,9 +8,8 @@ on:
     types: [labeled, edited]
 
 permissions:
-  contents: read
+  contents: write
   issues: write
-  actions: write
 
 concurrency:
   group: onboard-repository-route-${{ github.event.issue.number }}
@@ -44,4 +43,5 @@ jobs:
           set -euo pipefail
           python3 scripts/onboard_route_issue.py \
             --repo "${{ github.repository }}" \
-            --issue-number "${{ github.event.issue.number }}"
+            --issue-number "${{ github.event.issue.number }}" \
+            --actor "${{ github.actor }}"

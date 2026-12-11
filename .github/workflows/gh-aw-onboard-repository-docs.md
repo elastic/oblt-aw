@@ -40,6 +40,12 @@ permissions:
   issues: read
   pull-requests: read
   id-token: write
+tools:
+  github:
+    # Override obs-defaults `approved`: DIFC tags human onboard issues as
+    # `none:public`, so issue_read under approved filters the body. Must be on
+    # this thin frontmatter (not only the host fragment) or the import loses.
+    min-integrity: none
 strict: false
 timeout-minutes: 90
 ---

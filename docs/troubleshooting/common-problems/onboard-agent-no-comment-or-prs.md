@@ -14,7 +14,7 @@ You opened an onboard issue in `elastic/oblt-aw`, but there is no agent checklis
 
 GitHub only applies the form label when the issue creator has push access on `elastic/oblt-aw`. Without write access, the label never sticks and `gh-aw-onboard-repository` does not start. Cross-repo PR creation also needs the agent TokenPolicy / minted token.
 
-If the agent comments that the issue body was filtered by integrity policy, the run used a lock still on `min-integrity: approved` (DIFC tags human onboard issues as `none:public`). That override lives in `gh-aw-onboard-repository` source; after it merges, re-apply the onboard label to retry.
+If the agent comments that the issue body was filtered by integrity policy, the run used a lock still on `min-integrity: approved` (DIFC tags human onboard issues as `none:public`). The override is `tools.github.min-integrity: none` on each thin lock (`gh-aw-onboard-repository-docs|obs|security.md`); after it merges, re-apply the onboard label to retry.
 
 ## Fix
 
