@@ -31,7 +31,7 @@ WATCH_DISPATCH = "oblt-aw-onboard-watch-catalog"
 PHASE2_DISPATCH = "oblt-aw-onboard-phase2"
 
 _RELATED_ISSUE_RE = re.compile(
-    r"Related issue:\s*https://github\.com/[^/\s]+/[^/\s]+/issues/(\d+)(?!\d)",
+    r"Related issue:\s*https://github\.com/elastic/oblt-aw/issues/(\d+)(?!\d)",
     re.IGNORECASE,
 )
 # owner/repo as a whole token (avoid example-repo matching example-repo-extra).
@@ -135,13 +135,7 @@ def _title_mentions_consumer(title: str, consumer_repo: str) -> bool:
 
 
 def _body_related_to_issue(body: str, issue_number: int) -> bool:
-    """Return True when *body* has an exact Related-issue link for *issue_number*."""
-    related = f"Related issue: https://github.com/elastic/oblt-aw/issues/{issue_number}"
-    if related in body:
-        # Reject prefix collisions (.../issues/42 inside .../issues/420).
-        idx = body.find(related)
-        end = idx + len(related)
-        return not (end < len(body) and body[end].isdigit())
+    """Return True when *body* links this *issue_number* on elastic/oblt-aw."""
     match = _RELATED_ISSUE_RE.search(body)
     return bool(match and int(match.group(1)) == issue_number)
 

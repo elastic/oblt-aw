@@ -112,6 +112,17 @@ def test_pick_rejects_issue_number_prefix_collision() -> None:
     assert mod._pick_catalog_onboard_pr(items, "elastic/example-repo", 42) is None
 
 
+def test_pick_rejects_same_issue_number_in_other_repo() -> None:
+    items: list[object] = [
+        {
+            "title": "[oblt-aw][onboard] Add token policy for elastic/example-repo",
+            "body": "Related issue: https://github.com/elastic/catalog-info/issues/42",
+            "html_url": "https://github.com/elastic/catalog-info/pull/5",
+        },
+    ]
+    assert mod._pick_catalog_onboard_pr(items, "elastic/example-repo", 42) is None
+
+
 def test_title_mentions_consumer_rejects_suffix_repo() -> None:
     assert mod._title_mentions_consumer(
         "[oblt-aw][onboard] Add token policy for elastic/example-repo",
