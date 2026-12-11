@@ -67,8 +67,9 @@ def parse_verdict_block(body: str) -> ParsedVerdict | None:
     """
     Parse one bounded ``pr-risk-classifier:verdict`` block.
 
-    Requires both ``risk`` and ``label_eligible`` inside the markers. Returns
-    ``None`` when the block is missing, incomplete, or has invalid values.
+    Requires exactly one ``risk`` and one ``label_eligible`` line inside the
+    markers. Duplicate or conflicting fields are rejected (no first-match win).
+    Returns ``None`` when the block is missing, incomplete, or ambiguous.
     """
     if not isinstance(body, str) or VERDICT_START not in body:
         return None
@@ -77,13 +78,13 @@ def parse_verdict_block(body: str) -> ParsedVerdict | None:
     if end < 0:
         return None
     block = body[start + len(VERDICT_START) : end]
-    risk_match = re.search(r"(?im)^risk:\s*(low|medium|high)\s*$", block)
-    eligible_match = re.search(r"(?im)^label_eligible:\s*(true|false)\s*$", block)
-    if risk_match is None or eligible_match is None:
+    risks = re.findall(r"(?im)^risk:\s*(low|medium|high)\s*$", block)
+    eligibles = re.findall(r"(?im)^label_eligible:\s*(true|false)\s*$", block)
+    if len(risks) != 1 or len(eligibles) != 1:
         return None
     return ParsedVerdict(
-        risk=risk_match.group(1).lower(),
-        label_eligible=eligible_match.group(1).lower() == "true",
+        risk=risks[0].lower(),
+        label_eligible=eligibles[0].lower() == "true",
     )
 
 

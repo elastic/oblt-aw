@@ -442,13 +442,16 @@ jobs:
               if end < 0:
                   return None
               block = body[start + len(VERDICT_START) : end]
-              risk_m = re.search(r"(?im)^risk:\s*(low|medium|high)\s*$", block)
-              elig_m = re.search(r"(?im)^label_eligible:\s*(true|false)\s*$", block)
-              if risk_m is None or elig_m is None:
+              risks = re.findall(r"(?im)^risk:\s*(low|medium|high)\s*$", block)
+              eligibles = re.findall(
+                  r"(?im)^label_eligible:\s*(true|false)\s*$", block
+              )
+              # Exactly one of each key — reject duplicates / contradictions.
+              if len(risks) != 1 or len(eligibles) != 1:
                   return None
               return {
-                  "risk": risk_m.group(1).lower(),
-                  "label_eligible": elig_m.group(1).lower() == "true",
+                  "risk": risks[0].lower(),
+                  "label_eligible": eligibles[0].lower() == "true",
               }
 
           verdict = None

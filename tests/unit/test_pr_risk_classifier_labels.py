@@ -68,6 +68,27 @@ class TestParseVerdictBlock:
         )
         assert parse_verdict_block(body) is None
 
+    def test_rejects_duplicate_conflicting_fields(self) -> None:
+        body = (
+            "<!-- pr-risk-classifier:verdict -->\n"
+            "risk: low\n"
+            "risk: high\n"
+            "label_eligible: true\n"
+            "label_eligible: false\n"
+            "<!-- /pr-risk-classifier:verdict -->\n"
+        )
+        assert parse_verdict_block(body) is None
+
+    def test_rejects_duplicate_same_value(self) -> None:
+        body = (
+            "<!-- pr-risk-classifier:verdict -->\n"
+            "risk: low\n"
+            "risk: low\n"
+            "label_eligible: true\n"
+            "<!-- /pr-risk-classifier:verdict -->\n"
+        )
+        assert parse_verdict_block(body) is None
+
 
 class TestCommentBotLogin:
     def test_vault_when_token_present(self) -> None:

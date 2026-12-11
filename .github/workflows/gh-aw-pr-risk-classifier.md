@@ -4,7 +4,9 @@ description: "Classify pull request risk and optionally apply an allowlisted Aut
 imports:
   - gh-aw-fragments/ephemeral-github-token.md
   - gh-aw-fragments/elastic-tools.md
-  - gh-aw-fragments/runtime-setup.md
+  # No runtime-setup: this route only classifies + comments/labels. Importing
+  # setup-ruby with bundler-cache would still run bundle install on PR checkout
+  # when .ruby-version exists, even with empty setup-commands.
   - gh-aw-fragments/formatting.md
   - gh-aw-fragments/rigor.md
   - gh-aw-fragments/mcp-pagination.md
