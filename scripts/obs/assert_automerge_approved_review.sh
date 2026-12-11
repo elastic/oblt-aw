@@ -124,3 +124,152 @@ automerge_assert_pr_has_approved_review() {
   echo "Missing APPROVE review: expected a non-author GitHub review with state APPROVED for head ${head_sha} on ${repo}#${pr_number} (COMMENT-only or no review does not satisfy MERGE_REQUIRED_APPROVALS)." >&2
   return 2
 }
+
+# Effective required-approval logins from AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON.
+# Empty / unset / invalid ⇒ empty array (gate off).
+automerge_effective_required_approval_logins_json() {
+  local raw="${AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON:-}"
+  local parsed=""
+  if [[ -n "${raw}" ]]; then
+    parsed="$(printf '%s' "${raw}" | jq -c '
+      if type == "array" then
+        [
+          .[]
+          | select(type == "string" and . != "")
+          | if test("^app/"; "i") then (sub("^app/"; "") + "[bot]") else . end
+        ]
+        | unique
+      else
+        []
+      end' 2>/dev/null)" || parsed=""
+  fi
+  if [[ -z "${parsed}" ]]; then
+    printf '[]\n'
+    return 0
+  fi
+  printf '%s\n' "${parsed}"
+}
+
+# Classify required-login approvals for head_sha.
+# Prints one of: ok | missing:<login> | rejected:<login>
+# Exit 0 always when classification succeeds; exit 1 on invalid args / jq failure.
+automerge_reviews_required_login_status() {
+  local reviews_json="${1:?reviews json required}"
+  local head_sha="${2:?head sha required}"
+  local logins_json="${3:?logins json required}"
+  local status
+  if [[ ! "${head_sha}" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "automerge_reviews_required_login_status: expected 40-hex sha, got: ${head_sha}" >&2
+    return 1
+  fi
+  status="$(printf '%s' "${reviews_json}" | jq -sr \
+    --arg sha "${head_sha}" \
+    --argjson logins "${logins_json}" \
+    '
+    ($logins | if type == "array" then . else [] end) as $need
+    | if ($need | length) == 0 then "ok"
+      else
+        (add // []) as $all
+        | ($all
+          | [.[]
+            | select((.commit_id // "") == $sha)
+            | . + {
+                login: ((.user.login // "")
+                  | if test("^app/"; "i") then (sub("^app/"; "") + "[bot]") else . end),
+                state_u: ((.state // "") | ascii_upcase)
+              }
+            ]
+          | group_by(.login)
+          | map(
+              sort_by(.id)
+              | map(select(
+                  .state_u == "APPROVED"
+                  or .state_u == "CHANGES_REQUESTED"
+                  or .state_u == "DISMISSED"
+                ))
+              | last
+            )
+          | map(select(. != null))
+          | map({key: .login, value: .state_u})
+          | from_entries
+        ) as $latest
+        # Rejection must win over missing: scanning logins in order and
+        # short-circuiting on the first gap can soft-defer a head that another
+        # required reviewer already rejected.
+        | ($need | map({
+            login: .,
+            state: ($latest[.] // "")
+          })) as $rows
+        | ([$rows[] | select(
+            .state == "CHANGES_REQUESTED" or .state == "DISMISSED"
+          )] | first) as $rej
+        | if $rej != null then "rejected:" + $rej.login
+          else
+            ([$rows[] | select(.state != "APPROVED")] | first) as $miss
+            | if $miss != null then "missing:" + $miss.login else "ok" end
+          end
+      end
+    ')" || {
+    echo "automerge_reviews_required_login_status: jq failed" >&2
+    return 1
+  }
+  printf '%s\n' "${status}"
+}
+
+# Re-check policy required logins for head_sha.
+# Exit codes:
+#   0 — all required logins APPROVED (or gate off)
+#   2 — missing required approval (soft-defer)
+#   3 — required reviewer CHANGES_REQUESTED / DISMISSED (fail closed)
+#   1 — verify failed
+# Prints ASSERT_REASON=ok|missing_required_approval|rejected_required_approval|verify_failed
+automerge_assert_required_approval_logins() {
+  local repo="${1:?repo required}"
+  local pr_number="${2:?pr number required}"
+  local head_sha="${3:?head sha required}"
+  local logins_json
+  local reviews_json
+  local status
+  if [[ ! "${head_sha}" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "ASSERT_REASON=verify_failed"
+    echo "automerge_assert_required_approval_logins: expected 40-hex sha, got: ${head_sha}" >&2
+    return 1
+  fi
+  logins_json="$(automerge_effective_required_approval_logins_json | tr -d '\n')"
+  if [[ "$(printf '%s' "${logins_json}" | jq 'length')" -eq 0 ]]; then
+    echo "ASSERT_REASON=ok"
+    return 0
+  fi
+  reviews_json="$(gh api "repos/${repo}/pulls/${pr_number}/reviews" --paginate)" || {
+    echo "ASSERT_REASON=verify_failed"
+    echo "Failed to list reviews for required approvals on ${repo}#${pr_number}." >&2
+    return 1
+  }
+  status="$(automerge_reviews_required_login_status \
+    "${reviews_json}" "${head_sha}" "${logins_json}")" || {
+    echo "ASSERT_REASON=verify_failed"
+    return 1
+  }
+  case "${status}" in
+    ok)
+      echo "ASSERT_REASON=ok"
+      echo "All required approval logins APPROVED for ${repo}#${pr_number} at ${head_sha}."
+      return 0
+      ;;
+    missing:*)
+      echo "ASSERT_REASON=missing_required_approval"
+      echo "Missing required APPROVED review from ${status#missing:} for head ${head_sha} on ${repo}#${pr_number}." >&2
+      return 2
+      ;;
+    rejected:*)
+      echo "ASSERT_REASON=rejected_required_approval"
+      echo "Required reviewer ${status#rejected:} has CHANGES_REQUESTED or DISMISSED for head ${head_sha} on ${repo}#${pr_number}." >&2
+      return 3
+      ;;
+    *)
+      echo "ASSERT_REASON=verify_failed"
+      echo "Unexpected required-approval status: ${status}" >&2
+      return 1
+      ;;
+  esac
+}

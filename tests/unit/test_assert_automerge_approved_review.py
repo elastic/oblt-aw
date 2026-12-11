@@ -325,3 +325,112 @@ def test_require_pr_head_sha_matches(tmp_path: pathlib.Path) -> None:
         env=env,
     )
     assert result.returncode == 0, result.stderr
+
+
+def _required_status(
+    reviews: list[dict], logins: list[str], *, sha: str = _HEAD
+) -> subprocess.CompletedProcess[str]:
+    payload = shlex.quote(json.dumps(reviews))
+    logins_json = shlex.quote(json.dumps(logins))
+    return _bash(
+        f"automerge_reviews_required_login_status {payload} "
+        f"{shlex.quote(sha)} {logins_json}"
+    )
+
+
+def test_required_login_status_ok_when_gate_off() -> None:
+    result = _required_status(
+        [_review(state="APPROVED", login=_APPROVER)],
+        [],
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "ok"
+
+
+def test_required_login_status_ok_when_approved() -> None:
+    result = _required_status(
+        [_review(state="APPROVED", login=_APPROVER_2)],
+        [_APPROVER_2],
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "ok"
+
+
+def test_required_login_status_missing() -> None:
+    result = _required_status(
+        [_review(state="APPROVED", login=_APPROVER)],
+        [_APPROVER_2],
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == f"missing:{_APPROVER_2}"
+
+
+def test_required_login_status_rejected_on_changes_requested() -> None:
+    result = _required_status(
+        [_review(state="CHANGES_REQUESTED", login=_APPROVER_2)],
+        [_APPROVER_2],
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == f"rejected:{_APPROVER_2}"
+
+
+def test_required_login_status_rejection_beats_earlier_missing() -> None:
+    """A later CHANGES_REQUESTED must not be masked by an earlier missing login."""
+    result = _required_status(
+        [_review(state="CHANGES_REQUESTED", login="z-reviewer")],
+        ["a-reviewer", "z-reviewer"],
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "rejected:z-reviewer"
+
+
+def test_assert_required_logins_wrapper_missing(
+    tmp_path: pathlib.Path,
+) -> None:
+    reviews = json.dumps([_review(state="APPROVED", login=_APPROVER)])
+    env = _install_fake_gh(
+        tmp_path,
+        f"""\
+        #!/usr/bin/env bash
+        set -euo pipefail
+        if [[ "${{1:-}}" == "api" && "${{2:-}}" == *"/reviews" ]]; then
+          printf '%s\\n' {shlex.quote(reviews)}
+          exit 0
+        fi
+        echo "unexpected gh args: $*" >&2
+        exit 99
+        """,
+    )
+    env["AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON"] = json.dumps([_APPROVER_2])
+    result = _bash(
+        f"automerge_assert_required_approval_logins owner/repo 1 {_HEAD}",
+        env=env,
+    )
+    assert result.returncode == 2, result.stdout
+    assert "ASSERT_REASON=missing_required_approval" in result.stdout
+
+
+def test_assert_required_logins_wrapper_rejected(
+    tmp_path: pathlib.Path,
+) -> None:
+    reviews = json.dumps([_review(state="DISMISSED", login=_APPROVER_2)])
+    env = _install_fake_gh(
+        tmp_path,
+        f"""\
+        #!/usr/bin/env bash
+        set -euo pipefail
+        if [[ "${{1:-}}" == "api" && "${{2:-}}" == *"/reviews" ]]; then
+          printf '%s\\n' {shlex.quote(reviews)}
+          exit 0
+        fi
+        echo "unexpected gh args: $*" >&2
+        exit 99
+        """,
+    )
+    env["AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON"] = json.dumps([_APPROVER_2])
+    result = _bash(
+        f"automerge_assert_required_approval_logins owner/repo 1 {_HEAD}",
+        env=env,
+    )
+    assert result.returncode == 3, result.stdout
+    assert "ASSERT_REASON=rejected_required_approval" in result.stdout

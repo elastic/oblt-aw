@@ -31,6 +31,9 @@ AUTOMERGE_LABEL_ACTORS_JSON="${AUTOMERGE_LABEL_ACTORS_JSON:-}"
 # Empty / unset / invalid ⇒ unrestricted. Production merge paths should pass the
 # trusted resolve output; AUTOMERGE_DISCOVER_UTC_WEEKDAY overrides "today" for tests.
 AUTOMERGE_ALLOWED_DAYS_JSON="${AUTOMERGE_ALLOWED_DAYS_JSON:-}"
+# Optional JSON array of required review logins (from required-approvals.logins).
+# Empty / unset ⇒ gate off. Production merge paths pass trusted resolve output.
+AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON="${AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON:-}"
 # HTML comment marker always includes the approved head SHA, e.g.
 # <!-- obs-aw-automerge:armed sha=0123…abcdef -->
 
@@ -48,6 +51,14 @@ automerge_merge_error_is_pending_checks() {
   local msg="${1:-}"
   printf '%s' "${msg}" | grep -qiE \
     'required status check|[[:space:]]pending[[:space:]]|awaiting status|status checks? (are |have )?not|Must be green before merging'
+}
+
+# True when REST merge failed because required reviews / CODEOWNERS are not satisfied
+# (retry later when Automerge intentionally skipped Vault bypass).
+automerge_merge_error_is_review_required() {
+  local msg="${1:-}"
+  printf '%s' "${msg}" | grep -qiE \
+    'review required|required reviewing|at least [[:digit:]]+ approving review|approving review is required|codeowner|code owner|waiting on code owner|changes requested'
 }
 
 # True when REST merge reported the PR was already merged (not merely closed).
@@ -278,6 +289,29 @@ automerge_squash_merge_at_sha() {
     return 1
   fi
 
+  # Required external logins (opt-in): missing → soft-defer; rejected → fail closed.
+  set +e
+  req_out="$(automerge_assert_required_approval_logins \
+    "${repo}" "${pr_number}" "${expected_sha}" 2>&1)"
+  req_rc=$?
+  set -e
+  printf '%s\n' "${req_out}"
+  if [[ "${req_rc}" -eq 2 ]]; then
+    echo "MERGE_RESULT=not_ready"
+    echo "Required external approval still missing on ${repo}#${pr_number}; arm for deferred retry." >&2
+    return 0
+  fi
+  if [[ "${req_rc}" -eq 3 ]]; then
+    echo "MERGE_RESULT=merge_failed"
+    echo "Required external reviewer rejected the head on ${repo}#${pr_number}; failing closed." >&2
+    return 1
+  fi
+  if [[ "${req_rc}" -ne 0 ]]; then
+    echo "MERGE_RESULT=merge_failed"
+    echo "Could not revalidate required external approvals for ${repo}#${pr_number}; failing closed." >&2
+    return 1
+  fi
+
   # Re-check UTC weekday immediately before merge (approve may have run earlier).
   day_rc=0
   automerge_utc_weekday_allowed || day_rc=$?
@@ -320,6 +354,11 @@ automerge_squash_merge_at_sha() {
     echo "REST merge blocked by pending checks."
     return 0
   fi
+  if automerge_merge_error_is_review_required "${merge_out}"; then
+    echo "MERGE_RESULT=not_ready"
+    echo "REST merge blocked by required reviews / CODEOWNERS (no Vault bypass for this PR)."
+    return 0
+  fi
   echo "MERGE_RESULT=merge_failed"
   echo "REST merge failed with a non-retryable error." >&2
   return 0
@@ -332,16 +371,19 @@ automerge_list_issue_comments() {
   gh api "repos/${repo}/issues/${pr_number}/comments" --paginate
 }
 
-# True when comments_json contains a bot-authored marker for this exact head SHA.
+# True when comments_json contains a trusted-bot armed marker for this exact head SHA.
+# Trusted authors: github-actions[bot] (GITHUB_TOKEN) and the Vault app used for fork
+# arm writes under CODEOWNERS enforcement (must not accept arbitrary commenters).
 automerge_comments_armed_for_sha() {
   local comments_json="${1:?}"
   local head_sha="${2:?}"
   local match
   match="$(printf '%s' "${comments_json}" | jq -r \
     --arg bot "${AUTOMERGE_ARMED_BOT}" \
+    --arg vault "${AUTOMERGE_DEFAULT_TRUSTED_LABEL_ACTOR}" \
     --arg sha "${head_sha}" \
     '[.[]
-      | select(.user.login == $bot)
+      | select(.user.login == $bot or .user.login == $vault)
       | ((.body // "")
           | capture("<!-- obs-aw-automerge:armed sha=(?<s>[0-9a-f]{40}) -->")? // empty
         )
@@ -351,16 +393,17 @@ automerge_comments_armed_for_sha() {
   [[ -n "${match}" ]]
 }
 
-# Find the workflow-authored armed comment id for this exact head SHA. Empty if none.
+# Find a trusted-bot armed comment id for this exact head SHA. Empty if none.
 # Never returns a marker for a different SHA (avoids stale concurrent arms clobbering the current head).
 automerge_find_bot_armed_comment_id_from_json() {
   local comments_json="${1:?}"
   local head_sha="${2:?}"
   printf '%s' "${comments_json}" | jq -r \
     --arg bot "${AUTOMERGE_ARMED_BOT}" \
+    --arg vault "${AUTOMERGE_DEFAULT_TRUSTED_LABEL_ACTOR}" \
     --arg sha "${head_sha}" \
     '[.[]
-      | select(.user.login == $bot)
+      | select(.user.login == $bot or .user.login == $vault)
       | select(
           ((.body // "")
             | capture("<!-- obs-aw-automerge:armed sha=(?<s>[0-9a-f]{40}) -->")? // empty

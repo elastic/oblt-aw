@@ -713,6 +713,79 @@ x-oblt-aw:
         with pytest.raises(ValueError, match="unknown weekday"):
             aaa.normalize_automerge_policy({"allowed-days-of-week": ["monady"]})
 
+    def test_normalize_automerge_policy_required_approvals(self) -> None:
+        policy = aaa.normalize_automerge_policy(
+            {
+                "required-approvals": {
+                    "logins": [
+                        "copilot-pull-request-reviewer[bot]",
+                        "app/claude",
+                        "copilot-pull-request-reviewer[bot]",
+                    ],
+                    "codeowners": {
+                        "require": True,
+                        "paths": ["**/*.go", "helm/**", "**/*.go"],
+                    },
+                }
+            }
+        )
+        assert policy["required-approvals"] == {
+            "logins": [
+                "copilot-pull-request-reviewer[bot]",
+                "claude[bot]",
+            ],
+            "codeowners": {
+                "require": True,
+                "paths": ["**/*.go", "helm/**"],
+            },
+        }
+        text = aaa.format_automerge_policy_instructions(policy)
+        assert "copilot-pull-request-reviewer[bot]" in text
+        assert "claude[bot]" in text
+        assert "`**/*.go`" in text
+        assert "Required approval logins" in text
+        assert "CODEOWNERS require" in text
+        assert "`true`" in text
+
+    def test_normalize_automerge_policy_required_approvals_fail_closed(
+        self,
+    ) -> None:
+        with pytest.raises(TypeError, match="required-approvals must be a mapping"):
+            aaa.normalize_automerge_policy({"required-approvals": "x"})
+        with pytest.raises(
+            TypeError, match="required-approvals.logins must be an array"
+        ):
+            aaa.normalize_automerge_policy(
+                {"required-approvals": {"logins": "bot[bot]"}}
+            )
+        with pytest.raises(ValueError, match="non-empty login"):
+            aaa.normalize_automerge_policy({"required-approvals": {"logins": [""]}})
+        with pytest.raises(ValueError, match="unsupported glob"):
+            aaa.normalize_automerge_policy(
+                {
+                    "required-approvals": {
+                        "codeowners": {"require": True, "paths": ["helm/?.yaml"]}
+                    }
+                }
+            )
+        with pytest.raises(TypeError, match="require must be a boolean"):
+            aaa.normalize_automerge_policy(
+                {"required-approvals": {"codeowners": {"require": "yes"}}}
+            )
+        with pytest.raises(ValueError, match="unknown key"):
+            aaa.normalize_automerge_policy(
+                {"required-approvals": {"teams": ["@elastic/team"]}}
+            )
+
+    def test_default_automerge_policy_includes_empty_required_approvals(
+        self,
+    ) -> None:
+        policy = aaa.default_automerge_policy()
+        assert policy["required-approvals"] == {
+            "logins": [],
+            "codeowners": {"require": False, "paths": []},
+        }
+
     def test_resolve_dependency_review_policy_from_apm(
         self, repo: pathlib.Path
     ) -> None:

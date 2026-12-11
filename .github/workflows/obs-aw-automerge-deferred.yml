@@ -110,13 +110,6 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.discover.outputs.candidates) }}
     steps:
-      - name: Create ephemeral GitHub token (configured policy)
-        id: create-token-explicit
-        if: ${{ inputs.shared-token-policy != '' }}
-        uses: elastic/oblt-actions/github/create-token@v1
-        with:
-          token-policy: ${{ inputs.shared-token-policy }}
-
       - name: Resolve PR base SHA for trusted apm.yml
         id: pr-base
         env:
@@ -158,6 +151,7 @@ jobs:
             requirements-runtime.txt
             scripts/apm_agentic_assets.py
             scripts/common.py
+            scripts/obs/assert_automerge_approved_review.sh
             scripts/obs/automergePolicy.ts
             scripts/obs/automerge_armed_lib.sh
             scripts/obs/checkAutomergeDependencyCollection.ts
@@ -214,7 +208,14 @@ jobs:
 
             const prNumber = parseInt(process.env.PR_NUMBER || '', 10);
             const { run: validate } = rq('./scripts/obs/validateAutomergePr.ts');
-            const { ok, weekdayOk, triggerLabels, labelActorsAllow, allowedDaysOfWeek } = await validate({
+            const {
+              ok,
+              weekdayOk,
+              triggerLabels,
+              labelActorsAllow,
+              allowedDaysOfWeek,
+              requiredApprovalLogins,
+            } = await validate({
               github,
               context,
               prNumber,
@@ -234,6 +235,12 @@ jobs:
               'allowed-days-json',
               JSON.stringify(Array.isArray(allowedDaysOfWeek) ? allowedDaysOfWeek : [])
             );
+            core.setOutput(
+              'required-approval-logins-json',
+              JSON.stringify(
+                Array.isArray(requiredApprovalLogins) ? requiredApprovalLogins : []
+              )
+            );
             if (!ok || !weekdayOk) {
               core.info(`PR #${prNumber}: verify gate failed; skipping merge.`);
               core.setOutput('proceed', 'false');
@@ -241,7 +248,7 @@ jobs:
             }
 
             const { run: checkCollection } = rq('./scripts/obs/checkAutomergeDependencyCollection.ts');
-            const { allowed } = await checkCollection({
+            const { allowed, codeownersEnforcement } = await checkCollection({
               github,
               context,
               prNumber,
@@ -255,7 +262,23 @@ jobs:
               core.setOutput('proceed', 'false');
               return;
             }
+            core.setOutput(
+              'codeowners-enforcement',
+              codeownersEnforcement ? 'true' : 'false'
+            );
             core.setOutput('proceed', 'true');
+
+      - name: Create ephemeral GitHub token (configured policy)
+        id: create-token-explicit
+        # Skip Vault when codeowners-enforcement so classic CODEOWNERS applies.
+        # Schedule github.token is write-capable (unlike fork pull_request tokens).
+        if: >-
+          steps.gates.outputs.proceed == 'true' &&
+          inputs.shared-token-policy != '' &&
+          steps.gates.outputs.codeowners-enforcement != 'true'
+        uses: elastic/oblt-actions/github/create-token@v1
+        with:
+          token-policy: ${{ inputs.shared-token-policy }}
 
       - name: Squash-merge armed PR via REST (Vault when policy set)
         if: steps.gates.outputs.proceed == 'true'
@@ -267,8 +290,11 @@ jobs:
           AUTOMERGE_TRIGGER_LABELS_JSON: ${{ steps.gates.outputs.trigger-labels-json }}
           AUTOMERGE_LABEL_ACTORS_JSON: ${{ steps.gates.outputs.label-actors-json }}
           AUTOMERGE_ALLOWED_DAYS_JSON: ${{ steps.gates.outputs.allowed-days-json }}
+          AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON: ${{ steps.gates.outputs.required-approval-logins-json }}
         run: |
           set -euo pipefail
+          # shellcheck source=../../../scripts/obs/assert_automerge_approved_review.sh
+          source _oblt-aw/scripts/obs/assert_automerge_approved_review.sh
           # shellcheck source=../../../scripts/obs/automerge_armed_lib.sh
           source _oblt-aw/scripts/obs/automerge_armed_lib.sh
           label_rc=0
@@ -279,6 +305,20 @@ jobs:
           fi
           if [[ "${label_rc}" -ne 0 ]]; then
             echo "PR #${PR_NUMBER}: could not verify automerge trigger labels; failing closed." >&2
+            exit 1
+          fi
+          req_rc=0
+          automerge_assert_required_approval_logins "${REPO}" "${PR_NUMBER}" "${HEAD_SHA}" || req_rc=$?
+          if [[ "${req_rc}" -eq 2 ]]; then
+            echo "PR #${PR_NUMBER}: required external approval still missing; next frequent schedule tick may merge."
+            exit 0
+          fi
+          if [[ "${req_rc}" -eq 3 ]]; then
+            echo "PR #${PR_NUMBER}: required external reviewer rejected the head; failing closed." >&2
+            exit 1
+          fi
+          if [[ "${req_rc}" -ne 0 ]]; then
+            echo "PR #${PR_NUMBER}: could not verify required external approvals; failing closed." >&2
             exit 1
           fi
           day_rc=0
@@ -313,6 +353,10 @@ jobs:
           fi
           if automerge_merge_error_is_pending_checks "${merge_out}"; then
             echo "Treating as pending_checks; next frequent schedule tick may merge."
+            exit 0
+          fi
+          if automerge_merge_error_is_review_required "${merge_out}"; then
+            echo "Treating as review_required / CODEOWNERS; next frequent schedule tick may merge."
             exit 0
           fi
           echo "Automerge deferred REST merge failed for PR #${PR_NUMBER} (permanent or unexpected)."
