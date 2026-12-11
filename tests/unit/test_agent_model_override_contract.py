@@ -31,6 +31,7 @@ _AGENT_BASENAMES = (
     "gh-aw-dependency-review",
     "gh-aw-docs-patrol",
     "gh-aw-estc-pr-buildkite-detective",
+    "gh-aw-mention-in-issue",
     "gh-aw-pr-actions-detective",
     "gh-aw-repo-scheduled",
 )
