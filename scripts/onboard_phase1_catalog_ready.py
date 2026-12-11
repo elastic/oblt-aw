@@ -16,8 +16,8 @@
 
 """Phase 1 catalog-ready check for onboard Phase 2 gate.
 
-Require the consumer on the onboard-agent TokenPolicy and mapped org-scoped
-sync / distribute / settings allowlists (registering-a-repository step 2e).
+Require the consumer on the org-mapped onboard-agent TokenPolicy and mapped
+org-scoped sync / distribute / settings allowlists (registering step 2e).
 The onboard-agent selector is required so Phase 2 can open consumer
 CODEOWNERS / Renovate PRs.
 """
@@ -28,31 +28,31 @@ import argparse
 import sys
 from pathlib import Path
 
+from onboard_org_suffix import onboard_framework_suffix, onboard_org_suffix
 from onboard_policy_has_selector import has_repository_selector
-
-# Registration org-key → control-plane / settings policy suffix (docs→obs).
-_ORG_SUFFIX: dict[str, str] = {
-    "docs": "obs",
-    "obs": "obs",
-    "security": "security",
-}
 
 _POLICY_DIR = Path("resources/github-token-policies")
 
 
 def policy_suffix_for_org(org_key: str) -> str | None:
-    """Return the TokenPolicy file suffix for a registration org-key."""
-    return _ORG_SUFFIX.get(org_key.strip())
+    """Return the onboard-agent TokenPolicy file suffix for a registration org-key."""
+    return onboard_org_suffix(org_key)
 
 
-def required_policy_paths(catalog_root: Path, suffix: str) -> list[Path]:
+def required_policy_paths(catalog_root: Path, org_key: str) -> list[Path]:
     """Return policy files that must list the consumer for Phase 1."""
+    onboard_suffix = onboard_org_suffix(org_key)
+    framework_suffix = onboard_framework_suffix(org_key)
+    if not onboard_suffix or not framework_suffix:
+        return []
     base = catalog_root / _POLICY_DIR
     return [
-        base / "token-policy-oblt-aw-onboard-repository.yaml",
-        base / f"token-policy-oblt-aw-sync-control-plane-dashboard-{suffix}.yaml",
-        base / f"token-policy-oblt-aw-distribute-client-workflow-{suffix}.yaml",
-        base / f"token-policy-observability-github-settings-{suffix}.yaml",
+        base / f"token-policy-oblt-aw-onboard-repository-{onboard_suffix}.yaml",
+        base
+        / f"token-policy-oblt-aw-sync-control-plane-dashboard-{framework_suffix}.yaml",
+        base
+        / f"token-policy-oblt-aw-distribute-client-workflow-{framework_suffix}.yaml",
+        base / f"token-policy-observability-github-settings-{framework_suffix}.yaml",
     ]
 
 
@@ -60,11 +60,10 @@ def missing_phase1_selectors(
     catalog_root: Path, org_key: str, repository: str
 ) -> list[str]:
     """Return policy basenames missing an exact *repository* selector."""
-    suffix = policy_suffix_for_org(org_key)
-    if not suffix:
+    if onboard_org_suffix(org_key) is None:
         return [f"unknown org-key: {org_key!r}"]
     missing: list[str] = []
-    for path in required_policy_paths(catalog_root, suffix):
+    for path in required_policy_paths(catalog_root, org_key):
         if not path.is_file():
             missing.append(f"{path.name} (file missing)")
             continue

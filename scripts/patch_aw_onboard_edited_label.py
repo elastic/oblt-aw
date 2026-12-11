@@ -14,13 +14,15 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""Require the onboard label on ``issues`` ``edited`` for gh-aw-onboard-repository.
+"""Require the onboard label on ``issues`` ``edited`` for onboard locks.
 
 github/gh-aw ``on.issues.names`` only constrains the ``labeled`` action
 (``github.event.label.name``). With ``types: [labeled, edited]``, every issue
 edit would otherwise activate pre_activation/agent. This post-compile step
 rewrites job ``if:`` conditions so ``edited`` also requires the issue to
 already carry ``oblt-aw/onboard/repository``.
+
+Per-org onboard locks that are ``repository_dispatch``-only are skipped.
 
 Run from Makefile ``compile-aw`` after ``wire_ephemeral_token``. Idempotent.
 """
@@ -30,7 +32,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-TARGET_LOCK = "gh-aw-onboard-repository.lock.yml"
+LOCK_GLOB = "gh-aw-onboard-repository*.lock.yml"
 ONBOARD_LABEL = "oblt-aw/onboard/repository"
 
 # Compiler-emitted filter (labeled-only). Matches single-line and folded forms.
@@ -91,15 +93,26 @@ def patch_lock(path: Path) -> bool:
 
 def main() -> int:
     root = Path(__file__).resolve().parents[1]
-    lock = root / ".github" / "workflows" / TARGET_LOCK
-    if not lock.is_file():
-        print(f"skip: {TARGET_LOCK} missing", file=sys.stderr)
+    workflows = root / ".github" / "workflows"
+    locks = sorted(workflows.glob(LOCK_GLOB))
+    if not locks:
+        print(f"skip: no {LOCK_GLOB}", file=sys.stderr)
         return 0
-    changed = patch_lock(lock)
-    if changed:
-        print(f"Patched edited-label gate in {TARGET_LOCK}")
-    else:
-        print(f"Already patched or unchanged: {TARGET_LOCK}")
+    for lock in locks:
+        text = lock.read_text(encoding="utf-8")
+        # Dispatch-only locks have no issues labeled filter to rewrite.
+        if "github.event.action != 'labeled'" not in text and NEW_SNIPPET not in text:
+            print(f"skip edited-label gate (no issues filter): {lock.name}")
+            continue
+        try:
+            changed = patch_lock(lock)
+        except SystemExit as exc:
+            print(f"skip {lock.name}: {exc}", file=sys.stderr)
+            continue
+        if changed:
+            print(f"Patched edited-label gate in {lock.name}")
+        else:
+            print(f"Already patched or unchanged: {lock.name}")
     return 0
 
 

@@ -43,14 +43,20 @@ def _labels(*names: str) -> list[dict[str, str]]:
     return [{"name": name} for name in names]
 
 
-def _write_all_policies(catalog: Path) -> None:
+def _write_all_policies(catalog: Path, org_key: str = "obs") -> None:
+    """Write Phase 1 TokenPolicy stubs for *org_key* (onboard + framework suffixes)."""
+    from onboard_org_suffix import onboard_framework_suffix, onboard_org_suffix
+
+    onboard = onboard_org_suffix(org_key)
+    framework = onboard_framework_suffix(org_key)
+    assert onboard is not None and framework is not None
     policies = catalog / "resources/github-token-policies"
     policies.mkdir(parents=True, exist_ok=True)
     for name in (
-        "token-policy-oblt-aw-onboard-repository.yaml",
-        "token-policy-oblt-aw-sync-control-plane-dashboard-obs.yaml",
-        "token-policy-oblt-aw-distribute-client-workflow-obs.yaml",
-        "token-policy-observability-github-settings-obs.yaml",
+        f"token-policy-oblt-aw-onboard-repository-{onboard}.yaml",
+        f"token-policy-oblt-aw-sync-control-plane-dashboard-{framework}.yaml",
+        f"token-policy-oblt-aw-distribute-client-workflow-{framework}.yaml",
+        f"token-policy-observability-github-settings-{framework}.yaml",
     ):
         (policies / name).write_text(
             "spec:\n  implementation:\n    kind: TokenPolicy\n" + _SELECTOR,
@@ -110,12 +116,12 @@ def test_check_phase2_box_checks_unchecked_line() -> None:
 
 def test_add_comment_target_supports_repository_dispatch() -> None:
     """Phase 2 dispatch has no issue context; target must use client_payload."""
-    source = (_REPO / ".github/workflows/gh-aw-onboard-repository.md").read_text(
-        encoding="utf-8"
-    )
-    lock = (_REPO / ".github/workflows/gh-aw-onboard-repository.lock.yml").read_text(
-        encoding="utf-8"
-    )
+    source = (
+        _REPO / ".github/workflows/gh-aw-fragments/onboard-repository-host.md"
+    ).read_text(encoding="utf-8")
+    lock = (
+        _REPO / ".github/workflows/gh-aw-onboard-repository-obs.lock.yml"
+    ).read_text(encoding="utf-8")
     expected = (
         "${{ github.event.issue.number || github.event.client_payload.issue_number }}"
     )
@@ -142,7 +148,7 @@ def test_process_issue_skips_without_awaiting_label(
         "elastic/oblt-aw",
         {"number": 12},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=True,
     )
     assert woke is False
@@ -163,7 +169,7 @@ def test_process_issue_skips_hold_label(
         "elastic/oblt-aw",
         {"number": 12},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=True,
     )
     assert woke is False
@@ -189,7 +195,7 @@ def test_process_issue_dry_run_when_catalog_ready(
         "elastic/oblt-aw",
         {"number": 99},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=True,
     )
     assert woke is True
@@ -215,7 +221,7 @@ def test_process_issue_skips_legacy_body_without_phase2_checkbox(
         "elastic/oblt-aw",
         {"number": 3},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=True,
     )
     assert woke is False
@@ -256,7 +262,7 @@ def test_process_issue_skips_when_repository_changed_before_patch(
         "elastic/oblt-aw",
         {"number": 55},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=False,
     )
     assert woke is False
@@ -317,7 +323,7 @@ def test_process_issue_rolls_back_when_dispatch_fails(
         "elastic/oblt-aw",
         {"number": 44},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=False,
     )
     assert woke is False
@@ -344,7 +350,7 @@ def test_process_issue_skips_when_catalog_incomplete(
         "elastic/oblt-aw",
         {"number": 7},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=True,
     )
     assert woke is False
@@ -374,7 +380,7 @@ def test_process_issue_skips_when_catalog_pr_still_open(
         "elastic/oblt-aw",
         {"number": 21},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=True,
     )
     assert woke is False
@@ -404,7 +410,7 @@ def test_process_issue_skips_when_no_merged_catalog_pr(
         "elastic/oblt-aw",
         {"number": 22},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=True,
     )
     assert woke is False
@@ -434,9 +440,83 @@ def test_process_issue_disarms_when_phase2_already_checked(
         "elastic/oblt-aw",
         {"number": 8},
         catalog_root=tmp_path,
-        event_type="oblt-aw-onboard-phase2",
+        event_type="oblt-aw-onboard-obs",
         dry_run=False,
     )
     assert woke is False
     assert "disarmed" in status
     assert removed == [f"8:{_AWAITING}"]
+
+
+@pytest.mark.parametrize(
+    ("org_key", "expected_event"),
+    [
+        ("docs", "oblt-aw-onboard-docs"),
+        ("obs", "oblt-aw-onboard-obs"),
+        ("security", "oblt-aw-onboard-security"),
+    ],
+)
+def test_process_issue_derives_event_type_from_org_key(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    org_key: str,
+    expected_event: str,
+) -> None:
+    """event_type=None must dispatch the org-derived lock event before disarm."""
+    _write_all_policies(tmp_path, org_key)
+    _patch_catalog_merged(monkeypatch)
+    body = (
+        "### Repository\n"
+        "elastic/example-repo\n"
+        "### Organization key\n"
+        f"{org_key}\n"
+        "- [x] **Phase 1 — Catalog**\n"
+        "- [ ] **Phase 2 — Remaining PRs**\n"
+    )
+    issue = _open_issue(101, body)
+    _patch_fetch(monkeypatch, issue)
+    dispatch_calls: list[tuple[str, int]] = []
+    removed: list[str] = []
+
+    def fake_api(
+        _token: str,
+        endpoint: str,
+        *,
+        method: str = "GET",
+        raw_fields: dict[str, str] | None = None,
+        json_body: dict[str, object] | None = None,
+    ) -> object:
+        del raw_fields
+        if method == "PATCH" and json_body is not None:
+            new_body = str(json_body.get("body") or "")
+            issue["body"] = new_body
+            return {"body": new_body}
+        if endpoint.endswith("/comments"):
+            return {"id": 1}
+        return {}
+
+    def fake_dispatch(
+        _token: str, _repo: str, event_type: str, issue_number: int
+    ) -> None:
+        dispatch_calls.append((event_type, issue_number))
+
+    def fake_remove(_token: str, _repo: str, number: int, label: str) -> bool:
+        removed.append(f"{number}:{label}")
+        return True
+
+    monkeypatch.setattr(mod, "gh_api", fake_api)
+    monkeypatch.setattr(mod, "dispatch_event", fake_dispatch)
+    monkeypatch.setattr(mod, "remove_label", fake_remove)
+    status, woke = mod.process_issue(
+        "token",
+        "elastic/oblt-aw",
+        {"number": 101},
+        catalog_root=tmp_path,
+        event_type=None,
+        dry_run=False,
+    )
+    assert woke is True
+    assert "checked+dispatched" in status
+    assert "disarmed" in status
+    assert dispatch_calls == [(expected_event, 101)]
+    assert removed == [f"101:{_AWAITING}"]

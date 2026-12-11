@@ -80,7 +80,6 @@ jobs:
           GH_TOKEN: ${{ steps.create-token.outputs.token }}
           OBLT_AW_REPO: ${{ github.repository }}
           CATALOG_ROOT: repos/catalog-info
-          DISPATCH_EVENT_TYPE: oblt-aw-onboard-phase2
           ISSUE_NUMBER: ${{ github.event.client_payload.issue_number || inputs.issue-number || '' }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run && 'true' || 'false' }}
           PYTHONPATH: scripts

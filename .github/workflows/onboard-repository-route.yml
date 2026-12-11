@@ -1,0 +1,47 @@
+# Route onboard issue label/edit events to the org-specific agentic lock.
+# Distinct lock paths give each org its own Vault TokenPolicy role.
+
+name: Onboard repository route
+
+on:
+  issues:
+    types: [labeled, edited]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: onboard-repository-route-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  route:
+    if: >-
+      github.event_name == 'issues' && (
+        (github.event.action == 'labeled' &&
+          github.event.label.name == 'oblt-aw/onboard/repository') ||
+        (github.event.action == 'edited' &&
+          contains(github.event.issue.labels.*.name, 'oblt-aw/onboard/repository'))
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Dispatch org onboard lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: scripts
+        run: |
+          set -euo pipefail
+          python3 scripts/onboard_route_issue.py \
+            --repo "${{ github.repository }}" \
+            --issue-number "${{ github.event.issue.number }}" \
+            --actor "${{ github.actor }}"

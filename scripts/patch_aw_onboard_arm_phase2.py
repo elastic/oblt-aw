@@ -30,7 +30,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-TARGET_LOCK = "gh-aw-onboard-repository.lock.yml"
+LOCK_GLOB = "gh-aw-onboard-repository*.lock.yml"
 
 AGENT_OUTPUT_ANCHOR = (
     "      allowed_repos: ${{ steps.onboard-phase.outputs.allowed_repos }}\n"
@@ -128,15 +128,16 @@ def patch_lock(path: Path) -> bool:
 
 def main() -> int:
     root = Path(__file__).resolve().parents[1]
-    lock = root / ".github" / "workflows" / TARGET_LOCK
-    if not lock.is_file():
-        print(f"skip: {TARGET_LOCK} missing", file=sys.stderr)
+    locks = sorted((root / ".github" / "workflows").glob(LOCK_GLOB))
+    if not locks:
+        print(f"skip: no {LOCK_GLOB}", file=sys.stderr)
         return 0
-    changed = patch_lock(lock)
-    if changed:
-        print(f"Patched Phase 2 arm wiring in {TARGET_LOCK}")
-    else:
-        print(f"Already patched or unchanged: {TARGET_LOCK}")
+    for lock in locks:
+        changed = patch_lock(lock)
+        if changed:
+            print(f"Patched Phase 2 arm wiring in {lock.name}")
+        else:
+            print(f"Already patched or unchanged: {lock.name}")
     return 0
 
 
