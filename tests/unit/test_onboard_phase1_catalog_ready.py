@@ -34,6 +34,12 @@ SPEC.loader.exec_module(mod)
 
 _SELECTOR = "            spec.implementation.spec.repository: elastic/example-repo\n"
 
+_ORG_SCOPED = (
+    "token-policy-oblt-aw-sync-control-plane-dashboard-obs.yaml",
+    "token-policy-oblt-aw-distribute-client-workflow-obs.yaml",
+    "token-policy-observability-github-settings-obs.yaml",
+)
+
 
 def _write_policy(path: Path, *, with_repo: bool) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -48,17 +54,18 @@ def test_docs_maps_to_obs_suffix() -> None:
     assert mod.policy_suffix_for_org("security") == "security"
 
 
-def test_ready_when_all_selectors_present(tmp_path: Path) -> None:
-    suffix = "obs"
-    for name in (
-        "token-policy-oblt-aw-onboard-repository.yaml",
-        f"token-policy-oblt-aw-sync-control-plane-dashboard-{suffix}.yaml",
-        f"token-policy-oblt-aw-distribute-client-workflow-{suffix}.yaml",
-        f"token-policy-observability-github-settings-{suffix}.yaml",
-    ):
+def test_ready_when_org_scoped_selectors_present(tmp_path: Path) -> None:
+    for name in _ORG_SCOPED:
         _write_policy(
             tmp_path / "resources/github-token-policies" / name, with_repo=True
         )
+    # Onboard-agent policy may omit the consumer; that must not block readiness.
+    _write_policy(
+        tmp_path
+        / "resources/github-token-policies"
+        / "token-policy-oblt-aw-onboard-repository.yaml",
+        with_repo=False,
+    )
     assert mod.missing_phase1_selectors(tmp_path, "obs", "elastic/example-repo") == []
     assert (
         mod.main(
@@ -75,17 +82,13 @@ def test_ready_when_all_selectors_present(tmp_path: Path) -> None:
     )
 
 
-def test_onboard_alone_is_not_ready(tmp_path: Path) -> None:
-    """Regression: onboard selector present but sync/distribute/settings missing."""
+def test_missing_org_scoped_selectors_block_ready(tmp_path: Path) -> None:
+    """Sync/distribute/settings must list the consumer; onboard policy does not."""
     policies = tmp_path / "resources/github-token-policies"
     _write_policy(
         policies / "token-policy-oblt-aw-onboard-repository.yaml", with_repo=True
     )
-    for name in (
-        "token-policy-oblt-aw-sync-control-plane-dashboard-obs.yaml",
-        "token-policy-oblt-aw-distribute-client-workflow-obs.yaml",
-        "token-policy-observability-github-settings-obs.yaml",
-    ):
+    for name in _ORG_SCOPED:
         _write_policy(policies / name, with_repo=False)
     missing = mod.missing_phase1_selectors(tmp_path, "docs", "elastic/example-repo")
     assert "token-policy-oblt-aw-onboard-repository.yaml" not in missing
@@ -105,3 +108,13 @@ def test_onboard_alone_is_not_ready(tmp_path: Path) -> None:
         )
         == 1
     )
+
+
+def test_onboard_repository_policy_not_required(tmp_path: Path) -> None:
+    for name in _ORG_SCOPED:
+        _write_policy(
+            tmp_path / "resources/github-token-policies" / name, with_repo=True
+        )
+    missing = mod.missing_phase1_selectors(tmp_path, "obs", "elastic/example-repo")
+    assert missing == []
+    assert "token-policy-oblt-aw-onboard-repository.yaml" not in missing

@@ -65,9 +65,9 @@ def arm_issue(
         comment = (
             f"Phase 1 catalog-info PR is open ({pr_url}). "
             f"Labeled `{AWAITING_CATALOG_LABEL}` so `onboard-phase2-ready` "
-            "watches this issue. After you merge that PR and selectors are "
-            "on catalog-info `main`, Phase 2 starts automatically "
-            f"(or check **Phase 2 — Remaining PRs** yourself)."
+            "watches this issue. After you merge that PR and org-scoped "
+            "selectors are on catalog-info `main`, Phase 2 starts "
+            "automatically (or check **Phase 2 — Remaining PRs** yourself)."
         )
         gh_api(
             token,

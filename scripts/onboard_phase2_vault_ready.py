@@ -14,7 +14,7 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""Poll until the onboard TokenPolicy can mint access to the consumer repo.
+"""Poll until the onboard TokenPolicy mint succeeds for a probe repository.
 
 Phase 2 needs the onboard agent selector live in Vault, not only present in
 catalog-info git. Merge does not guarantee vault-realizer pickup.
