@@ -144,6 +144,23 @@ def test_skips_in_repo_scheduled_lock(tmp_path: pathlib.Path) -> None:
     )
 
 
+def test_skips_in_repo_duplicate_issue_detector_lock(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "obs-aw-duplicate-issue-detector.yml"
+    path.write_text(
+        "name: Duplicate Issue Detector\non:\n  workflow_call:\njobs:\n"
+        "  duplicate-issue-detector:\n"
+        "    uses: ./.github/workflows/gh-aw-duplicate-issue-detector.lock.yml\n"
+        "    with:\n"
+        "      additional-instructions: hi\n",
+        encoding="utf-8",
+    )
+    assert validator.validate_workflow(path, ROUTE_RE) == []
+    assert (
+        "gh-aw-duplicate-issue-detector.lock.yml"
+        in validator.LOCKS_WITHOUT_REPORT_FAILURE_INPUT
+    )
+
+
 def test_main_passes_on_repo_workflows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
