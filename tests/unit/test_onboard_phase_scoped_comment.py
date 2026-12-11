@@ -1,0 +1,42 @@
+# Copyright 2026-2027 Elasticsearch B.V.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+"""Prompt regressions: Phase 1 issue comments must not list Phase 2 checklist rows."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+_PROMPT = (
+    Path(__file__).resolve().parent.parent.parent
+    / ".github"
+    / "workflows"
+    / "gh-aw-fragments"
+    / "onboard-repository-prompt.md"
+)
+
+
+def test_issue_comment_forbids_mixing_phase2_rows_under_phase1_checklist() -> None:
+    text = _PROMPT.read_text(encoding="utf-8")
+    assert "### Issue comment" in text
+    assert "Phase-scoped checklist (mandatory — do not mix phases)" in text
+    assert "Never put Phase 2 rows under a Phase 1 heading" in text
+    assert "registration, settings, secrets, CODEOWNERS, Renovate — any form" in text
+    assert "Do **not** enumerate Phase 2 PR rows in the Phase 1 checklist" in text
+    assert "### Phase 1 checklist" in text
+    assert "**Catalog PR opened:**" in text
+    # Full inventory dump under Phase 1 must stay forbidden.
+    phase1_section = text.split("### Issue comment", 1)[1]
+    assert "Forbidden in that checklist" in phase1_section
