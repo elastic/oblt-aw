@@ -57,6 +57,19 @@ def test_verify_mints_vault_token_for_membership_checks() -> None:
     script = validate.get("with", {}).get("script") or ""
     assert "verified-org-member" in script
     assert "pr-author-login" in script
+    assert "isFork" in script
+    assert "ok && !isFork" in script
+
+
+def test_verify_soft_skips_fork_proceed_on_pull_request() -> None:
+    """Forks must not reach Vault approve on pull_request (no OIDC)."""
+    jobs = _load_workflow()
+    validate = next(
+        s for s in (jobs["verify"].get("steps") or []) if s.get("id") == "validate"
+    )
+    script = validate.get("with", {}).get("script") or ""
+    assert "soft-skip approve/merge" in script
+    assert "ok && !isFork ? 'true' : 'false'" in script
 
 
 def test_approve_forwards_verify_membership_evidence() -> None:

@@ -5,7 +5,7 @@
 Client template chains:
 
 - `trigger-obs-aw-pull-request.yml` → `obs-aw-event-pull-request.yml` → `obs-aw-automerge.yml` (validate, approve, try merge, REST retry, **arm** if checks pending)
-- `trigger-obs-aw-schedule-frequent.yml` → `obs-aw-event-schedule.yml` (`schedule-profile: frequent`) → `obs-aw-automerge-deferred.yml` (Vault REST merge for armed PRs)
+- `trigger-obs-aw-schedule-frequent.yml` → `obs-aw-event-schedule.yml` (`schedule-profile: frequent`) → `obs-aw-automerge-deferred.yml` (Vault REST merge for armed same-repo PRs; Vault validate/approve/merge for policy-eligible forks)
 
 How-tos: [Automerge dependency PRs](../user-guide/automerge-dependency-prs.md), [Automerge any PR based on conditions](../user-guide/automerge-user-journeys.md). Collection catalogue: [Automerge dependency collections](../user-guide/automerge-services.md). Dashboard and `apm.yml` policy: [Customize Automerge](../user-guide/configure-automerge.md).
 
@@ -20,7 +20,7 @@ Routed workflow sources:
 
 1. **PR path** tries a SHA-bound REST squash-merge (`automerge`), then one more Vault REST attempt (`rest-merge`).
 2. If checks are still pending → `arm-for-deferred-merge` upserts the bot-authored armed comment (`<!-- obs-aw-automerge:armed sha=<head> -->`). Outcome success = merged, armed, or soft-succeed on `not_ready`.
-3. **Frequent schedule profile** (client cron every 15 minutes) lists all open armed PRs and retries REST merge as the Vault app so classic `pull_request_bypassers` and (when configured) ruleset Integration `bypass_actors` apply (honored only on direct REST merge as that app — not by async `--auto` / merge-queue completion). Trigger labels are re-checked from consumer policy before merge.
+3. **Frequent schedule profile** (client cron every 15 minutes) lists open **armed** same-repo PRs and **policy-eligible fork** PRs (effective trigger label + `forks.mode: author-association` on the base-SHA policy). Armed PRs retry REST merge as the Vault app. Fork candidates mint Vault (OIDC is available on schedule), re-run validate/collection (including private-org `MEMBER`), submit APPROVE as Vault, then REST merge. Classic `pull_request_bypassers` / ruleset Integration `bypass_actors` apply on direct REST merge as that app only.
 
 Required checks are enforced by GitHub’s merge API on every attempt — this automation only chooses **when** to wake up. There is **no** Buildkite status-success route for automerge (status stays ESTC-failure only).
 
@@ -34,11 +34,12 @@ Both workflows require prelude to allow registry id `obs:automerge` (see `docs/w
 - Ingress stays wide (prelude + action + E2E skips only). Author, fork, and trigger-label gates run in verify against consumer `apm.yml` policy
 - Verify fail-closes on that policy (defaults = bot allow-list + merge-ready + same-repo) and reads `apm.yml` from the PR base SHA
 
-### `schedule` / `workflow_dispatch` (deferred merge)
+### `schedule` / `workflow_dispatch` (deferred / trusted completion)
 
 - Client cron or manual dispatch of `trigger-obs-aw-schedule-frequent.yml` (`schedule-profile: frequent`)
-- Open PRs with a `github-actions[bot]` armed marker whose SHA matches the current head (label filter happens in the merge matrix)
-- No-op when none are armed (discover exits without matrix work)
+- **Armed same-repo:** open PRs with a `github-actions[bot]` armed marker for the current head (approve already ran on `pull_request`)
+- **Forks:** open non-draft fork PRs when base-SHA policy has `forks.mode: author-association`, an effective trigger label, and an allowed UTC weekday — schedule validates, approves, and merges (PR path cannot)
+- No-op when discover finds no candidates
 
 ## Mandatory requirements evaluated at runtime
 
@@ -50,7 +51,7 @@ Both workflows require prelude to allow registry id `obs:automerge` (see `docs/w
 | Token policy | Non-empty `shared-token-policy` required when author is `github-actions[bot]` |
 | Label | At least one effective trigger label (`oblt-aw/ai/merge-ready` always; plus optional `policy.trigger-labels`). When `policy.label-actors` is set, the latest timeline `labeled` event for that label must be from an allowed actor (`elastic-vault-github-plugin-prod[bot]` always included); timeline read failures fail closed |
 | PR state | Not a draft |
-| Branch origin | Default same-repo only; `policy.forks.mode: author-association` allows forks when `author_association` matches |
+| Branch origin | Default same-repo only; `policy.forks.mode: author-association` allows forks when association/membership matches. On `pull_request`, forks soft-skip Vault mint and do not approve/merge; schedule completes eligible forks |
 | Refs | Head ref ≠ base ref |
 | Weekday | Optional `policy.allowed-days-of-week` (UTC). Omitted or empty means all days. Malformed values fail closed. Verify may proceed on a blocked day so approve/arm can run; merge rechecks immediately before the REST call |
 
@@ -67,7 +68,7 @@ Both workflows require prelude to allow registry id `obs:automerge` (see `docs/w
 
 **`assert-approved-review` job:** Fail-closed check that a non-author `APPROVED` review exists for the current head before `automerge` runs. COMMENT-only eligibility fails here with an explicit missing-APPROVE outcome comment.
 
-**Deferred discover** (`scripts/obs/discover_armed_automerge_prs.sh`): requires armed marker from the PR path so approve has already run before the deferred merge. Also skips candidates whose base-SHA policy `allowed-days-of-week` excludes today’s UTC weekday.
+**Deferred discover** (`scripts/obs/discover_armed_automerge_prs.sh`): emits `kind=armed` (same-repo + armed marker) or `kind=fork` (policy-eligible labeled fork). Forks never use armed markers as authorization. Skips candidates whose base-SHA policy `allowed-days-of-week` excludes today’s UTC weekday.
 
 **Required checks:** Validated by GitHub’s merge API on every PR-path and deferred-merge attempt, not by `validateAutomergePr.ts`.
 
