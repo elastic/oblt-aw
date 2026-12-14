@@ -217,6 +217,23 @@ class TestProductionInstallGate:
         assert allowed is True
         assert "pointers" in reason or "active-repositories" in reason
 
+    def test_production_install_skips_when_tag_mismatches_pointer(self) -> None:
+        allowed, reason = bto.production_install_allowed(
+            force=True,
+            changed_paths=["config/obs/active-repositories.json"],
+            pin_sha="a" * 40,
+            moving_tag_matches_pointer=False,
+            moving_tag_mismatch_detail=(
+                "remote v0 is "
+                + "b" * 40
+                + ", pointers.current is "
+                + "a" * 40
+                + "; skip production installs until the moving tag matches"
+            ),
+        )
+        assert allowed is False
+        assert "until the moving tag matches" in reason
+
 
 class TestHasRelevantGitChanges:
     def test_detects_non_empty_git_diff(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -529,7 +546,6 @@ class TestMain:
     def test_production_pin_uses_moving_tag_when_current_sha_set(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
     ) -> None:
-        monkeypatch.setattr(cwp, "published_moving_tag_exists", lambda tag: True)
         output_file = self._setup_env(
             monkeypatch,
             tmp_path,
@@ -541,6 +557,9 @@ class TestMain:
             },
         )
         pin_sha = "a" * 40
+        monkeypatch.setattr(
+            cwp, "remote_tag_commit_sha", lambda tag, remote="origin": pin_sha
+        )
         pointers = json.loads(
             (tmp_path / "config" / "release-pointers.json").read_text(encoding="utf-8")
         )
@@ -583,7 +602,6 @@ class TestMain:
     def test_template_only_change_skips_production_when_pin_set(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
     ) -> None:
-        monkeypatch.setattr(cwp, "published_moving_tag_exists", lambda tag: True)
         output_file = self._setup_env(
             monkeypatch,
             tmp_path,
@@ -596,6 +614,9 @@ class TestMain:
             },
         )
         pin_sha = "b" * 40
+        monkeypatch.setattr(
+            cwp, "remote_tag_commit_sha", lambda tag, remote="origin": pin_sha
+        )
         pointers = json.loads(
             (tmp_path / "config" / "release-pointers.json").read_text(encoding="utf-8")
         )
@@ -646,7 +667,6 @@ class TestMain:
     def test_pointers_change_allows_production_pin_templates(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
     ) -> None:
-        monkeypatch.setattr(cwp, "published_moving_tag_exists", lambda tag: True)
         output_file = self._setup_env(
             monkeypatch,
             tmp_path,
@@ -659,6 +679,9 @@ class TestMain:
             },
         )
         pin_sha = "c" * 40
+        monkeypatch.setattr(
+            cwp, "remote_tag_commit_sha", lambda tag, remote="origin": pin_sha
+        )
         pointers = json.loads(
             (tmp_path / "config" / "release-pointers.json").read_text(encoding="utf-8")
         )
@@ -1130,8 +1153,10 @@ class TestMain:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
     ) -> None:
         """Dev→prod after unpromoted rename must remove tip filenames."""
-        monkeypatch.setattr(cwp, "published_moving_tag_exists", lambda tag: True)
         pin_sha = "d" * 40
+        monkeypatch.setattr(
+            cwp, "remote_tag_commit_sha", lambda tag, remote="origin": pin_sha
+        )
         output_file = self._setup_env(
             monkeypatch,
             tmp_path,
@@ -1211,8 +1236,10 @@ class TestMain:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
     ) -> None:
         """Remove ops for former production repos walk the pin SHA inventory."""
-        monkeypatch.setattr(cwp, "published_moving_tag_exists", lambda tag: True)
         pin_sha = "e" * 40
+        monkeypatch.setattr(
+            cwp, "remote_tag_commit_sha", lambda tag, remote="origin": pin_sha
+        )
         output_file = self._setup_env(
             monkeypatch,
             tmp_path,
@@ -1290,7 +1317,173 @@ class TestMain:
         by_repo = {t["repository"]: t for t in targets}
         assert by_repo["elastic/gone"]["operation"] == "remove"
         assert by_repo["elastic/gone"]["pin-class"] == "production"
+        assert by_repo["elastic/gone"]["control-plane-pin"] == ""
         assert by_repo["elastic/gone"]["template-ref"] == pin_sha
         assert {f["dst"] for f in by_repo["elastic/gone"]["files"]} == {
             ".github/workflows/trigger-obs-aw-pull-request.yml"
         }
+
+    def test_production_remove_during_tag_mismatch_allows_development_install(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        """Mismatch must not SystemExit remove prep or block development installs."""
+        pin_sha = "f" * 40
+        mismatched_tag_sha = "a" * 40
+        monkeypatch.setattr(
+            cwp,
+            "remote_tag_commit_sha",
+            lambda tag, remote="origin": mismatched_tag_sha,
+        )
+        output_file = self._setup_env(
+            monkeypatch,
+            tmp_path,
+            changed_files_count=1,
+            base_ref="base-sha",
+            repos=["elastic/kept", "elastic/oblt-aw"],
+            pin_classes={
+                "elastic/kept": "development",
+                "elastic/oblt-aw": "development",
+            },
+        )
+        pointers = json.loads(
+            (tmp_path / "config" / "release-pointers.json").read_text(encoding="utf-8")
+        )
+        pointers["pointers"]["current"]["sha"] = pin_sha
+        pointers["pointers"]["current"]["semver"] = "v0.5.0"
+        (tmp_path / "config" / "release-pointers.json").write_text(
+            json.dumps(pointers), encoding="utf-8"
+        )
+        monkeypatch.setattr(
+            bto,
+            "list_changed_distribute_paths",
+            lambda _: ["config/obs/active-repositories.json"],
+        )
+        monkeypatch.setattr(bto, "require_resolvable_git_ref", lambda *a, **k: None)
+        monkeypatch.setattr(
+            bto,
+            "read_previous_repo_org_assignments",
+            lambda _: {
+                "elastic/kept": ["obs"],
+                "elastic/oblt-aw": ["obs"],
+                "elastic/gone": ["obs"],
+            },
+        )
+        monkeypatch.setattr(
+            bto,
+            "read_previous_repo_pin_classes",
+            lambda _: {
+                "elastic/kept": PIN_CLASS_DEVELOPMENT,
+                "elastic/oblt-aw": PIN_CLASS_DEVELOPMENT,
+                "elastic/gone": PIN_CLASS_PRODUCTION,
+            },
+        )
+        monkeypatch.setattr(bto, "read_pointer_sha_at_ref", lambda *a, **k: pin_sha)
+
+        def fake_list_at_ref(org_key: str, ref: str) -> list[dict[str, str]]:
+            assert org_key == "obs"
+            if ref in {"base-sha", pin_sha}:
+                return [
+                    {
+                        "src": (
+                            ".github/remote-workflow-template/obs/"
+                            ".github/workflows/trigger-obs-aw-pull-request.yml"
+                        ),
+                        "dst": ".github/workflows/trigger-obs-aw-pull-request.yml",
+                    }
+                ]
+            raise AssertionError(f"unexpected ref {ref!r}")
+
+        monkeypatch.setattr(bto, "list_org_template_files_at_ref", fake_list_at_ref)
+
+        assert bto.main() == 0
+        targets = json.loads(
+            next(
+                line.split("=", 1)[1]
+                for line in output_file.read_text().splitlines()
+                if line.startswith("targets=")
+            )
+        )
+        by_repo = {t["repository"]: t for t in targets}
+        assert by_repo["elastic/gone"]["operation"] == "remove"
+        assert by_repo["elastic/gone"]["control-plane-pin"] == ""
+        assert by_repo["elastic/kept"]["operation"] == "install"
+        assert by_repo["elastic/kept"]["control-plane-pin"] == "main"
+        assert by_repo["elastic/oblt-aw"]["operation"] == "install"
+
+    def test_active_production_skipped_during_tag_mismatch_with_force(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        """Mixed active prod+dev under mismatch+force must skip prod, keep dev."""
+        pin_sha = "f" * 40
+        mismatched_tag_sha = "a" * 40
+        monkeypatch.setattr(
+            cwp,
+            "remote_tag_commit_sha",
+            lambda tag, remote="origin": mismatched_tag_sha,
+        )
+        output_file = self._setup_env(
+            monkeypatch,
+            tmp_path,
+            changed_files_count=0,
+            force="true",
+            base_ref="base-sha",
+            repos=["elastic/prod", "elastic/oblt-aw"],
+            pin_classes={
+                "elastic/prod": "production",
+                "elastic/oblt-aw": "development",
+            },
+        )
+        pointers = json.loads(
+            (tmp_path / "config" / "release-pointers.json").read_text(encoding="utf-8")
+        )
+        pointers["pointers"]["current"]["sha"] = pin_sha
+        pointers["pointers"]["current"]["semver"] = "v0.5.0"
+        (tmp_path / "config" / "release-pointers.json").write_text(
+            json.dumps(pointers), encoding="utf-8"
+        )
+        monkeypatch.setattr(
+            bto,
+            "list_changed_distribute_paths",
+            lambda _: ["config/obs/active-repositories.json"],
+        )
+        monkeypatch.setattr(bto, "require_resolvable_git_ref", lambda *a, **k: None)
+        monkeypatch.setattr(bto, "read_previous_repo_org_assignments", lambda _: {})
+        monkeypatch.setattr(bto, "read_pointer_sha_at_ref", lambda *a, **k: pin_sha)
+        monkeypatch.setattr(
+            bto,
+            "list_org_template_files_at_ref",
+            lambda org_key, ref: [
+                {
+                    "src": (
+                        ".github/remote-workflow-template/obs/"
+                        ".github/workflows/trigger-obs-aw-pull-request.yml"
+                    ),
+                    "dst": ".github/workflows/trigger-obs-aw-pull-request.yml",
+                }
+            ],
+        )
+
+        assert bto.main() == 0
+        content = output_file.read_text()
+        assert "skipped_production_count=1" in content
+        skipped = json.loads(
+            next(
+                line.split("=", 1)[1]
+                for line in content.splitlines()
+                if line.startswith("skipped_production=")
+            )
+        )
+        assert len(skipped) == 1
+        assert skipped[0]["repository"] == "elastic/prod"
+        assert "until the moving tag matches" in skipped[0]["reason"]
+        targets = json.loads(
+            next(
+                line.split("=", 1)[1]
+                for line in content.splitlines()
+                if line.startswith("targets=")
+            )
+        )
+        by_repo = {t["repository"]: t for t in targets}
+        assert set(by_repo) == {"elastic/oblt-aw"}
+        assert by_repo["elastic/oblt-aw"]["operation"] == "install"
+        assert by_repo["elastic/oblt-aw"]["control-plane-pin"] == "main"
