@@ -520,3 +520,70 @@ def test_process_issue_derives_event_type_from_org_key(
     assert "disarmed" in status
     assert dispatch_calls == [(expected_event, 101)]
     assert removed == [f"101:{_AWAITING}"]
+
+
+def test_main_exits_nonzero_on_github_auth_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from onboard_phase2_labels import GitHubAuthError
+
+    issue = _open_issue(
+        2742,
+        (
+            "**Repository:** `elastic/example-repo`\n"
+            "**Organization key:** `obs`\n"
+            "- [ ] **Phase 2 — Remaining PRs**\n"
+        ),
+    )
+
+    def boom(*_a: object, **_k: object) -> tuple[str, bool]:
+        raise GitHubAuthError(
+            "gh api GET repos/elastic/catalog-info/pulls failed (1): "
+            "gh: Resource not accessible by integration (HTTP 403)"
+        )
+
+    monkeypatch.setenv("GH_TOKEN", "token")
+    monkeypatch.setenv("OBLT_AW_REPO", "elastic/oblt-aw")
+    monkeypatch.setenv("CATALOG_ROOT", str(tmp_path))
+    monkeypatch.delenv("ISSUE_NUMBER", raising=False)
+    monkeypatch.setattr(mod, "list_awaiting_catalog_issues", lambda *_a, **_k: [issue])
+    monkeypatch.setattr(mod, "process_issue", boom)
+
+    assert mod.main([]) == 1
+    err = capsys.readouterr().err
+    assert "fatal auth error" in err
+    assert "HTTP 403" in err
+
+
+def test_main_soft_skips_non_auth_runtime_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    issue = _open_issue(
+        99,
+        (
+            "**Repository:** `elastic/example-repo`\n"
+            "**Organization key:** `obs`\n"
+            "- [ ] **Phase 2 — Remaining PRs**\n"
+        ),
+    )
+
+    def boom(*_a: object, **_k: object) -> tuple[str, bool]:
+        raise RuntimeError("transient glitch")
+
+    monkeypatch.setenv("GH_TOKEN", "token")
+    monkeypatch.setenv("OBLT_AW_REPO", "elastic/oblt-aw")
+    monkeypatch.setenv("CATALOG_ROOT", str(tmp_path))
+    monkeypatch.delenv("ISSUE_NUMBER", raising=False)
+    monkeypatch.setattr(mod, "list_awaiting_catalog_issues", lambda *_a, **_k: [issue])
+    monkeypatch.setattr(mod, "process_issue", boom)
+
+    assert mod.main([]) == 0
+    captured = capsys.readouterr()
+    assert "skip error" in captured.err
+    assert (
+        "Processed 1 awaiting-catalog issue(s); started Phase 2 for 0" in captured.out
+    )

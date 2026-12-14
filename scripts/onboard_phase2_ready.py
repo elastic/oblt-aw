@@ -38,6 +38,7 @@ from onboard_phase2_labels import (
     AWAITING_CATALOG_LABEL,
     HOLD_LABEL,
     ONBOARD_LABEL,
+    GitHubAuthError,
     catalog_phase1_pr_merged,
     dispatch_event,
     gh_api,
@@ -278,6 +279,8 @@ def process_issue(
             )
         dispatch_event(token, repo_full, resolved_event, number)
         remove_label(token, repo_full, number, AWAITING_CATALOG_LABEL)
+    except GitHubAuthError:
+        raise
     except RuntimeError as exc:
         if changed:
             rollback_src = new_body
@@ -341,6 +344,13 @@ def main(argv: list[str] | None = None) -> int:
                 event_type=event_type,
                 dry_run=dry_run,
             )
+        except GitHubAuthError as exc:
+            number = issue.get("number", "?")
+            print(
+                f"::error::#{number}: fatal auth error ({exc})",
+                file=sys.stderr,
+            )
+            return 1
         except (RuntimeError, ValueError, TypeError, KeyError) as exc:
             number = issue.get("number", "?")
             status = f"#{number}: skip error ({exc})"
@@ -359,6 +369,9 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
+    except GitHubAuthError as exc:
+        print(f"::error::{exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
     except RuntimeError as exc:
         print(f"::error::{exc}", file=sys.stderr)
         raise SystemExit(1) from exc

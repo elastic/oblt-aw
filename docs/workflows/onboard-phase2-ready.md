@@ -29,7 +29,10 @@ readiness validates.
   (`resources/github-token-policies/token-policy-oblt-aw-onboard-phase2-ready.yaml`;
   id in
   [`config/onboard-phase2-ready.json`](https://github.com/elastic/oblt-aw/blob/main/config/onboard-phase2-ready.json)).
-  Not installed by onboard Phase 1.
+  Not installed by onboard Phase 1. Required `additional_permissions` on that
+  policy: `contents: write`, `issues: write`, and `pull_requests: read` (the
+  poller lists `elastic/catalog-info` pulls to confirm the Phase 1 PR is
+  merged). HTTP 401/403 from those API calls fail the workflow (do not soft-skip).
 - Repository label `oblt-aw/onboard/awaiting-catalog` (create once if missing).
 - Onboard issues armed after Phase 1 opens the catalog-info PR.
 
