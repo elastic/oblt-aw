@@ -1409,3 +1409,81 @@ class TestMain:
         assert by_repo["elastic/kept"]["operation"] == "install"
         assert by_repo["elastic/kept"]["control-plane-pin"] == "main"
         assert by_repo["elastic/oblt-aw"]["operation"] == "install"
+
+    def test_active_production_skipped_during_tag_mismatch_with_force(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        """Mixed active prod+dev under mismatch+force must skip prod, keep dev."""
+        pin_sha = "f" * 40
+        mismatched_tag_sha = "a" * 40
+        monkeypatch.setattr(
+            cwp,
+            "remote_tag_commit_sha",
+            lambda tag, remote="origin": mismatched_tag_sha,
+        )
+        output_file = self._setup_env(
+            monkeypatch,
+            tmp_path,
+            changed_files_count=0,
+            force="true",
+            base_ref="base-sha",
+            repos=["elastic/prod", "elastic/oblt-aw"],
+            pin_classes={
+                "elastic/prod": "production",
+                "elastic/oblt-aw": "development",
+            },
+        )
+        pointers = json.loads(
+            (tmp_path / "config" / "release-pointers.json").read_text(encoding="utf-8")
+        )
+        pointers["pointers"]["current"]["sha"] = pin_sha
+        pointers["pointers"]["current"]["semver"] = "v0.5.0"
+        (tmp_path / "config" / "release-pointers.json").write_text(
+            json.dumps(pointers), encoding="utf-8"
+        )
+        monkeypatch.setattr(
+            bto,
+            "list_changed_distribute_paths",
+            lambda _: ["config/obs/active-repositories.json"],
+        )
+        monkeypatch.setattr(bto, "require_resolvable_git_ref", lambda *a, **k: None)
+        monkeypatch.setattr(bto, "read_previous_repo_org_assignments", lambda _: {})
+        monkeypatch.setattr(bto, "read_pointer_sha_at_ref", lambda *a, **k: pin_sha)
+        monkeypatch.setattr(
+            bto,
+            "list_org_template_files_at_ref",
+            lambda org_key, ref: [
+                {
+                    "src": (
+                        ".github/remote-workflow-template/obs/"
+                        ".github/workflows/trigger-obs-aw-pull-request.yml"
+                    ),
+                    "dst": ".github/workflows/trigger-obs-aw-pull-request.yml",
+                }
+            ],
+        )
+
+        assert bto.main() == 0
+        content = output_file.read_text()
+        assert "skipped_production_count=1" in content
+        skipped = json.loads(
+            next(
+                line.split("=", 1)[1]
+                for line in content.splitlines()
+                if line.startswith("skipped_production=")
+            )
+        )
+        assert len(skipped) == 1
+        assert skipped[0]["repository"] == "elastic/prod"
+        assert "until the moving tag matches" in skipped[0]["reason"]
+        targets = json.loads(
+            next(
+                line.split("=", 1)[1]
+                for line in content.splitlines()
+                if line.startswith("targets=")
+            )
+        )
+        by_repo = {t["repository"]: t for t in targets}
+        assert set(by_repo) == {"elastic/oblt-aw"}
+        assert by_repo["elastic/oblt-aw"]["operation"] == "install"
+        assert by_repo["elastic/oblt-aw"]["control-plane-pin"] == "main"
