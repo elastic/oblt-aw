@@ -8,9 +8,12 @@ consumer fixtures. Does not invoke a live model or mint tokens.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
+import subprocess
 import sys
 
+import pytest
 import yaml
 
 _root = pathlib.Path(__file__).resolve().parents[2]
@@ -184,6 +187,68 @@ class TestDependencyReviewWrapperLockWiring:
         )
         assert "require-ready-for-review" in gate["steps"][0]["run"]
         assert "IS_DRAFT" in gate["steps"][0]["env"]
+        # Assignment must use a quoted "{}" default (unquoted brace default
+        # appends a literal } when POLICY_JSON is already set).
+        assert 'policy_json="${POLICY_JSON:-"{}"}"' in gate["steps"][0]["run"]
+
+    @pytest.mark.parametrize(
+        ("policy_json", "is_draft", "expected_proceed"),
+        [
+            (
+                json.dumps(
+                    {
+                        "max-merge-ready-risk": "low-to-moderate",
+                        "require-ready-for-review": True,
+                    },
+                    separators=(",", ":"),
+                    sort_keys=True,
+                ),
+                "true",
+                "false",
+            ),
+            (
+                json.dumps(
+                    {
+                        "max-merge-ready-risk": "low-to-moderate",
+                        "require-ready-for-review": True,
+                    },
+                    separators=(",", ":"),
+                    sort_keys=True,
+                ),
+                "false",
+                "true",
+            ),
+            ("", "true", "true"),
+        ],
+    )
+    def test_gate_script_handles_nonempty_policy_json(
+        self,
+        tmp_path: pathlib.Path,
+        policy_json: str,
+        is_draft: str,
+        expected_proceed: str,
+    ) -> None:
+        """Execute the gate run script; nonempty POLICY_JSON must stay valid JSON."""
+        wrapper = _load_yaml(WRAPPER_PATH)
+        script = wrapper["jobs"][GATE_JOB]["steps"][0]["run"]
+        out_file = tmp_path / "github_output"
+        env = {
+            **os.environ,
+            "POLICY_JSON": policy_json,
+            "IS_DRAFT": is_draft,
+            "GITHUB_OUTPUT": str(out_file),
+        }
+        completed = subprocess.run(
+            ["bash", "-c", script],
+            check=False,
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        assert completed.returncode == 0, (
+            f"gate script failed: stdout={completed.stdout!r} stderr={completed.stderr!r}"
+        )
+        assert f"proceed={expected_proceed}" in out_file.read_text(encoding="utf-8")
 
     def test_obs_orchestrator_and_client_allow_ready_for_review(self) -> None:
         orch = _load_yaml(_root / ".github" / "workflows" / OBS_ORCHESTRATOR)

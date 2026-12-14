@@ -52,7 +52,10 @@ jobs:
           IS_DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           set -euo pipefail
-          require="$(printf '%s' "${POLICY_JSON:-{}}" | jq -r '."require-ready-for-review" // false')"
+          # Use a quoted "{}" default; an unquoted brace default leaves a
+          # trailing } when POLICY_JSON is already set.
+          policy_json="${POLICY_JSON:-"{}"}"
+          require="$(printf '%s' "${policy_json}" | jq -r '."require-ready-for-review" // false')"
           if [[ "${require}" == "true" && "${IS_DRAFT}" == "true" ]]; then
             echo "Skipping Dependency Review: require-ready-for-review is true and the PR is still a draft. Mark the PR ready for review to run."
             echo "proceed=false" >> "${GITHUB_OUTPUT}"
