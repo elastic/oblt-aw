@@ -35,4 +35,5 @@ After the dispatch validation succeeds (or is skipped for workflow calls), the w
 - [Dependency review E2E](e2e-dependency-review.md)
 - [ESTC Buildkite detective E2E](e2e-estc-pr-buildkite-detective.md)
 - [PR Actions detective E2E](e2e-pr-actions-detective.md)
+- [PR risk classifier E2E](e2e-pr-risk-classifier.md)
 - [Repo scheduled E2E](e2e-repo-scheduled.md)

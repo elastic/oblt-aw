@@ -30,13 +30,20 @@ from typing import Any
 
 from apm_agentic_assets import (
     AUTOMERGE_WORKFLOW_ID,
+    DEFAULT_MAX_RISK_FOR_LABEL,
+    DEFAULT_PR_RISK_CLASSIFIER_MODE,
     DEPENDENCY_REVIEW_WORKFLOW_ID,
+    PR_RISK_CLASSIFIER_WORKFLOW_ID,
+    classification_labels_for_pr_risk_policy,
+    consumer_risk_level_instructions_present,
     format_automerge_policy_instructions,
     format_dependency_review_policy_instructions,
+    format_pr_risk_classifier_policy_instructions,
     parent_registry_workflow_id,
     resolve_apm_assets,
     resolve_automerge_policy,
     resolve_dependency_review_policy,
+    resolve_pr_risk_classifier_policy,
 )
 from autodocignore import resolve_autodocignore_instructions
 from instruction_fragments import compose_control_plane_fragments
@@ -74,6 +81,10 @@ def append_consumer_instructions(
         policy = resolve_dependency_review_policy(repo_root=repo_root, org_key=org_key)
         parts.append(format_dependency_review_policy_instructions(policy))
         auto_sources.append("dependency-review-policy")
+    elif parent_id == PR_RISK_CLASSIFIER_WORKFLOW_ID:
+        policy = resolve_pr_risk_classifier_policy(repo_root=repo_root, org_key=org_key)
+        parts.append(format_pr_risk_classifier_policy_instructions(policy))
+        auto_sources.append("pr-risk-classifier-policy")
 
     return "\n\n".join(parts), auto_sources
 
@@ -102,6 +113,12 @@ def resolve_agentic_assets(
         workflow_basename=workflow_basename,
     )
 
+    parent_id = parent_registry_workflow_id(workflow_id)
+    # pr-risk-classifier: missing risk-definition files must not abort resolve
+    # so actuation policy (trigger-labels) still drives strip + highest-risk.
+    # Skip setup materialization entirely — a missing setup-commands-file must
+    # not abort before strip / highest-risk (setup is unused for this route).
+    is_prc = parent_id == PR_RISK_CLASSIFIER_WORKFLOW_ID
     resolved = resolve_apm_assets(
         repo_root=repo_root,
         workflow_id=workflow_id,
@@ -110,6 +127,8 @@ def resolve_agentic_assets(
         platform_inputs=platform_inputs,
         config_dir=config_dir,
         workflow_basename=workflow_basename,
+        on_missing_instruction_files=("absent" if is_prc else "raise"),
+        skip_setup_commands=is_prc,
     )
 
     apm_instructions = resolved["additional_instructions"]
@@ -139,7 +158,6 @@ def resolve_agentic_assets(
         "workflow-basename": workflow_basename,
         "layers": layers,
     }
-    parent_id = parent_registry_workflow_id(workflow_id)
     if parent_id == AUTOMERGE_WORKFLOW_ID:
         resolved["automerge_policy"] = resolve_automerge_policy(
             repo_root=repo_root, org_key=org_key
@@ -147,5 +165,43 @@ def resolve_agentic_assets(
     elif parent_id == DEPENDENCY_REVIEW_WORKFLOW_ID:
         resolved["dependency_review_policy"] = resolve_dependency_review_policy(
             repo_root=repo_root, org_key=org_key
+        )
+    elif parent_id == PR_RISK_CLASSIFIER_WORKFLOW_ID:
+        policy = resolve_pr_risk_classifier_policy(repo_root=repo_root, org_key=org_key)
+        resolved["pr_risk_classifier_policy"] = policy
+        # v1: never run consumer setup-commands for this workflow id.
+        resolved["setup_commands"] = []
+        inputs = dict(resolved.get("inputs") or {})
+        trigger = policy.get("trigger-labels") or []
+        if isinstance(trigger, list):
+            inputs["trigger-labels"] = ",".join(
+                name for name in trigger if isinstance(name, str) and name
+            )
+        else:
+            inputs["trigger-labels"] = ""
+        inputs["classification-labels"] = classification_labels_for_pr_risk_policy(
+            policy
+        )
+        # Expose actuation knobs for deterministic runner-side gates (not LLM).
+        inputs["max-risk-for-label"] = str(
+            policy.get("max-risk-for-label") or DEFAULT_MAX_RISK_FOR_LABEL
+        )
+        inputs["mode"] = str(policy.get("mode") or DEFAULT_PR_RISK_CLASSIFIER_MODE)
+        resolved["inputs"] = inputs
+        layers_meta = resolved.get("instruction_layers")
+        layer_list: list[dict[str, Any]]
+        if isinstance(layers_meta, dict):
+            raw = layers_meta.get("layers")
+            layer_list = raw if isinstance(raw, list) else []
+        elif isinstance(layers_meta, list):
+            layer_list = layers_meta
+        else:
+            layer_list = []
+        asset_source = resolved.get("asset_source")
+        asset_source_str = asset_source if isinstance(asset_source, str) else None
+        resolved["risk_level_instructions_present"] = (
+            consumer_risk_level_instructions_present(
+                layer_list, asset_source=asset_source_str
+            )
         )
     return resolved

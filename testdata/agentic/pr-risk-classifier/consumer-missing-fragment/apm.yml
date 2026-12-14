@@ -1,0 +1,18 @@
+# Synthetic consumer: references a deleted risk-definition fragment while
+# still configuring Automerge trigger-labels. Resolve must soft-fail the
+# missing file and keep actuation policy available for strip + highest-risk.
+x-oblt-aw:
+  version: 1
+  obs:
+    fragments:
+      deleted-risk-levels: .github/ai/fragments/does-not-exist.md
+    common: {}
+    workflows:
+      pr-risk-classifier:
+        additional-instructions-fragments:
+          - deleted-risk-levels
+        policy:
+          mode: apply-label
+          max-risk-for-label: low
+          trigger-labels:
+            - nightshift:risk-low

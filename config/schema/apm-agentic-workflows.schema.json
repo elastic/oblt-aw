@@ -136,15 +136,18 @@
           }
         },
         "policy": {
-          "oneOf": [
+          "anyOf": [
             {
               "$ref": "#/$defs/automergePolicy"
             },
             {
               "$ref": "#/$defs/dependencyReviewPolicy"
+            },
+            {
+              "$ref": "#/$defs/prRiskClassifierPolicy"
             }
           ],
-          "description": "Workflow-specific consumer policy. Under workflows.automerge use automergePolicy (trigger labels, label actors, authors, forks; oblt-aw/ai/merge-ready is always an effective trigger label). Under workflows.dependency-review use dependencyReviewPolicy (max-merge-ready-risk). Ignored for other workflow ids."
+          "description": "Workflow-specific consumer policy. Under workflows.automerge use automergePolicy (trigger labels, label actors, authors, forks; oblt-aw/ai/merge-ready is always an effective trigger label). Under workflows.dependency-review use dependencyReviewPolicy (max-merge-ready-risk). Under workflows.pr-risk-classifier use prRiskClassifierPolicy (trigger-labels, mode, max-risk-for-label). Ignored for other workflow ids. anyOf (not oneOf): automergePolicy and prRiskClassifierPolicy both allow trigger-labels-only / empty objects, so oneOf would reject those valid shapes."
         },
         "inner-workflows": {
           "type": "object",
@@ -360,6 +363,31 @@
           "type": "string",
           "enum": ["low", "low-to-moderate", "moderate"],
           "description": "Highest overall risk band that may receive oblt-aw/ai/merge-ready. Allowed values: low (strictest), low-to-moderate (default when policy is omitted), moderate (opt-in ceiling). high cannot be set."
+        }
+      }
+    },
+    "prRiskClassifierPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional pr-risk-classifier gates under workflows.pr-risk-classifier.policy. When the policy block is omitted, mode defaults to comment-only, max-risk-for-label defaults to low, and trigger-labels defaults to []. Risk-level meanings stay in Markdown instructions only.",
+      "properties": {
+        "trigger-labels": {
+          "type": "array",
+          "description": "Allowlisted Automerge trigger labels this workflow may apply. Empty disables labeling.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["comment-only", "apply-label"],
+          "description": "comment-only (default when unset) never applies labels. apply-label may apply allowlisted labels when verdict risk is within max-risk-for-label."
+        },
+        "max-risk-for-label": {
+          "type": "string",
+          "enum": ["low", "medium", "high"],
+          "description": "Highest verdict risk that may receive a trigger label. Default low when unset."
         }
       }
     }

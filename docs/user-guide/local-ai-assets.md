@@ -139,6 +139,18 @@ Optional APM package dependencies (skills, plugins, MCP servers) use the standar
 
 Under `x-oblt-aw.<org-key>.workflows.dependency-review.policy`, set **`max-merge-ready-risk`** to the highest overall risk band that may receive `oblt-aw/ai/merge-ready`. Omit the policy block to keep the default (`low-to-moderate`). Operator guide: [Configure Dependency Review](configure-dependency-review.md). Workflow contract: [obs-aw-dependency-review](../workflows/obs-aw-dependency-review.md#consumer-risk-ceiling-apmyml).
 
+### PR Risk Classifier policy and Markdown risk levels
+
+Under `x-oblt-aw.<org-key>.workflows.pr-risk-classifier.policy`, set actuation knobs only:
+
+| Key | Default when unset | Meaning |
+| --- | --- | --- |
+| `trigger-labels` | `[]` | Allowlisted Automerge trigger labels |
+| `mode` | `comment-only` | `comment-only` or `apply-label` |
+| `max-risk-for-label` | `low` | Highest verdict that may receive a label (`low` / `medium` / `high`) |
+
+Define what each risk band means in Markdown via `additional-instructions` / `additional-instructions-fragments` (not YAML). Assets resolve from the default branch tip (empty `consumer-ref`). Workflow contract: [obs-aw-pr-risk-classifier](../workflows/obs-aw-pr-risk-classifier.md).
+
 ### Buildkite detective log depth
 
 For `estc-pr-buildkite-detective`, set how many trailing log lines each failed Buildkite job writes under `/tmp/gh-aw/buildkite-logs/`:

@@ -1,0 +1,14 @@
+# Synthetic: missing setup-commands-file must not abort resolve for this route.
+# Actuation policy (trigger-labels) must still be available for strip/highest-risk.
+x-oblt-aw:
+  version: 1
+  obs:
+    common: {}
+    workflows:
+      pr-risk-classifier:
+        setup-commands-file: .github/ai/missing-setup.sh
+        policy:
+          mode: apply-label
+          max-risk-for-label: low
+          trigger-labels:
+            - nightshift:risk-low

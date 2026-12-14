@@ -1,0 +1,19 @@
+# Synthetic: missing fragment must clear inline defs too (incomplete defs).
+x-oblt-aw:
+  version: 1
+  obs:
+    fragments:
+      deleted-risk-levels: .github/ai/fragments/does-not-exist.md
+    common: {}
+    workflows:
+      pr-risk-classifier:
+        additional-instructions-fragments:
+          - deleted-risk-levels
+        policy:
+          mode: apply-label
+          max-risk-for-label: low
+          trigger-labels:
+            - nightshift:risk-low
+        inputs:
+          additional-instructions: |
+            PRC_INLINE_SHOULD_BE_CLEARED_ON_FRAGMENT_ERROR

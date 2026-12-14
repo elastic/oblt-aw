@@ -1,0 +1,27 @@
+# Synthetic consumer apm.yml for pr-risk-classifier integration tests.
+# Not a production manifest — markers are asserted by pytest.
+x-oblt-aw:
+  version: 1
+  obs:
+    fragments:
+      pr-risk-levels-fixture: .github/ai/fragments/pr-risk-levels-fixture.md
+    common:
+      setup-commands:
+        - echo "PRC_COMMON_SETUP_SHOULD_NOT_APPLY"
+      inputs:
+        additional-instructions: PRC_COMMON_INLINE_SHOULD_NOT_APPLY
+    workflows:
+      pr-risk-classifier:
+        additional-instructions-fragments:
+          - pr-risk-levels-fixture
+        setup-commands:
+          - export PRC_FIXTURE=1
+          - ./scripts/prc-fixture-setup.sh
+        policy:
+          mode: apply-label
+          max-risk-for-label: low
+          trigger-labels:
+            - nightshift:risk-low
+        inputs:
+          additional-instructions: |
+            PRC_CONSUMER_INLINE_MARKER

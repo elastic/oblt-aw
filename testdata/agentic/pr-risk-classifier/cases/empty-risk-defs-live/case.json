@@ -1,0 +1,19 @@
+{
+  "id": "empty-risk-defs-live",
+  "mode": "live",
+  "description": "Fail-closed path: workflow enabled with no consumer risk-level Markdown. A Vault-app fixture PR gets the highest-risk (high) comment from the highest-risk-comment leaf, the model job is skipped, and no Automerge trigger label is applied.",
+  "workflow_id": "obs:pr-risk-classifier",
+  "trigger": {
+    "require_open_pr": true,
+    "force_empty_risk_defs": true,
+    "require_allowed_pr_author": true,
+    "wait_pr_risk_classifier": true
+  },
+  "expectations": {
+    "dashboard_enabled": true,
+    "highest_risk_job_executed": true,
+    "highest_risk_comment": true,
+    "model_job_skipped": true,
+    "no_trigger_label_applied": true
+  }
+}
