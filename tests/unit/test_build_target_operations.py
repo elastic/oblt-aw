@@ -127,11 +127,27 @@ class TestParseRepositories:
         assert parse_historical_repository_pin_classes(content) == {
             "elastic/bar": PIN_CLASS_DEVELOPMENT,
             "elastic/foo": PIN_CLASS_PRODUCTION,
-            "elastic/legacy": PIN_CLASS_DEVELOPMENT,
+            "elastic/legacy": PIN_CLASS_PRODUCTION,
         }
 
 
 class TestCleanupTemplateRef:
+    def test_legacy_string_historical_class_uses_production_inventory(
+        self,
+    ) -> None:
+        """String entries historically map to production for cleanup refs."""
+        content = json.dumps({"repositories": ["elastic/legacy"]})
+        classes = parse_historical_repository_pin_classes(content)
+        assert classes["elastic/legacy"] == PIN_CLASS_PRODUCTION
+        pin_sha = "a" * 40
+        ref, require = bto.cleanup_template_ref(
+            classes["elastic/legacy"],
+            previous_production_template_ref=pin_sha,
+            base_ref="base",
+        )
+        assert ref == pin_sha
+        assert require is True
+
     def test_production_uses_previous_pin_sha(self) -> None:
         ref, require = bto.cleanup_template_ref(
             PIN_CLASS_PRODUCTION,

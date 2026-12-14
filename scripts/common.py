@@ -298,14 +298,15 @@ def parse_historical_repository_pin_classes(content: str) -> dict[str, str]:
     """
     Extract owner/repo → pin-class from a prior ``active-repositories.json``.
 
-    Objects without ``pin-class`` and legacy string entries default to
-    ``development`` (tip inventory). Invalid values fail closed.
+    Legacy string entries match ``_parse_repository_entry`` (``production``).
+    Objects without ``pin-class`` default to ``development`` (pre-migration tip
+    inventory). Invalid values fail closed.
     """
     classes: dict[str, str] = {}
     for item in _load_repositories_list(content):
         repo = _repository_name_from_entry(item)
         if isinstance(item, str):
-            pin_class = PIN_CLASS_DEVELOPMENT
+            pin_class = PIN_CLASS_PRODUCTION
         elif isinstance(item, dict):
             raw = item.get("pin-class")
             if raw is None or (isinstance(raw, str) and not raw.strip()):
