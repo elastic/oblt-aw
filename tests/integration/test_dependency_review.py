@@ -23,7 +23,18 @@ LOCK_BASENAME = "gh-aw-dependency-review.lock.yml"
 WORKFLOW_ID = "dependency-review"
 ORG_KEY = "obs"
 RESOLVE_JOB = "resolve-apm-assets"
+GATE_JOB = "gate-ready-for-review"
 AGENT_JOB = "dependency-review"
+OBS_ORCHESTRATOR = "obs-aw-event-pull-request.yml"
+OBS_PR_CLIENT_TEMPLATE = (
+    _root
+    / ".github"
+    / "remote-workflow-template"
+    / "obs"
+    / ".github"
+    / "workflows"
+    / "trigger-obs-aw-pull-request.yml"
+)
 
 FIXTURE_ROOT = _root / "testdata" / "agentic" / "dependency-review"
 CONSUMER_ROOT = FIXTURE_ROOT / "consumer"
@@ -93,6 +104,10 @@ class TestDependencyReviewWrapperLockWiring:
         assert RESOLVE_JOB in needs, (
             f"{AGENT_JOB} must need {RESOLVE_JOB} so needs.*.outputs resolve at runtime"
         )
+        assert GATE_JOB in needs, (
+            f"{AGENT_JOB} must need {GATE_JOB} so draft gating runs before the lock"
+        )
+        assert "gate-ready-for-review.outputs.proceed" in str(agent.get("if") or "")
         assert (
             with_block.get("additional-instructions")
             == "${{ needs.resolve-apm-assets.outputs.resolved-additional-instructions }}"
@@ -157,6 +172,30 @@ class TestDependencyReviewWrapperLockWiring:
         assert "uses" in agent
         assert "steps" not in agent
 
+    def test_gate_ready_for_review_job_reads_base_sha_policy(self) -> None:
+        wrapper = _load_yaml(WRAPPER_PATH)
+        gate = wrapper["jobs"][GATE_JOB]
+        assert RESOLVE_JOB in (
+            [gate["needs"]] if isinstance(gate.get("needs"), str) else gate.get("needs")
+        )
+        assert (
+            "resolved-dependency-review-policy-json"
+            in gate["steps"][0]["env"]["POLICY_JSON"]
+        )
+        assert "require-ready-for-review" in gate["steps"][0]["run"]
+        assert "IS_DRAFT" in gate["steps"][0]["env"]
+
+    def test_obs_orchestrator_and_client_allow_ready_for_review(self) -> None:
+        orch = _load_yaml(_root / ".github" / "workflows" / OBS_ORCHESTRATOR)
+        cond = orch["jobs"]["dependency-review"]["if"]
+        assert "ready_for_review" in cond
+        client = _load_yaml(OBS_PR_CLIENT_TEMPLATE)
+        types = _workflow_on_block(client)["pull_request"]["types"]
+        assert "ready_for_review" in types
+        # Automerge stays on labeled/open/sync/reopen only (no ready_for_review).
+        automerge_if = orch["jobs"]["automerge"]["if"]
+        assert "ready_for_review" not in automerge_if
+
 
 class TestDependencyReviewResolveFixtures:
     """Resolve against frozen consumer fixtures (no live model / tokens)."""
@@ -188,8 +227,10 @@ class TestDependencyReviewResolveFixtures:
             "DR_CONSUMER_INLINE_MARKER"
         )
         assert resolved["dependency_review_policy"] == {
-            "max-merge-ready-risk": "low-to-moderate"
+            "max-merge-ready-risk": "low-to-moderate",
+            "require-ready-for-review": False,
         }
+        assert "**require-ready-for-review**: `false`" in text
 
         layers = resolved["instruction_layers"]
         assert layers["org-key"] == expected_layers["org-key"]
@@ -214,8 +255,10 @@ class TestDependencyReviewResolveFixtures:
         text = resolved["additional_instructions"]
         assert "Effective Dependency Review Policy" in text
         assert "**max-merge-ready-risk**: `low-to-moderate`" in text
+        assert "**require-ready-for-review**: `false`" in text
         assert resolved["dependency_review_policy"] == {
-            "max-merge-ready-risk": "low-to-moderate"
+            "max-merge-ready-risk": "low-to-moderate",
+            "require-ready-for-review": False,
         }
         by_name = {
             layer["layer"]: layer for layer in resolved["instruction_layers"]["layers"]

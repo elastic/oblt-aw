@@ -595,6 +595,8 @@ DEPENDENCY_REVIEW_WORKFLOW_ID = "dependency-review"
 # and is not a valid APM value.
 MERGE_READY_RISK_LEVELS = ("low", "low-to-moderate", "moderate")
 DEFAULT_MAX_MERGE_READY_RISK = "low-to-moderate"
+# When true, Dependency Review skips while the PR is still a draft.
+DEFAULT_REQUIRE_READY_FOR_REVIEW = False
 
 
 def _as_string_list(value: Any) -> list[str]:
@@ -962,6 +964,7 @@ def default_dependency_review_policy() -> dict[str, Any]:
     """Control-plane defaults when consumer dependency-review policy is omitted."""
     return {
         "max-merge-ready-risk": DEFAULT_MAX_MERGE_READY_RISK,
+        "require-ready-for-review": DEFAULT_REQUIRE_READY_FOR_REVIEW,
     }
 
 
@@ -972,6 +975,8 @@ def normalize_dependency_review_policy(raw: Any) -> dict[str, Any]:
     Omit the policy mapping (``None``) to keep control-plane defaults. A present
     policy mapping must set ``max-merge-ready-risk`` to an exact allowed value;
     missing or invalid values raise (fail closed — no silent broaden).
+    ``require-ready-for-review`` defaults to false when omitted; non-bool values
+    raise (fail closed).
     """
     if raw is None:
         return default_dependency_review_policy()
@@ -992,7 +997,19 @@ def normalize_dependency_review_policy(raw: Any) -> dict[str, Any]:
             "workflows.dependency-review.policy.max-merge-ready-risk must be one of "
             f"{', '.join(MERGE_READY_RISK_LEVELS)}; got {ceiling!r}"
         )
-    return {"max-merge-ready-risk": ceiling}
+    require_ready = DEFAULT_REQUIRE_READY_FOR_REVIEW
+    if "require-ready-for-review" in raw:
+        require_ready_raw = raw["require-ready-for-review"]
+        if not isinstance(require_ready_raw, bool):
+            raise ValueError(
+                "workflows.dependency-review.policy.require-ready-for-review "
+                f"must be a boolean; got {require_ready_raw!r}"
+            )
+        require_ready = require_ready_raw
+    return {
+        "max-merge-ready-risk": ceiling,
+        "require-ready-for-review": require_ready,
+    }
 
 
 def extract_dependency_review_policy_raw(
@@ -1020,8 +1037,9 @@ def resolve_dependency_review_policy(
     ``apm.yml``.
 
     Missing manifest / extension / policy yields control-plane defaults
-    (``max-merge-ready-risk: low-to-moderate``). A present policy with a
-    missing or invalid ceiling raises (see ``normalize_dependency_review_policy``).
+    (``max-merge-ready-risk: low-to-moderate``,
+    ``require-ready-for-review: false``). A present policy with a missing or
+    invalid ceiling raises (see ``normalize_dependency_review_policy``).
     """
     manifest, present = load_apm_manifest(repo_root)
     if not present or manifest is None:
@@ -1040,22 +1058,35 @@ def resolve_dependency_review_policy(
     )
 
 
+def dependency_review_skips_draft_pr(policy: dict[str, Any], *, is_draft: bool) -> bool:
+    """True when policy requires ready-for-review and the PR is still a draft."""
+    return bool(policy.get("require-ready-for-review")) and is_draft
+
+
 def format_dependency_review_policy_instructions(policy: dict[str, Any]) -> str:
     """Markdown block injected into dependency-review additional-instructions."""
     ceiling = policy.get("max-merge-ready-risk", DEFAULT_MAX_MERGE_READY_RISK)
+    require_ready = bool(
+        policy.get("require-ready-for-review", DEFAULT_REQUIRE_READY_FOR_REVIEW)
+    )
     allowed = ", ".join(f"`{name}`" for name in MERGE_READY_RISK_LEVELS)
+    require_ready_text = "true" if require_ready else "false"
 
     return "\n".join(
         [
             "## Effective Dependency Review Policy",
             "",
-            "This section is authoritative for the merge-ready risk ceiling.",
+            "This section is authoritative for the merge-ready risk ceiling and",
+            "draft gating. The control-plane wrapper enforces",
+            "**require-ready-for-review** before the agent runs.",
+            "",
             "Assign overall risk as usual (**low**, **low-to-moderate**,",
             "**moderate**, or **high**). Apply `oblt-aw/ai/merge-ready` only when",
             "overall risk is at or below **max-merge-ready-risk** and the other",
             "Step 4 hard blockers do not apply.",
             "",
             f"- **max-merge-ready-risk**: `{ceiling}`",
+            f"- **require-ready-for-review**: `{require_ready_text}`",
             f"- **Allowed APM values** (settable ceilings): {allowed}",
             "- **Not settable / never merge-ready**: `high`",
             "",
@@ -1064,6 +1095,12 @@ def format_dependency_review_policy_instructions(policy: dict[str, Any]) -> str:
             "- `low-to-moderate` — **low** or **low-to-moderate** (default when",
             "  `workflows.dependency-review.policy` is omitted)",
             "- `moderate` — **low**, **low-to-moderate**, or **moderate**",
+            "",
+            "Draft gating:",
+            "- `require-ready-for-review: false` (default) — drafts and ready PRs",
+            "  both eligible",
+            "- `require-ready-for-review: true` — skip while the PR is draft;",
+            "  run when the PR is ready (`ready_for_review` or later events)",
             "",
             "Secondary ecosystem checks (commit verified, pin format, testable in",
             "PR, and similar) remain documented in the analysis table but must",

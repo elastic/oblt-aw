@@ -28,7 +28,7 @@ Under `x-oblt-aw.<org-key>`, each org block needs a `common` section. Optional `
 | Agent model | `inputs.model` | Overrides the framework default for in-repo locks (see [Choose a model](#choose-a-model-for-your-workflow)) |
 | Workflow inputs | other keys under `inputs` | Overrides platform inputs per key (for example `lookback-window` for autodoc or `buildkite-log-tail-lines` for the Buildkite detective) |
 | Automerge policy | `workflows.automerge.policy` | Extra trigger labels, author mode, fork mode, optional `all-files` path allow/deny, and optional UTC weekday allow-list for Automerge verify/approve (guide: [Configure Automerge](configure-automerge.md); schema: [Automerge services](automerge-services.md#consumer-policy-apmyml); condition journeys: [Automerge any PR based on conditions](automerge-user-journeys.md)) |
-| Dependency Review policy | `workflows.dependency-review.policy` | `max-merge-ready-risk` ceiling for `oblt-aw/ai/merge-ready` (`low`, `low-to-moderate`, `moderate`; default when omitted: `low-to-moderate`; guide: [Configure Dependency Review](configure-dependency-review.md)) |
+| Dependency Review policy | `workflows.dependency-review.policy` | `max-merge-ready-risk` ceiling for `oblt-aw/ai/merge-ready` (`low`, `low-to-moderate`, `moderate`; default when omitted: `low-to-moderate`) and optional `require-ready-for-review` (default `false`; guide: [Configure Dependency Review](configure-dependency-review.md)) |
 | APM packages | top-level `dependencies.apm` | Installed with `apm install` when `apm.yml` is present |
 
 ## Steps
@@ -135,9 +135,9 @@ x-oblt-aw:
 
 Optional APM package dependencies (skills, plugins, MCP servers) use the standard APM `dependencies.apm` list in the same file. Private GitHub packages need a **per-repo** `ai-assets-token-policy` in `config/<org-key>/active-repositories.json` (maintainer change; catalog TokenPolicy bound to that consumer’s caller `workflow_ref` — see [AI-assets TokenPolicy](../admin-guide/use-gh-ephemeral-tokens.md#ai-assets-tokenpolicy)); otherwise install uses the job `GITHUB_TOKEN`.
 
-### Dependency Review policy (`max-merge-ready-risk`)
+### Dependency Review policy (`max-merge-ready-risk`, `require-ready-for-review`)
 
-Under `x-oblt-aw.<org-key>.workflows.dependency-review.policy`, set **`max-merge-ready-risk`** to the highest overall risk band that may receive `oblt-aw/ai/merge-ready`. Omit the policy block to keep the default (`low-to-moderate`). Operator guide: [Configure Dependency Review](configure-dependency-review.md). Workflow contract: [obs-aw-dependency-review](../workflows/obs-aw-dependency-review.md#consumer-risk-ceiling-apmyml).
+Under `x-oblt-aw.<org-key>.workflows.dependency-review.policy`, set **`max-merge-ready-risk`** to the highest overall risk band that may receive `oblt-aw/ai/merge-ready`. Set **`require-ready-for-review: true`** when Dependency Review should run only after the PR is marked ready (default `false` keeps drafts eligible). Omit the policy block to keep both defaults (`low-to-moderate` ceiling; drafts allowed). Operator guide: [Configure Dependency Review](configure-dependency-review.md). Workflow contract: [obs-aw-dependency-review](../workflows/obs-aw-dependency-review.md#consumer-risk-ceiling-apmyml).
 
 ### PR Risk Classifier policy and Markdown risk levels
 
@@ -172,6 +172,7 @@ x-oblt-aw:
       dependency-review:
         policy:
           max-merge-ready-risk: moderate
+          require-ready-for-review: true
 ```
 
 ```yaml

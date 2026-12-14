@@ -51,6 +51,7 @@ The `workflow-token-policy` field (exposed to route workflows as `shared-token-p
 | `resolved-inputs-json` | Merged platform + APM inputs (includes `model` when set in APM; wrappers pass it through to locks that declare a `model` input) |
 | `resolved-setup-commands-json` | JSON array of shell commands from the selected asset block (`setup-commands` inline string/list and optional `setup-commands-file`) |
 | `resolved-instruction-layers-json` | JSON object listing which fragment ids and inline/auto layers were appended (`org-key`, `workflow-id`, `workflow-basename`, `layers`) |
+| `resolved-dependency-review-policy-json` | Single-line JSON for `workflows.dependency-review.policy` when resolving dependency-review (`max-merge-ready-risk`, `require-ready-for-review`); empty object `{}` for other workflows |
 
 Instruction merge order and framework fragment layout: [instruction fragments](../architecture/instruction-fragments.md). Consumer `apm.yml` contract: [APM agentic assets](../architecture/apm-agentic-assets.md).
 

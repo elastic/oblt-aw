@@ -57,7 +57,7 @@ Full platform view (distribution, Control Plane dashboard sync, before/after ing
 
 | Client template | Triggers | Reusable workflow |
 |-----------------|----------|-------------------|
-| `trigger-obs-aw-pull-request.yml` | `pull_request` (opened, synchronize, reopened, labeled) | `obs-aw-event-pull-request.yml` → automerge, dependency-review |
+| `trigger-obs-aw-pull-request.yml` | `pull_request` (opened, synchronize, reopened, labeled, ready_for_review) | `obs-aw-event-pull-request.yml` → automerge, dependency-review |
 | `trigger-obs-aw-issues.yml` | `issues` (opened, labeled, edited), `workflow_dispatch` | `obs-aw-event-issues.yml` → dashboard-audit (edited + `oblt-aw/dashboard`), issue-triage, duplicate-issue-detector, security superseder/triage/fixer, resource triage/fixer |
 | `trigger-obs-aw-issue-comment.yml` | `issue_comment` created | `obs-aw-event-issue-comment.yml` → dashboard-audit-reason (`oblt-aw/dashboard`), issue-fixer, mention-in-issue |
 | `trigger-obs-aw-schedule-daily.yml` | `schedule` (daily 06:00 UTC), `workflow_dispatch` | `obs-aw-event-schedule.yml` (`schedule-profile: daily`) → agent-suggestions, autodoc, security category detectors, resource-not-accessible detector, repo-scheduled |

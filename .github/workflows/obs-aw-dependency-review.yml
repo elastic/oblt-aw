@@ -30,14 +30,41 @@ jobs:
     with:
       workflow-basename: obs-aw-dependency-review.yml
       org-key: ${{ inputs.shared-org-key }}
-      # Trusted base revision only — do not resolve max-merge-ready-risk from PR head.
+      # Trusted base revision only — do not resolve max-merge-ready-risk /
+      # require-ready-for-review from PR head.
       consumer-ref: ${{ github.event.pull_request.base.sha }}
       # Prompt body (noop / CVE / merge-ready / GitHub-read) lives in
       # gh-aw-dependency-review.md. Resolve only merges consumer APM fragments.
 
-  dependency-review:
+  gate-ready-for-review:
     if: inputs.shared-proceed == 'true'
     needs: [resolve-apm-assets]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      proceed: ${{ steps.gate.outputs.proceed }}
+    steps:
+      - name: Skip when policy requires ready and the PR is draft
+        id: gate
+        env:
+          POLICY_JSON: ${{ needs.resolve-apm-assets.outputs.resolved-dependency-review-policy-json }}
+          IS_DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          set -euo pipefail
+          require="$(printf '%s' "${POLICY_JSON:-{}}" | jq -r '."require-ready-for-review" // false')"
+          if [[ "${require}" == "true" && "${IS_DRAFT}" == "true" ]]; then
+            echo "Skipping Dependency Review: require-ready-for-review is true and the PR is still a draft. Mark the PR ready for review to run."
+            echo "proceed=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "proceed=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+  dependency-review:
+    if: >-
+      inputs.shared-proceed == 'true' &&
+      needs.gate-ready-for-review.outputs.proceed == 'true'
+    needs: [resolve-apm-assets, gate-ready-for-review]
     permissions:
       actions: read
       contents: read
