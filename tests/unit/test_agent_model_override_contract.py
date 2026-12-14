@@ -34,6 +34,7 @@ _AGENT_BASENAMES = (
     "gh-aw-estc-pr-buildkite-detective",
     "gh-aw-issue-triage",
     "gh-aw-log-searching-agent",
+    "gh-aw-mention-in-issue",
     "gh-aw-pr-actions-detective",
     "gh-aw-repo-scheduled",
 )

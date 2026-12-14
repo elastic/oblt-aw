@@ -68,6 +68,7 @@ Shared framework jobs use **kebab-case, action-oriented** ids with domain contex
 - [Issue triage source](gh-aw-issue-triage.md)
 - [Log searching agent source](gh-aw-log-searching-agent.md)
 - [Mention in Issue](obs-aw-mention-in-issue.md)
+- [Mention in Issue source](gh-aw-mention-in-issue.md)
 - [Observability client templates](obs-aw-client-template.md)
 - [Observability issue-comment event router](obs-aw-event-issue-comment.md)
 - [Observability issues event router](obs-aw-event-issues.md)

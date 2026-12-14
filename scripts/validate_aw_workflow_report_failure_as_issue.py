@@ -63,6 +63,7 @@ DOCS_ACTIONS_USES_PREFIX = "elastic/docs-actions/"
 IN_REPO_SHARED_BASENAME_LOCKS_WITHOUT_REPORT_FAILURE_INPUT: frozenset[str] = frozenset(
     {
         "gh-aw-issue-triage.lock.yml",
+        "gh-aw-mention-in-issue.lock.yml",
     }
 )
 IN_REPO_USES_PREFIXES: tuple[str, ...] = (
