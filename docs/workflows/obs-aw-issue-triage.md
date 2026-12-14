@@ -4,7 +4,7 @@
 
 Source file: [.github/workflows/obs-aw-issue-triage.yml](https://github.com/elastic/oblt-aw/blob/main/.github/workflows/obs-aw-issue-triage.yml)
 
-Reusable wrapper that calls the locked generic issue-triage workflow in [elastic/ai-github-actions](https://github.com/elastic/ai-github-actions). The client template `trigger-obs-aw-issue-triage.yml` calls this workflow on `issues` `opened` when prelude allows `obs:issue-triage`.
+Reusable wrapper that calls the in-repo generic issue-triage lock [`gh-aw-issue-triage.lock.yml`](gh-aw-issue-triage.md). The client template `trigger-obs-aw-issue-triage.yml` calls this workflow on `issues` `opened` when prelude allows `obs:issue-triage`.
 
 ## Prerequisites
 
@@ -29,9 +29,9 @@ Those exclusions keep specialized security and resource-not-accessible triage au
 
 The job `issue-triage` calls:
 
-- [elastic/ai-github-actions/.github/workflows/gh-aw-issue-triage.lock.yml@main](https://github.com/elastic/ai-github-actions/blob/main/.github/workflows/gh-aw-issue-triage.lock.yml)
+- [`./.github/workflows/gh-aw-issue-triage.lock.yml`](https://github.com/elastic/oblt-aw/blob/main/.github/workflows/gh-aw-issue-triage.lock.yml) (relative path, so it follows the caller's pin)
 
-Behavior and agent instructions for the locked workflow are defined in [elastic/ai-github-actions](https://github.com/elastic/ai-github-actions). The nested lock workflow mints an OIDC ephemeral token when `github-token-policy` is non-empty so label writes re-trigger downstream routes.
+The agent prompt and safe outputs live in the in-repo source [`gh-aw-issue-triage.md`](https://github.com/elastic/oblt-aw/blob/main/.github/workflows/gh-aw-issue-triage.md). The lock mints an OIDC ephemeral token when `github-token-policy` is non-empty, so label writes re-trigger downstream routes.
 
 ## Configuration
 
@@ -46,13 +46,34 @@ Permissions:
 
 ## API / Interface
 
-`workflow_call` contract:
+The wrapper passes these inputs to the lock:
 
+- `additional-instructions`: resolved framework and consumer instructions from `aw-resolve-agentic-assets`
+- `github-token-policy`: `inputs.shared-token-policy`
+- `model`: `resolved-inputs-json.model` from `apm.yml`, or `gpt-5.3-codex` when unset
 
-Ingress does not pass `allowed-bot-users` for this generic path; the upstream lock workflow uses its built-in defaults (no framework issue author list).
+The wrapper does not pass `allowed-bot-users` or `classification-labels` on this generic path. The lock defaults to `github-actions[bot]` for bot actors and applies no labels.
+
+## Cutover and rollback
+
+**Cutover:** the wrapper `uses` relative `./.github/workflows/gh-aw-issue-triage.lock.yml` instead of `elastic/ai-github-actions/...@main` ([#2648](https://github.com/elastic/oblt-aw/issues/2648)). Event routing and the Control Plane dashboard id are unchanged. The wrapper no longer passes `report-failure-as-issue`, because the in-repo lock turns failure issues off through [`obs-defaults`](https://github.com/elastic/oblt-aw/blob/main/.github/workflows/gh-aw-fragments/obs-defaults.md) and does not declare that input.
+
+**Rollback:** point the wrapper job back at the previous upstream lock and restore the failure-reporting override:
+
+```yaml
+uses: elastic/ai-github-actions/.github/workflows/gh-aw-issue-triage.lock.yml@main
+with:
+  additional-instructions: ${{ needs.resolve-apm-assets.outputs.resolved-additional-instructions }}
+  github-token-policy: ${{ inputs.shared-token-policy }}
+  report-failure-as-issue: false
+```
+
+The upstream lock also accepts `model`, so the `model` line can stay. Copies in `elastic/ai-github-actions` remain for other consumers; this cutover does not deprecate or remove them.
 
 ## References
 
 - Client template: [obs-aw-client-template.md](obs-aw-client-template.md) — registry id `issue-triage`
-- Specialized triage (Resource Not Accessible by Integration): [docs/workflows/obs-aw-resource-not-accessible-by-integration-triage.md](obs-aw-resource-not-accessible-by-integration-triage.md)
-- Upstream lock: [elastic/ai-github-actions](https://github.com/elastic/ai-github-actions) — [`.github/workflows/gh-aw-issue-triage.lock.yml`](https://github.com/elastic/ai-github-actions/blob/main/.github/workflows/gh-aw-issue-triage.lock.yml)
+- In-repo source: [gh-aw-issue-triage.md](gh-aw-issue-triage.md)
+- Prior upstream (rollback / other consumers): [elastic/ai-github-actions](https://github.com/elastic/ai-github-actions) — [`.github/workflows/gh-aw-issue-triage.lock.yml`](https://github.com/elastic/ai-github-actions/blob/main/.github/workflows/gh-aw-issue-triage.lock.yml)
+- Specialized triage (Resource Not Accessible by Integration): [obs-aw-resource-not-accessible-by-integration-triage.md](obs-aw-resource-not-accessible-by-integration-triage.md)
+- Specialized triage (security): [obs-aw-security-triage.md](obs-aw-security-triage.md)
