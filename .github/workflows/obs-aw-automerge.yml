@@ -520,17 +520,41 @@ jobs:
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           set -euo pipefail
-          if [[ "${CODEOWNERS_ENFORCEMENT}" == "true" && "${PR_HEAD_REPO}" != "${REPO}" ]]; then
-            echo "Fork PR with codeowners-enforcement: soft-skip PR-path merge (read-only GITHUB_TOKEN; Vault would bypass)."
-            echo "Arm for deferred schedule merge with a write token that does not bypass CODEOWNERS."
-            echo "mergeResult=not_ready" >> "${GITHUB_OUTPUT}"
-            echo "assertReason=ok" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
           # shellcheck source=../../../scripts/obs/assert_automerge_approved_review.sh
           source _oblt-aw/scripts/obs/assert_automerge_approved_review.sh
           # shellcheck source=../../../scripts/obs/automerge_armed_lib.sh
           source _oblt-aw/scripts/obs/automerge_armed_lib.sh
+          if [[ "${CODEOWNERS_ENFORCEMENT}" == "true" && "${PR_HEAD_REPO}" != "${REPO}" ]]; then
+            echo "Fork PR with codeowners-enforcement: soft-skip PR-path merge (read-only GITHUB_TOKEN; Vault would bypass)."
+            echo "Re-check required-approvals.logins before arming deferred merge."
+            set +e
+            req_out="$(automerge_assert_required_approval_logins \
+              "${REPO}" "${PR_NUMBER}" "${ASSERTED_SHA}" 2>&1)"
+            req_rc=$?
+            set -e
+            printf '%s\n' "${req_out}"
+            assert_reason="$(printf '%s\n' "${req_out}" | sed -n 's/^ASSERT_REASON=//p' | tail -n 1)"
+            if [[ -z "${assert_reason}" ]]; then
+              if [[ "${req_rc}" -eq 2 ]]; then
+                assert_reason=missing_required_approval
+              elif [[ "${req_rc}" -eq 3 ]]; then
+                assert_reason=rejected_required_approval
+              elif [[ "${req_rc}" -eq 0 ]]; then
+                assert_reason=ok
+              else
+                assert_reason=verify_failed
+              fi
+            fi
+            echo "assertReason=${assert_reason}" >> "${GITHUB_OUTPUT}"
+            # missing (2) or ok (0) → soft-defer for schedule; rejected/verify → fail closed.
+            if [[ "${req_rc}" -eq 0 || "${req_rc}" -eq 2 ]]; then
+              echo "Arm for deferred schedule merge with a write token that does not bypass CODEOWNERS."
+              echo "mergeResult=not_ready" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+            echo "mergeResult=merge_failed" >> "${GITHUB_OUTPUT}"
+            exit 1
+          fi
           set +e
           merge_out="$(automerge_squash_merge_at_sha \
             "${REPO}" "${PR_NUMBER}" "${ASSERTED_SHA}" "${PR_AUTHOR}" \
@@ -629,16 +653,37 @@ jobs:
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           set -euo pipefail
-          if [[ "${CODEOWNERS_ENFORCEMENT}" == "true" && "${PR_HEAD_REPO}" != "${REPO}" ]]; then
-            echo "Fork PR with codeowners-enforcement: soft-skip REST merge; arm for deferred schedule."
-            echo "merged=false" >> "${GITHUB_OUTPUT}"
-            echo "assertReason=ok" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
           # shellcheck source=../../../scripts/obs/assert_automerge_approved_review.sh
           source _oblt-aw/scripts/obs/assert_automerge_approved_review.sh
           # shellcheck source=../../../scripts/obs/automerge_armed_lib.sh
           source _oblt-aw/scripts/obs/automerge_armed_lib.sh
+          if [[ "${CODEOWNERS_ENFORCEMENT}" == "true" && "${PR_HEAD_REPO}" != "${REPO}" ]]; then
+            echo "Fork PR with codeowners-enforcement: soft-skip REST merge; re-check required logins before arm."
+            set +e
+            req_out="$(automerge_assert_required_approval_logins \
+              "${REPO}" "${PR_NUMBER}" "${HEAD_SHA}" 2>&1)"
+            req_rc=$?
+            set -e
+            printf '%s\n' "${req_out}"
+            assert_reason="$(printf '%s\n' "${req_out}" | sed -n 's/^ASSERT_REASON=//p' | tail -n 1)"
+            if [[ -z "${assert_reason}" ]]; then
+              if [[ "${req_rc}" -eq 2 ]]; then
+                assert_reason=missing_required_approval
+              elif [[ "${req_rc}" -eq 3 ]]; then
+                assert_reason=rejected_required_approval
+              elif [[ "${req_rc}" -eq 0 ]]; then
+                assert_reason=ok
+              else
+                assert_reason=verify_failed
+              fi
+            fi
+            echo "assertReason=${assert_reason}" >> "${GITHUB_OUTPUT}"
+            echo "merged=false" >> "${GITHUB_OUTPUT}"
+            if [[ "${req_rc}" -eq 0 || "${req_rc}" -eq 2 ]]; then
+              exit 0
+            fi
+            exit 1
+          fi
           set +e
           merge_out="$(automerge_squash_merge_at_sha \
             "${REPO}" "${PR_NUMBER}" "${HEAD_SHA}" "${PR_AUTHOR}" \
