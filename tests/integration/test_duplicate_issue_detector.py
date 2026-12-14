@@ -176,7 +176,16 @@ def test_lock_bakes_obs_defaults_failure_and_agent_success_policy() -> None:
             f"{LOCK_BASENAME}: {key} must not report as issue"
         )
 
-    assert "require-agent-success` is on" in lock_text, (
-        f"{LOCK_BASENAME}: compiled prompt must keep the agent-success gate "
-        "from obs-defaults so comments are blocked when the agent job fails"
+    lock = _load_yaml(LOCK_PATH)
+    safe_outputs_if = (lock.get("jobs") or {}).get("safe_outputs", {}).get("if")
+    assert isinstance(safe_outputs_if, str), (
+        f"{LOCK_BASENAME}: missing jobs.safe_outputs.if publication gate"
+    )
+    assert "needs.agent.result == 'success'" in safe_outputs_if, (
+        f"{LOCK_BASENAME}: jobs.safe_outputs.if must require agent success "
+        f"(got {safe_outputs_if!r})"
+    )
+    assert "needs.agent.result != 'skipped'" in safe_outputs_if, (
+        f"{LOCK_BASENAME}: jobs.safe_outputs.if must skip when agent is skipped "
+        f"(got {safe_outputs_if!r})"
     )
