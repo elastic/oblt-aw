@@ -129,6 +129,23 @@ def fetch_issue(
     return result
 
 
+def _rollback_phase2_checkbox(
+    token: str, repo_full: str, number: int, new_body: str
+) -> None:
+    """Uncheck Phase 2 on the issue after a failed delivery attempt."""
+    rollback_src = new_body
+    rolled_issue = fetch_issue(token, repo_full, number)
+    if rolled_issue is not None:
+        rollback_src = str(rolled_issue.get("body") or new_body)
+    rolled = uncheck_phase2_box(rollback_src)
+    gh_api(
+        token,
+        f"repos/{repo_full}/issues/{number}",
+        method="PATCH",
+        json_body={"body": rolled},
+    )
+
+
 def _fresh_issue_for_start(
     token: str,
     repo_full: str,
@@ -279,21 +296,18 @@ def process_issue(
             )
         dispatch_event(token, repo_full, resolved_event, number)
         remove_label(token, repo_full, number, AWAITING_CATALOG_LABEL)
-    except GitHubAuthError:
+    except GitHubAuthError as exc:
+        if changed:
+            try:
+                _rollback_phase2_checkbox(token, repo_full, number, new_body)
+            except Exception as rollback_exc:
+                raise GitHubAuthError(
+                    f"{exc}; Phase 2 rollback also failed ({rollback_exc})"
+                ) from rollback_exc
         raise
     except RuntimeError as exc:
         if changed:
-            rollback_src = new_body
-            rolled_issue = fetch_issue(token, repo_full, number)
-            if rolled_issue is not None:
-                rollback_src = str(rolled_issue.get("body") or new_body)
-            rolled = uncheck_phase2_box(rollback_src)
-            gh_api(
-                token,
-                f"repos/{repo_full}/issues/{number}",
-                method="PATCH",
-                json_body={"body": rolled},
-            )
+            _rollback_phase2_checkbox(token, repo_full, number, new_body)
         return (
             f"#{number}: rolled back Phase 2 after delivery failure ({exc})",
             False,
