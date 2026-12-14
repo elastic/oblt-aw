@@ -71,7 +71,7 @@ def test_deferred_merge_requires_fork_approve_success() -> None:
     merge = jobs["merge"]
     steps = merge.get("steps") or []
     merge_step = next(
-        s for s in steps if str(s.get("name") or "").startswith("Squash-merge")
+        s for s in steps if str(s.get("name") or "").startswith("Merge candidate")
     )
     step_if = " ".join(str(merge_step.get("if") or "").split())
     assert "matrix.kind != 'fork' || steps.fork-approve.outcome == 'success'" in step_if
