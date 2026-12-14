@@ -650,6 +650,7 @@ x-oblt-aw:
         policy = aaa.resolve_dependency_review_policy(repo_root=repo, org_key="obs")
         assert policy == aaa.default_dependency_review_policy()
         assert policy["max-merge-ready-risk"] == aaa.DEFAULT_MAX_MERGE_READY_RISK
+        assert policy["require-ready-for-review"] is False
 
     def test_default_automerge_policy_omits_label_actors(self) -> None:
         policy = aaa.default_automerge_policy()
@@ -731,9 +732,11 @@ x-oblt-aw:
         )
         policy = aaa.resolve_dependency_review_policy(repo_root=repo, org_key="obs")
         assert policy["max-merge-ready-risk"] == "moderate"
+        assert policy["require-ready-for-review"] is False
         text = aaa.format_dependency_review_policy_instructions(policy)
         assert "Effective Dependency Review Policy" in text
         assert "`moderate`" in text
+        assert "**require-ready-for-review**: `false`" in text
         for level in aaa.MERGE_READY_RISK_LEVELS:
             assert f"`{level}`" in text
         assert "`high`" in text
@@ -745,10 +748,56 @@ x-oblt-aw:
     def test_normalize_dependency_review_policy_accepts_low(self) -> None:
         policy = aaa.normalize_dependency_review_policy({"max-merge-ready-risk": "low"})
         assert policy["max-merge-ready-risk"] == "low"
+        assert policy["require-ready-for-review"] is False
 
     def test_normalize_dependency_review_policy_omitted_uses_default(self) -> None:
         policy = aaa.normalize_dependency_review_policy(None)
         assert policy == aaa.default_dependency_review_policy()
+
+    def test_normalize_dependency_review_policy_require_ready_true(self) -> None:
+        policy = aaa.normalize_dependency_review_policy(
+            {
+                "max-merge-ready-risk": "low-to-moderate",
+                "require-ready-for-review": True,
+            }
+        )
+        assert policy["require-ready-for-review"] is True
+        text = aaa.format_dependency_review_policy_instructions(policy)
+        assert "**require-ready-for-review**: `true`" in text
+        assert aaa.dependency_review_skips_draft_pr(policy, is_draft=True) is True
+        assert aaa.dependency_review_skips_draft_pr(policy, is_draft=False) is False
+
+    def test_normalize_dependency_review_policy_require_ready_false(self) -> None:
+        policy = aaa.normalize_dependency_review_policy(
+            {
+                "max-merge-ready-risk": "moderate",
+                "require-ready-for-review": False,
+            }
+        )
+        assert policy["require-ready-for-review"] is False
+        assert aaa.dependency_review_skips_draft_pr(policy, is_draft=True) is False
+
+    def test_normalize_dependency_review_policy_rejects_non_bool_require_ready(
+        self,
+    ) -> None:
+        with pytest.raises(
+            ValueError, match="require-ready-for-review must be a boolean"
+        ):
+            aaa.normalize_dependency_review_policy(
+                {
+                    "max-merge-ready-risk": "low",
+                    "require-ready-for-review": "true",
+                }
+            )
+        with pytest.raises(
+            ValueError, match="require-ready-for-review must be a boolean"
+        ):
+            aaa.normalize_dependency_review_policy(
+                {
+                    "max-merge-ready-risk": "low",
+                    "require-ready-for-review": 1,
+                }
+            )
 
     def test_normalize_dependency_review_policy_rejects_malformed(self) -> None:
         with pytest.raises(ValueError, match="max-merge-ready-risk must be one of"):
@@ -808,11 +857,13 @@ x-oblt-aw:
         from_base = aaa.resolve_dependency_review_policy(repo_root=base, org_key="obs")
         from_head = aaa.resolve_dependency_review_policy(repo_root=head, org_key="obs")
         assert from_base["max-merge-ready-risk"] == "low"
+        assert from_base["require-ready-for-review"] is False
         assert from_head["max-merge-ready-risk"] == "moderate"
         # Effective policy for the agent must follow the checkout root in use.
         text = aaa.format_dependency_review_policy_instructions(from_base)
         assert "**max-merge-ready-risk**: `low`" in text
         assert "**max-merge-ready-risk**: `moderate`" not in text
+        assert "**require-ready-for-review**: `false`" in text
 
 
 class TestPrRiskClassifierPolicy:

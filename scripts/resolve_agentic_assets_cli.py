@@ -103,6 +103,13 @@ def main() -> int:
     layers_json = json.dumps(
         resolved.get("instruction_layers") or {}, ensure_ascii=False
     )
+    dependency_review_policy = resolved.get("dependency_review_policy")
+    dependency_review_policy_json = json.dumps(
+        dependency_review_policy if isinstance(dependency_review_policy, dict) else {},
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
 
     write_outputs(
         {
@@ -116,6 +123,7 @@ def main() -> int:
             "resolved-inputs-json": inputs_json,
             "resolved-setup-commands-json": setup_json,
             "resolved-instruction-layers-json": layers_json,
+            "resolved-dependency-review-policy-json": dependency_review_policy_json,
         }
     )
     append_multiline_github_output("resolved-additional-instructions", additional)

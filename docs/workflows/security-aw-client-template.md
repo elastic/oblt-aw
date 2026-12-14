@@ -25,7 +25,7 @@ Template source stays `@main`. Distribute substitutes the production moving majo
 | `trigger-security-aw-issues.yml` | `issues` opened/edited; `workflow_dispatch` | `security-aw-event-issues.yml` → dashboard-audit (edited + `oblt-aw/dashboard`) |
 | `trigger-security-aw-issue-comment.yml` | `issue_comment` created (job runs only when the issue has `oblt-aw/dashboard`) | `security-aw-event-issue-comment.yml` → dashboard-audit-reason |
 | `trigger-security-aw-status.yml` | `status` failure with a Buildkite context | `security-aw-event-status.yml` → `estc-pr-buildkite-detective` |
-| `trigger-security-aw-pull-request.yml` | `pull_request` opened/synchronize/reopened | `security-aw-event-pull-request.yml` → `dependency-review` |
+| `trigger-security-aw-pull-request.yml` | `pull_request` opened/synchronize/reopened/ready_for_review | `security-aw-event-pull-request.yml` → `dependency-review` |
 
 ## Configuration
 

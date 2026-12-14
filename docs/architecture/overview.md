@@ -36,7 +36,7 @@ Consumer repositories install event-scoped client templates (example):
 # .github/workflows/trigger-obs-aw-pull-request.yml
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened, labeled, ready_for_review]
 jobs:
   run-obs-aw-pull-request:
     uses: elastic/oblt-aw/.github/workflows/obs-aw-event-pull-request.yml@main

@@ -5,7 +5,7 @@
 **Dependency Review** (`obs:dependency-review`) analyzes allow-listed bot dependency pull requests. Configuration has two layers:
 
 1. **Control Plane dashboard** — enable or disable the workflow for your repository.
-2. **Consumer policy in root `apm.yml`** — optional `max-merge-ready-risk` ceiling for when the agent may apply `oblt-aw/ai/merge-ready`.
+2. **Consumer policy in root `apm.yml`** — optional `max-merge-ready-risk` ceiling for when the agent may apply `oblt-aw/ai/merge-ready`, and optional `require-ready-for-review` to skip draft PRs.
 
 You can also add local AI assets (extra instructions, model, setup). Those are shared `apm.yml` features, not Dependency Review–only policy.
 
@@ -31,7 +31,7 @@ flowchart TD
 
 1. Open the Control Plane dashboard issue.
 2. Check **Dependency Review** (`obs:dependency-review`). GitHub saves on click.
-3. Wait for the next matching bot PR (`opened`, new commits, or reopen). Checking the box does not run the agent by itself.
+3. Wait for the next matching bot PR (`opened`, new commits, reopen, or `ready_for_review`). Checking the box does not run the agent by itself.
 
 Who is routed: authors on [`allowed_pr_authors.json`](https://github.com/elastic/oblt-aw/blob/main/config/obs/allowed_pr_authors.json). Details: [Get Dependency Review on pull requests](dependency-review.md#when-it-runs).
 
@@ -55,6 +55,10 @@ Do **not** set `high` — it is not a valid APM value and never receives the lab
 
 Hard blockers remain even when risk is at or below the ceiling: breaking changes that affect this repository. Ecosystem check warnings stay in the analysis comment but do not withhold the label by themselves.
 
+### `require-ready-for-review`
+
+When `true`, Dependency Review skips while the pull request is still a draft and runs when the PR is ready (including the `ready_for_review` event). When `false` or omitted, drafts and ready PRs are both eligible. Non-boolean values fail asset resolve.
+
 ### Example
 
 ```yaml
@@ -66,9 +70,10 @@ x-oblt-aw:
       dependency-review:
         policy:
           max-merge-ready-risk: moderate
+          require-ready-for-review: true
 ```
 
-Resolve injects an **Effective Dependency Review Policy** block so the agent sees the active ceiling.
+Resolve injects an **Effective Dependency Review Policy** block so the agent sees the active ceiling and draft gate.
 
 ## Optional local AI assets
 

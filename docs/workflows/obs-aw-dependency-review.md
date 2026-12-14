@@ -20,9 +20,11 @@ Instruction ownership for this import: **Merge**. Noop / CVE / merge-ready / Git
 Ingress routes here when:
 
 - `github.event_name == 'pull_request'`,
-- action is `opened` / `synchronize` / `reopened`,
+- action is `opened` / `synchronize` / `reopened` / `ready_for_review`,
 - author is on the allowed PR authors list, and
 - Control Plane dashboard gate passes for registry id `dependency-review` (`enabled-workflows` contains `obs:dependency-review`).
+
+When consumer APM sets `require-ready-for-review: true`, the wrapper also skips the agent while `github.event.pull_request.draft` is true (policy is read from the PR base SHA).
 
 The job `dependency-review` calls:
 
@@ -57,7 +59,12 @@ Optional under `x-oblt-aw.<org>.workflows.dependency-review.policy` (user guide:
 | `low-to-moderate` | **Default** when the policy block is omitted | **low** or **low-to-moderate** |
 | `moderate` | Opt-in higher ceiling | **low**, **low-to-moderate**, or **moderate** |
 
-**`high` cannot be set** in APM and never receives `oblt-aw/ai/merge-ready`. When `policy` is present, `max-merge-ready-risk` must be an exact allowed value; malformed or missing values fail resolve instead of falling back to a broader default. Resolve always injects an **Effective Dependency Review Policy** block so the agent sees the active ceiling. The wrapper passes `consumer-ref` as the PR **base** SHA (same trust model as automerge policy), so a dependency bump cannot raise its own risk ceiling from the PR head.
+| `require-ready-for-review` | Meaning |
+| --- | --- |
+| `false` (default when omitted) | Drafts and ready PRs are both eligible |
+| `true` | Skip Dependency Review while the PR is draft; run when the PR is ready |
+
+**`high` cannot be set** in APM and never receives `oblt-aw/ai/merge-ready`. When `policy` is present, `max-merge-ready-risk` must be an exact allowed value; malformed or missing values fail resolve instead of falling back to a broader default. `require-ready-for-review` must be a boolean when set. Resolve always injects an **Effective Dependency Review Policy** block so the agent sees the active ceiling and draft gate. The wrapper passes `consumer-ref` as the PR **base** SHA (same trust model as automerge policy), so a dependency bump cannot raise its own risk ceiling or flip draft gating from the PR head.
 
 ```yaml
 x-oblt-aw:
@@ -68,6 +75,7 @@ x-oblt-aw:
       dependency-review:
         policy:
           max-merge-ready-risk: moderate
+          require-ready-for-review: true
 ```
 
 ### Actions commit verification

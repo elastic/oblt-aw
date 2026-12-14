@@ -147,7 +147,7 @@
               "$ref": "#/$defs/prRiskClassifierPolicy"
             }
           ],
-          "description": "Workflow-specific consumer policy. Under workflows.automerge use automergePolicy (trigger labels, label actors, authors, forks; oblt-aw/ai/merge-ready is always an effective trigger label). Under workflows.dependency-review use dependencyReviewPolicy (max-merge-ready-risk). Under workflows.pr-risk-classifier use prRiskClassifierPolicy (trigger-labels, mode, max-risk-for-label). Ignored for other workflow ids. anyOf (not oneOf): automergePolicy and prRiskClassifierPolicy both allow trigger-labels-only / empty objects, so oneOf would reject those valid shapes."
+          "description": "Workflow-specific consumer policy. Under workflows.automerge use automergePolicy (trigger labels, label actors, authors, forks; oblt-aw/ai/merge-ready is always an effective trigger label). Under workflows.dependency-review use dependencyReviewPolicy (max-merge-ready-risk, require-ready-for-review). Under workflows.pr-risk-classifier use prRiskClassifierPolicy (trigger-labels, mode, max-risk-for-label). Ignored for other workflow ids. anyOf (not oneOf): automergePolicy and prRiskClassifierPolicy both allow trigger-labels-only / empty objects, so oneOf would reject those valid shapes."
         },
         "inner-workflows": {
           "type": "object",
@@ -357,12 +357,16 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["max-merge-ready-risk"],
-      "description": "Optional dependency-review gates under workflows.dependency-review.policy. When the policy block is omitted, max-merge-ready-risk defaults to low-to-moderate. When the block is present, max-merge-ready-risk is required and must match the enum; invalid values fail resolve. high is never a valid value and never receives oblt-aw/ai/merge-ready.",
+      "description": "Optional dependency-review gates under workflows.dependency-review.policy. When the policy block is omitted, max-merge-ready-risk defaults to low-to-moderate and require-ready-for-review defaults to false. When the block is present, max-merge-ready-risk is required and must match the enum; require-ready-for-review is optional (default false) and must be a boolean when set; invalid values fail resolve. high is never a valid value and never receives oblt-aw/ai/merge-ready.",
       "properties": {
         "max-merge-ready-risk": {
           "type": "string",
           "enum": ["low", "low-to-moderate", "moderate"],
           "description": "Highest overall risk band that may receive oblt-aw/ai/merge-ready. Allowed values: low (strictest), low-to-moderate (default when policy is omitted), moderate (opt-in ceiling). high cannot be set."
+        },
+        "require-ready-for-review": {
+          "type": "boolean",
+          "description": "When true, Dependency Review skips while the pull request is still a draft and runs when the PR is ready. When false or omitted, drafts and ready PRs are both eligible (default false)."
         }
       }
     },

@@ -167,6 +167,8 @@ class TestWrapperLockWiring:
         ), f"{route.workflow_id} must call the in-repo lock (got {agent['uses']!r})"
         assert route.lock in agent["uses"]
         assert RESOLVE_JOB in _needs(agent)
+        if route.workflow_id == "dependency-review":
+            assert "gate-ready-for-review" in _needs(agent)
         assert (
             with_block.get("additional-instructions")
             == "${{ needs.resolve-apm-assets.outputs.resolved-additional-instructions }}"
@@ -274,6 +276,16 @@ class TestOrchestrator:
         assert "allowed-pr-authors-json" in cond
         assert "github.event.pull_request.user.login" in cond
         assert "'pull_request'" in cond
+        assert "ready_for_review" in cond
+
+    def test_pull_request_client_template_includes_ready_for_review(self) -> None:
+        client = _load_yaml(TEMPLATE_DIR / "trigger-security-aw-pull-request.yml")
+        on_block = client.get("on")
+        if on_block is None:
+            on_block = client.get(True)
+        assert isinstance(on_block, dict)
+        types = on_block["pull_request"]["types"]
+        assert "ready_for_review" in types
 
     def test_status_route_is_limited_to_buildkite_failures(self) -> None:
         orch = _load_yaml(WORKFLOWS_DIR / "security-aw-event-status.yml")
@@ -348,6 +360,7 @@ class TestClientTemplate:
             "opened",
             "synchronize",
             "reopened",
+            "ready_for_review",
         ]
 
 
@@ -412,6 +425,7 @@ class TestResolveFixtures:
                 assert platform.strip() in text
             assert "Effective Dependency Review Policy" in text
             assert "**max-merge-ready-risk**: `low-to-moderate`" in text
+            assert "**require-ready-for-review**: `false`" in text
         else:
             assert text.strip() == platform.strip()
 

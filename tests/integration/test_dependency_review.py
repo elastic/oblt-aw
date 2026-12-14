@@ -8,9 +8,12 @@ consumer fixtures. Does not invoke a live model or mint tokens.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
+import subprocess
 import sys
 
+import pytest
 import yaml
 
 _root = pathlib.Path(__file__).resolve().parents[2]
@@ -23,7 +26,18 @@ LOCK_BASENAME = "gh-aw-dependency-review.lock.yml"
 WORKFLOW_ID = "dependency-review"
 ORG_KEY = "obs"
 RESOLVE_JOB = "resolve-apm-assets"
+GATE_JOB = "gate-ready-for-review"
 AGENT_JOB = "dependency-review"
+OBS_ORCHESTRATOR = "obs-aw-event-pull-request.yml"
+OBS_PR_CLIENT_TEMPLATE = (
+    _root
+    / ".github"
+    / "remote-workflow-template"
+    / "obs"
+    / ".github"
+    / "workflows"
+    / "trigger-obs-aw-pull-request.yml"
+)
 
 FIXTURE_ROOT = _root / "testdata" / "agentic" / "dependency-review"
 CONSUMER_ROOT = FIXTURE_ROOT / "consumer"
@@ -93,6 +107,10 @@ class TestDependencyReviewWrapperLockWiring:
         assert RESOLVE_JOB in needs, (
             f"{AGENT_JOB} must need {RESOLVE_JOB} so needs.*.outputs resolve at runtime"
         )
+        assert GATE_JOB in needs, (
+            f"{AGENT_JOB} must need {GATE_JOB} so draft gating runs before the lock"
+        )
+        assert "gate-ready-for-review.outputs.proceed" in str(agent.get("if") or "")
         assert (
             with_block.get("additional-instructions")
             == "${{ needs.resolve-apm-assets.outputs.resolved-additional-instructions }}"
@@ -157,6 +175,185 @@ class TestDependencyReviewWrapperLockWiring:
         assert "uses" in agent
         assert "steps" not in agent
 
+    def test_gate_ready_for_review_job_reads_base_sha_policy(self) -> None:
+        wrapper = _load_yaml(WRAPPER_PATH)
+        gate = wrapper["jobs"][GATE_JOB]
+        assert RESOLVE_JOB in (
+            [gate["needs"]] if isinstance(gate.get("needs"), str) else gate.get("needs")
+        )
+        assert (
+            "resolved-dependency-review-policy-json"
+            in gate["steps"][0]["env"]["POLICY_JSON"]
+        )
+        assert "require-ready-for-review" in gate["steps"][0]["run"]
+        assert "IS_DRAFT" in gate["steps"][0]["env"]
+        # Assignment must use a quoted "{}" default (unquoted brace default
+        # appends a literal } when POLICY_JSON is already set).
+        assert 'policy_json="${POLICY_JSON:-"{}"}"' in gate["steps"][0]["run"]
+
+    @pytest.mark.parametrize(
+        ("policy_json", "is_draft", "expected_proceed"),
+        [
+            (
+                json.dumps(
+                    {
+                        "max-merge-ready-risk": "low-to-moderate",
+                        "require-ready-for-review": True,
+                    },
+                    separators=(",", ":"),
+                    sort_keys=True,
+                ),
+                "true",
+                "false",
+            ),
+            (
+                json.dumps(
+                    {
+                        "max-merge-ready-risk": "low-to-moderate",
+                        "require-ready-for-review": True,
+                    },
+                    separators=(",", ":"),
+                    sort_keys=True,
+                ),
+                "false",
+                "true",
+            ),
+            ("", "true", "true"),
+        ],
+    )
+    def test_gate_script_handles_nonempty_policy_json(
+        self,
+        tmp_path: pathlib.Path,
+        policy_json: str,
+        is_draft: str,
+        expected_proceed: str,
+    ) -> None:
+        """Execute the gate run script; nonempty POLICY_JSON must stay valid JSON."""
+        wrapper = _load_yaml(WRAPPER_PATH)
+        script = wrapper["jobs"][GATE_JOB]["steps"][0]["run"]
+        out_file = tmp_path / "github_output"
+        env = {
+            **os.environ,
+            "POLICY_JSON": policy_json,
+            "IS_DRAFT": is_draft,
+            "GITHUB_OUTPUT": str(out_file),
+        }
+        completed = subprocess.run(
+            ["bash", "-c", script],
+            check=False,
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        assert completed.returncode == 0, (
+            f"gate script failed: stdout={completed.stdout!r} stderr={completed.stderr!r}"
+        )
+        assert f"proceed={expected_proceed}" in out_file.read_text(encoding="utf-8")
+
+    def test_resolve_cli_policy_json_feeds_gate_for_require_ready(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        """Resolve APM require-ready:true → CLI output → gate draft/ready outcomes."""
+        resolve_wf = _load_yaml(
+            _root / ".github" / "workflows" / "aw-resolve-agentic-assets.yml"
+        )
+        resolve_outputs = _workflow_on_block(resolve_wf)["workflow_call"]["outputs"]
+        assert "resolved-dependency-review-policy-json" in resolve_outputs
+        assert (
+            "resolved-dependency-review-policy-json"
+            in resolve_wf["jobs"]["resolve-agentic-assets"]["outputs"]
+        )
+        wrapper = _load_yaml(WRAPPER_PATH)
+        resolve_job = wrapper["jobs"][RESOLVE_JOB]
+        assert resolve_job["uses"].endswith("aw-resolve-agentic-assets.yml")
+        gate_env = wrapper["jobs"][GATE_JOB]["steps"][0]["env"]["POLICY_JSON"]
+        assert (
+            "needs.resolve-apm-assets.outputs.resolved-dependency-review-policy-json"
+            in gate_env
+        )
+
+        consumer = tmp_path / "consumer"
+        consumer.mkdir()
+        (consumer / "apm.yml").write_text(
+            """
+x-oblt-aw:
+  version: 1
+  obs:
+    common: {}
+    workflows:
+      dependency-review:
+        policy:
+          max-merge-ready-risk: low-to-moderate
+          require-ready-for-review: true
+""",
+            encoding="utf-8",
+        )
+
+        cli_out = tmp_path / "resolve_github_output"
+        cli_env = {
+            **os.environ,
+            "GITHUB_OUTPUT": str(cli_out),
+            "WORKFLOW_ID": WORKFLOW_ID,
+            "ORG_KEY": ORG_KEY,
+            "REPO_ROOT": str(consumer),
+            "CONTROL_PLANE_CONFIG_DIR": str(_root / "config"),
+            "WORKFLOW_BASENAME": WRAPPER_BASENAME,
+            "PLATFORM_ADDITIONAL_INSTRUCTIONS": "",
+            "PLATFORM_INPUTS_JSON": "{}",
+        }
+        completed = subprocess.run(
+            [sys.executable, str(_root / "scripts" / "resolve_agentic_assets_cli.py")],
+            check=False,
+            capture_output=True,
+            text=True,
+            env=cli_env,
+            cwd=str(_root / "scripts"),
+        )
+        assert completed.returncode == 0, (
+            f"resolve CLI failed: stdout={completed.stdout!r} stderr={completed.stderr!r}"
+        )
+        outputs: dict[str, str] = {}
+        for line in cli_out.read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.startswith("resolved-additional-instructions"):
+                key, value = line.split("=", 1)
+                outputs[key] = value
+        policy_json = outputs.get("resolved-dependency-review-policy-json", "")
+        assert policy_json, "CLI must emit resolved-dependency-review-policy-json"
+        policy = json.loads(policy_json)
+        assert policy["require-ready-for-review"] is True
+
+        script = wrapper["jobs"][GATE_JOB]["steps"][0]["run"]
+        for is_draft, expected in (("true", "false"), ("false", "true")):
+            gate_out = tmp_path / f"gate_out_{is_draft}"
+            gate_run = subprocess.run(
+                ["bash", "-c", script],
+                check=False,
+                capture_output=True,
+                text=True,
+                env={
+                    **os.environ,
+                    "POLICY_JSON": policy_json,
+                    "IS_DRAFT": is_draft,
+                    "GITHUB_OUTPUT": str(gate_out),
+                },
+            )
+            assert gate_run.returncode == 0, (
+                f"gate failed draft={is_draft}: "
+                f"stdout={gate_run.stdout!r} stderr={gate_run.stderr!r}"
+            )
+            assert f"proceed={expected}" in gate_out.read_text(encoding="utf-8")
+
+    def test_obs_orchestrator_and_client_allow_ready_for_review(self) -> None:
+        orch = _load_yaml(_root / ".github" / "workflows" / OBS_ORCHESTRATOR)
+        cond = orch["jobs"]["dependency-review"]["if"]
+        assert "ready_for_review" in cond
+        client = _load_yaml(OBS_PR_CLIENT_TEMPLATE)
+        types = _workflow_on_block(client)["pull_request"]["types"]
+        assert "ready_for_review" in types
+        # Automerge stays on labeled/open/sync/reopen only (no ready_for_review).
+        automerge_if = orch["jobs"]["automerge"]["if"]
+        assert "ready_for_review" not in automerge_if
+
 
 class TestDependencyReviewResolveFixtures:
     """Resolve against frozen consumer fixtures (no live model / tokens)."""
@@ -188,8 +385,10 @@ class TestDependencyReviewResolveFixtures:
             "DR_CONSUMER_INLINE_MARKER"
         )
         assert resolved["dependency_review_policy"] == {
-            "max-merge-ready-risk": "low-to-moderate"
+            "max-merge-ready-risk": "low-to-moderate",
+            "require-ready-for-review": False,
         }
+        assert "**require-ready-for-review**: `false`" in text
 
         layers = resolved["instruction_layers"]
         assert layers["org-key"] == expected_layers["org-key"]
@@ -214,8 +413,10 @@ class TestDependencyReviewResolveFixtures:
         text = resolved["additional_instructions"]
         assert "Effective Dependency Review Policy" in text
         assert "**max-merge-ready-risk**: `low-to-moderate`" in text
+        assert "**require-ready-for-review**: `false`" in text
         assert resolved["dependency_review_policy"] == {
-            "max-merge-ready-risk": "low-to-moderate"
+            "max-merge-ready-risk": "low-to-moderate",
+            "require-ready-for-review": False,
         }
         by_name = {
             layer["layer"]: layer for layer in resolved["instruction_layers"]["layers"]

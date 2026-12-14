@@ -44,7 +44,8 @@ Dependency Review runs when **all** of these are true:
 
 | Condition | Detail |
 |-----------|--------|
-| Event | `pull_request` with action `opened`, `synchronize`, or `reopened` |
+| Event | `pull_request` with action `opened`, `synchronize`, `reopened`, or `ready_for_review` |
+| Draft gate | Optional APM `require-ready-for-review: true` skips the agent while the PR is still a draft (default `false` keeps drafts eligible) |
 | Author | PR author login is in [`config/obs/allowed_pr_authors.json`](https://github.com/elastic/oblt-aw/blob/main/config/obs/allowed_pr_authors.json) (for example `dependabot[bot]`, `renovate[bot]`, Elastic Renovate / Vault bots, `github-actions[bot]`, `mergify[bot]`) |
 | Gate | Control Plane dashboard has `obs:dependency-review` enabled (`enabled-workflows` includes that id) |
 
