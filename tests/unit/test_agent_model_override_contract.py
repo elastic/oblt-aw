@@ -26,6 +26,7 @@ _WORKFLOWS = _ROOT / ".github" / "workflows"
 
 # In-repo agents that expose APM-overridable model selection (#2415).
 _AGENT_BASENAMES = (
+    "gh-aw-agent-suggestions",
     "gh-aw-autoapprove",
     "gh-aw-create-pr-from-issue",
     "gh-aw-dependency-review",

@@ -25,6 +25,7 @@ Shared framework jobs use **kebab-case, action-oriented** ids with domain contex
 
 - [Agentic maintenance](agentics-maintenance.md)
 - [Agent suggestions](obs-aw-agent-suggestions.md)
+- [Agent suggestions source](gh-aw-agent-suggestions.md)
 - [Allow-list loader](load-allowed-authors.md)
 - [APM CLI version sync](aw-sync-apm-version.md)
 - [Autodoc](obs-aw-autodoc.md)

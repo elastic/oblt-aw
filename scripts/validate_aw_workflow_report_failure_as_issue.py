@@ -34,6 +34,7 @@ from validate_aw_workflow_prelude import list_subject_workflows, route_pattern
 LOCKS_WITHOUT_REPORT_FAILURE_INPUT: frozenset[str] = frozenset(
     {
         # In-repo locks: failure reporting baked via obs-defaults; no caller input.
+        "gh-aw-agent-suggestions.lock.yml",
         "gh-aw-autoapprove.lock.yml",
         "gh-aw-create-pr-from-issue.lock.yml",
         "gh-aw-dependency-review.lock.yml",

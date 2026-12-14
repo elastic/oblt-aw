@@ -100,6 +100,7 @@ toc:
       - hidden: ./e2e-repo-scheduled.md
       - hidden: ./e2e-trigger-obs-aw-schedule.md
       - hidden: ./get-enabled-workflows.md
+      - hidden: ./gh-aw-agent-suggestions.md
       - hidden: ./gh-aw-autoapprove.md
       - hidden: ./gh-aw-create-pr-from-issue.md
       - hidden: ./gh-aw-dependency-review.md
