@@ -65,8 +65,10 @@ class TestResolveControlPlanePin:
     def test_production_uses_tags_current_when_sha_set(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(cwp, "published_moving_tag_exists", lambda tag: True)
         sha = "b" * 40
+        monkeypatch.setattr(
+            cwp, "remote_tag_commit_sha", lambda tag, remote="origin": sha
+        )
         assert (
             cwp.resolve_control_plane_pin(
                 PIN_CLASS_PRODUCTION, _pointers(sha=sha, tag="v0")
@@ -77,11 +79,37 @@ class TestResolveControlPlanePin:
     def test_production_fails_when_sha_set_and_tag_unpublished(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(cwp, "published_moving_tag_exists", lambda tag: False)
+        monkeypatch.setattr(
+            cwp, "remote_tag_commit_sha", lambda tag, remote="origin": None
+        )
         with pytest.raises(SystemExit, match="not published"):
             cwp.resolve_control_plane_pin(
                 PIN_CLASS_PRODUCTION, _pointers(sha="c" * 40, tag="v0")
             )
+
+    def test_production_fails_when_tag_commit_differs_from_pointer(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            cwp, "remote_tag_commit_sha", lambda tag, remote="origin": "d" * 40
+        )
+        with pytest.raises(SystemExit, match="until the moving tag matches"):
+            cwp.resolve_control_plane_pin(
+                PIN_CLASS_PRODUCTION, _pointers(sha="c" * 40, tag="v0")
+            )
+
+    def test_production_tag_matches_pointer_reports_mismatch(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            cwp, "remote_tag_commit_sha", lambda tag, remote="origin": "e" * 40
+        )
+        ok, detail = cwp.production_tag_matches_pointer(
+            _pointers(sha="f" * 40, tag="v0")
+        )
+        assert ok is False
+        assert "e" * 40 in detail
+        assert "f" * 40 in detail
 
     def test_unknown_pin_class_fails(self) -> None:
         with pytest.raises(SystemExit, match="Unknown pin-class"):

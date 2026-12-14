@@ -217,6 +217,23 @@ class TestProductionInstallGate:
         assert allowed is True
         assert "pointers" in reason or "active-repositories" in reason
 
+    def test_production_install_skips_when_tag_mismatches_pointer(self) -> None:
+        allowed, reason = bto.production_install_allowed(
+            force=True,
+            changed_paths=["config/obs/active-repositories.json"],
+            pin_sha="a" * 40,
+            moving_tag_matches_pointer=False,
+            moving_tag_mismatch_detail=(
+                "remote v0 is "
+                + "b" * 40
+                + ", pointers.current is "
+                + "a" * 40
+                + "; skip production installs until the moving tag matches"
+            ),
+        )
+        assert allowed is False
+        assert "until the moving tag matches" in reason
+
 
 class TestHasRelevantGitChanges:
     def test_detects_non_empty_git_diff(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -529,7 +546,6 @@ class TestMain:
     def test_production_pin_uses_moving_tag_when_current_sha_set(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
     ) -> None:
-        monkeypatch.setattr(cwp, "published_moving_tag_exists", lambda tag: True)
         output_file = self._setup_env(
             monkeypatch,
             tmp_path,
@@ -541,6 +557,9 @@ class TestMain:
             },
         )
         pin_sha = "a" * 40
+        monkeypatch.setattr(
+            cwp, "remote_tag_commit_sha", lambda tag, remote="origin": pin_sha
+        )
         pointers = json.loads(
             (tmp_path / "config" / "release-pointers.json").read_text(encoding="utf-8")
         )
@@ -583,7 +602,6 @@ class TestMain:
     def test_template_only_change_skips_production_when_pin_set(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
     ) -> None:
-        monkeypatch.setattr(cwp, "published_moving_tag_exists", lambda tag: True)
         output_file = self._setup_env(
             monkeypatch,
             tmp_path,
@@ -596,6 +614,9 @@ class TestMain:
             },
         )
         pin_sha = "b" * 40
+        monkeypatch.setattr(
+            cwp, "remote_tag_commit_sha", lambda tag, remote="origin": pin_sha
+        )
         pointers = json.loads(
             (tmp_path / "config" / "release-pointers.json").read_text(encoding="utf-8")
         )
@@ -646,7 +667,6 @@ class TestMain:
     def test_pointers_change_allows_production_pin_templates(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
     ) -> None:
-        monkeypatch.setattr(cwp, "published_moving_tag_exists", lambda tag: True)
         output_file = self._setup_env(
             monkeypatch,
             tmp_path,
@@ -659,6 +679,9 @@ class TestMain:
             },
         )
         pin_sha = "c" * 40
+        monkeypatch.setattr(
+            cwp, "remote_tag_commit_sha", lambda tag, remote="origin": pin_sha
+        )
         pointers = json.loads(
             (tmp_path / "config" / "release-pointers.json").read_text(encoding="utf-8")
         )
@@ -1130,8 +1153,10 @@ class TestMain:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
     ) -> None:
         """Dev→prod after unpromoted rename must remove tip filenames."""
-        monkeypatch.setattr(cwp, "published_moving_tag_exists", lambda tag: True)
         pin_sha = "d" * 40
+        monkeypatch.setattr(
+            cwp, "remote_tag_commit_sha", lambda tag, remote="origin": pin_sha
+        )
         output_file = self._setup_env(
             monkeypatch,
             tmp_path,
@@ -1211,8 +1236,10 @@ class TestMain:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
     ) -> None:
         """Remove ops for former production repos walk the pin SHA inventory."""
-        monkeypatch.setattr(cwp, "published_moving_tag_exists", lambda tag: True)
         pin_sha = "e" * 40
+        monkeypatch.setattr(
+            cwp, "remote_tag_commit_sha", lambda tag, remote="origin": pin_sha
+        )
         output_file = self._setup_env(
             monkeypatch,
             tmp_path,

@@ -22,7 +22,11 @@ import subprocess
 import sys
 from typing import Any
 
-from client_workflow_pin import load_release_pointers, resolve_control_plane_pin
+from client_workflow_pin import (
+    load_release_pointers,
+    production_tag_matches_pointer,
+    resolve_control_plane_pin,
+)
 from common import (
     CONTROL_PLANE_ORG_KEY_ALIASES,
     PIN_CLASS_DEVELOPMENT,
@@ -317,15 +321,29 @@ def production_install_allowed(
     force: bool,
     changed_paths: list[str],
     pin_sha: str,
+    moving_tag_matches_pointer: bool = True,
+    moving_tag_mismatch_detail: str = "",
 ) -> tuple[bool, str]:
     """
     Decide whether a production install/update may run.
 
     When ``pointers.current.sha`` is set, tip-only template/script redistributes
     are skipped until promote (or an active-repositories / force path).
+
+    When the remote moving tag does not match ``pointers.current.sha`` (promote
+    tags-before-pointers window or failed pointers merge), skip even under
+    ``force`` so consumers never get templates from SHA A under ``@vN`` at B.
     """
     if not pin_sha:
         return True, "production pin uninitialized; use tip templates"
+    if not moving_tag_matches_pointer:
+        return False, (
+            moving_tag_mismatch_detail
+            or (
+                "tags.current commit differs from pointers.current.sha; "
+                "skip production installs until they match"
+            )
+        )
     if force:
         return True, "force distribution"
     kinds = classify_distribute_change_kinds(changed_paths)
@@ -503,10 +521,13 @@ def main() -> int:
             previous_assignments, entrypoint_keys
         )
 
+    tag_matches, tag_match_detail = production_tag_matches_pointer(pointers)
     allow_production, production_gate_reason = production_install_allowed(
         force=force_distribution,
         changed_paths=changed_paths,
         pin_sha=production_template_ref,
+        moving_tag_matches_pointer=tag_matches,
+        moving_tag_mismatch_detail=tag_match_detail,
     )
 
     operations: list[dict[str, object]] = []

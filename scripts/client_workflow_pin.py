@@ -21,7 +21,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -31,6 +30,7 @@ from release_pointers import (
     DEFAULT_POINTERS_PATH,
     load_pointers,
     pointer_sha,
+    remote_tag_commit_sha,
     validate_moving_tag_name,
 )
 
@@ -42,28 +42,47 @@ CONTROL_PLANE_USES_RE = re.compile(
 )
 
 
-def published_moving_tag_exists(tag: str) -> bool:
-    """True when ``refs/tags/<tag>`` exists locally or on ``origin``."""
-    for args in (
-        ["git", "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}"],
-        ["git", "ls-remote", "--exit-code", "origin", f"refs/tags/{tag}"],
-    ):
-        try:
-            completed = subprocess.run(
-                args,
-                check=False,
-                capture_output=True,
-                text=True,
-            )
-        except OSError:
-            continue
-        if completed.returncode == 0:
-            return True
-    return False
+def production_tag_matches_pointer(
+    pointers: dict[str, Any], *, remote: str = "origin"
+) -> tuple[bool, str]:
+    """
+    Whether remote ``tags.current`` points at ``pointers.current.sha``.
+
+    When ``pointers.current.sha`` is empty, returns ``(True, …)`` (tip install
+    path). Otherwise requires the peeled remote tag commit to equal the
+    pointer SHA so promote's tags-before-pointers window cannot ship
+    templates from SHA A under ``uses: @vN`` that already call SHA B.
+    """
+    tags = pointers.get("tags")
+    if not isinstance(tags, dict):
+        raise SystemExit("release-pointers.json tags must be an object")
+    raw_tag = tags.get("current")
+    if not isinstance(raw_tag, str) or not raw_tag.strip():
+        raise SystemExit("release-pointers.json tags.current is required")
+    try:
+        tag = validate_moving_tag_name(raw_tag, role="current")
+        sha = pointer_sha(pointers, "current")
+    except (TypeError, ValueError) as exc:
+        raise SystemExit(str(exc)) from exc
+    if not sha:
+        return True, "production pin uninitialized; tag match not required"
+    remote_sha = remote_tag_commit_sha(tag, remote=remote)
+    if remote_sha is None:
+        return False, (
+            f"production pin {tag!r} is not published on {remote}; refuse "
+            "until tags.current exists"
+        )
+    if remote_sha != sha:
+        return False, (
+            f"remote {tag} is {remote_sha}, pointers.current is {sha}; "
+            "skip production installs until the moving tag matches the "
+            "pointer SHA (tags-before-pointers window or failed pointers merge)"
+        )
+    return True, f"remote {tag} matches pointers.current.sha={sha}"
 
 
 def production_pin_ref(pointers: dict[str, Any]) -> str:
-    """Return ``tags.current`` when the current SHA is set and the tag is published."""
+    """Return ``tags.current`` when the current SHA is set and the tag matches it."""
     tags = pointers.get("tags")
     if not isinstance(tags, dict):
         raise SystemExit("release-pointers.json tags must be an object")
@@ -77,11 +96,9 @@ def production_pin_ref(pointers: dict[str, Any]) -> str:
         raise SystemExit(str(exc)) from exc
     if not sha:
         return DEVELOPMENT_PIN_REF
-    if not published_moving_tag_exists(tag):
-        raise SystemExit(
-            f"production pin {tag!r} is not published; refuse retarget until "
-            "tags.current exists on origin"
-        )
+    matches, detail = production_tag_matches_pointer(pointers)
+    if not matches:
+        raise SystemExit(detail)
     return tag
 
 
