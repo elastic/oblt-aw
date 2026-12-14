@@ -773,32 +773,63 @@ def _expand_js_ascii_shorthands(pattern: str) -> str:
     JavaScript ``RegExp`` treats ``\\w``/``\\d`` as ASCII and ``\\s`` as Unicode
     whitespace (including NBSP). Python ``re.ASCII`` forces all three to ASCII,
     so expand only the word/digit shorthands and search without that flag.
+
+    Expansion is character-class-aware: outside ``[]``, ``\\w`` becomes
+    ``[A-Za-z0-9_]``; inside ``[]``, only the body ``A-Za-z0-9_`` is inserted so
+    ``[\\w-]`` becomes ``[A-Za-z0-9_-]`` (not nested brackets). Inverse
+    shorthands ``\\W``/``\\D`` inside a class are rejected — there is no finite
+    ASCII expansion that matches JS.
     """
     out: list[str] = []
     i = 0
+    in_class = False
     while i < len(pattern):
         char = pattern[i]
         if char == "\\" and i + 1 < len(pattern):
             nxt = pattern[i + 1]
-            if nxt == "w":
-                out.append("[A-Za-z0-9_]")
+            if nxt in "wWdD":
+                if in_class:
+                    if nxt == "w":
+                        out.append("A-Za-z0-9_")
+                    elif nxt == "d":
+                        out.append("0-9")
+                    else:
+                        raise ValueError(
+                            "unsupported \\"
+                            f"{nxt} inside a character class "
+                            "(use an explicit ASCII range for JS/Python parity)"
+                        )
+                elif nxt == "w":
+                    out.append("[A-Za-z0-9_]")
+                elif nxt == "W":
+                    out.append("[^A-Za-z0-9_]")
+                elif nxt == "d":
+                    out.append("[0-9]")
+                else:
+                    out.append("[^0-9]")
                 i += 2
                 continue
-            if nxt == "W":
-                out.append("[^A-Za-z0-9_]")
-                i += 2
-                continue
-            if nxt == "d":
-                out.append("[0-9]")
-                i += 2
-                continue
-            if nxt == "D":
-                out.append("[^0-9]")
-                i += 2
-                continue
+            # Escaped char: do not toggle character-class state.
             out.append(char)
             out.append(nxt)
             i += 2
+            continue
+        if not in_class and char == "[":
+            in_class = True
+            out.append(char)
+            i += 1
+            # ``]`` (optionally after ``^``) as first class body char is literal.
+            if i < len(pattern) and pattern[i] == "^":
+                out.append("^")
+                i += 1
+            if i < len(pattern) and pattern[i] == "]":
+                out.append("]")
+                i += 1
+            continue
+        if in_class and char == "]":
+            in_class = False
+            out.append(char)
+            i += 1
             continue
         out.append(char)
         i += 1

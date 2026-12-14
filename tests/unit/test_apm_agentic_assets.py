@@ -896,6 +896,35 @@ x-oblt-aw:
             == "merge"
         )
 
+    def test_resolve_merge_method_word_shorthand_inside_character_class(
+        self,
+    ) -> None:
+        """``[\\w-]`` must expand to ``[A-Za-z0-9_-]``, not nested brackets."""
+        policy = aaa.normalize_automerge_policy(
+            {
+                "merge-method": {
+                    "default": "squash",
+                    "rules": [
+                        {
+                            "when": {"head-branch": r"^sync/[\w-]+$"},
+                            "method": "merge",
+                        }
+                    ],
+                }
+            }
+        )
+        assert (
+            aaa.resolve_merge_method(
+                policy,
+                base_branch="staging",
+                head_branch="sync/main-into-staging",
+                title="Sync",
+                author_login="bot",
+                label_names=[],
+            )
+            == "merge"
+        )
+
     def test_resolve_dependency_review_policy_from_apm(
         self, repo: pathlib.Path
     ) -> None:
