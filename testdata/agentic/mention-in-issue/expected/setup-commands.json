@@ -1,0 +1,4 @@
+[
+  "export MENTION_FIXTURE=1",
+  "./scripts/mention-fixture-setup.sh"
+]

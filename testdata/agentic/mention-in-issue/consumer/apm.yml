@@ -1,0 +1,20 @@
+# Synthetic consumer apm.yml for mention-in-issue integration tests.
+# Not a production manifest — markers are asserted by pytest.
+x-oblt-aw:
+  version: 1
+  obs:
+    common:
+      setup-commands:
+        - echo "MENTION_COMMON_SETUP_SHOULD_NOT_APPLY"
+      inputs:
+        model: gpt-common-should-not-apply
+        additional-instructions: MENTION_COMMON_INLINE_SHOULD_NOT_APPLY
+    workflows:
+      mention-in-issue:
+        setup-commands:
+          - export MENTION_FIXTURE=1
+          - ./scripts/mention-fixture-setup.sh
+        inputs:
+          model: gpt-test-mention
+          additional-instructions: |
+            MENTION_CONSUMER_INLINE_MARKER
