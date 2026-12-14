@@ -127,6 +127,24 @@ class TestParseVerdictBlock:
         )
         assert parse_verdict_block(body) is None
 
+    def test_rejects_annotated_duplicate_fields(self) -> None:
+        # Trailing annotations must count as key occurrences (not ignored).
+        body = (
+            f"{VERDICT_START}\n"
+            "risk: low\n"
+            "risk: high # auth change\n"
+            "label_eligible: true\n"
+            "label_eligible: false # unavailable diff\n"
+            f"{VERDICT_END}\n"
+        )
+        assert parse_verdict_block(body) is None
+
+    def test_rejects_single_annotated_value(self) -> None:
+        body = (
+            f"{VERDICT_START}\nrisk: low # note\nlabel_eligible: true\n{VERDICT_END}\n"
+        )
+        assert parse_verdict_block(body) is None
+
     def test_rejects_conflicting_complete_blocks(self) -> None:
         body = (
             f"{VERDICT_START}\n"

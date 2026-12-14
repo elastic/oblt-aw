@@ -509,6 +509,18 @@ def test_parse_verdict_comment_rejects_conflicting_blocks() -> None:
     assert harness.parse_verdict_comment(body) is None
 
 
+def test_parse_verdict_comment_rejects_annotated_duplicates() -> None:
+    body = (
+        f"{harness.HIGHEST_DEFAULT_MARKER}\n\n{harness.VERDICT_MARKER}\n"
+        "risk: low\n"
+        "risk: high # auth change\n"
+        "label_eligible: true\n"
+        "label_eligible: false # unavailable diff\n"
+        f"{harness.VERDICT_END_MARKER}\n"
+    )
+    assert harness.parse_verdict_comment(body) is None
+
+
 # --- oracle ---------------------------------------------------------------
 
 

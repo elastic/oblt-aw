@@ -459,15 +459,15 @@ jobs:
               if len(dash) + len(html) != 1:
                   return None
               block = dash[0] if dash else html[0]
-              # Count every key (including invalid values); reject unknowns.
-              risks = re.findall(r"(?im)^risk:\s*(\S+)\s*$", block)
+              # Full line values (not first token only) so annotations fail closed.
+              risks = re.findall(r"(?im)^risk:\s*(.+)\s*$", block)
               eligibles = re.findall(
-                  r"(?im)^label_eligible:\s*(\S+)\s*$", block
+                  r"(?im)^label_eligible:\s*(.+)\s*$", block
               )
               if len(risks) != 1 or len(eligibles) != 1:
                   return None
-              risk = risks[0].lower()
-              eligible = eligibles[0].lower()
+              risk = risks[0].strip().lower()
+              eligible = eligibles[0].strip().lower()
               if risk not in RISK_RANK or eligible not in ("true", "false"):
                   return None
               return {

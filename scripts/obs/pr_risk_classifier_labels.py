@@ -129,14 +129,14 @@ def parse_verdict_block(body: str) -> ParsedVerdict | None:
     if len(dash_blocks) + len(html_blocks) != 1:
         return None
     block = dash_blocks[0] if dash_blocks else html_blocks[0]
-    # Count every key occurrence (including invalid values) — reject unknowns
-    # and duplicates rather than ignoring non-enum lines.
-    risks = re.findall(r"(?im)^risk:\s*(\S+)\s*$", block)
-    eligibles = re.findall(r"(?im)^label_eligible:\s*(\S+)\s*$", block)
+    # Capture each key's full line value (not first token only), so annotated
+    # trails like ``risk: high # note`` count as an occurrence and fail closed.
+    risks = re.findall(r"(?im)^risk:\s*(.+)\s*$", block)
+    eligibles = re.findall(r"(?im)^label_eligible:\s*(.+)\s*$", block)
     if len(risks) != 1 or len(eligibles) != 1:
         return None
-    risk = risks[0].lower()
-    eligible = eligibles[0].lower()
+    risk = risks[0].strip().lower()
+    eligible = eligibles[0].strip().lower()
     if risk not in RISK_RANK or eligible not in ("true", "false"):
         return None
     return ParsedVerdict(

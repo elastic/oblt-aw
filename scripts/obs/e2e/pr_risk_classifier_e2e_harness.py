@@ -597,12 +597,13 @@ def parse_verdict_comment(body: str) -> dict[str, Any] | None:
     if len(blocks) != 1:
         return None
     block = blocks[0]
-    risks = re.findall(r"(?im)^risk:\s*(\S+)\s*$", block)
-    eligibles = re.findall(r"(?im)^label_eligible:\s*(\S+)\s*$", block)
+    # Full line values (not first token only) so annotated trails fail closed.
+    risks = re.findall(r"(?im)^risk:\s*(.+)\s*$", block)
+    eligibles = re.findall(r"(?im)^label_eligible:\s*(.+)\s*$", block)
     if len(risks) != 1 or len(eligibles) != 1:
         return None
-    risk = risks[0].lower()
-    eligible = eligibles[0].lower()
+    risk = risks[0].strip().lower()
+    eligible = eligibles[0].strip().lower()
     if risk not in ("low", "medium", "high") or eligible not in ("true", "false"):
         return None
     return {
