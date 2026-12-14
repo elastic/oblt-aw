@@ -88,3 +88,12 @@ def test_deferred_sparse_checkout_includes_assert_and_discover() -> None:
     assert "scripts/obs/assert_automerge_approved_review.sh" in text
     assert "automerge_ensure_non_author_approve" in text
     assert "automerge_squash_merge_at_sha" in text
+
+
+def test_deferred_discover_enables_fork_opt_in() -> None:
+    jobs = _load_workflow()
+    discover = jobs["discover"]
+    steps = discover.get("steps") or []
+    find = next(s for s in steps if s.get("id") == "find")
+    env = find.get("env") or {}
+    assert env.get("AUTOMERGE_DISCOVER_FORKS") == "1"

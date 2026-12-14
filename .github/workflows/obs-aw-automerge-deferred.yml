@@ -89,6 +89,9 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
           OBLT_AW_ROOT: ${{ github.workspace }}/_oblt-aw
+          # Opt-in: released @v0 deferred still checks out discover from main with
+          # OBLT_AW_ROOT but lacks fork-approve barriers — keep forks off by default.
+          AUTOMERGE_DISCOVER_FORKS: "1"
           ORG_KEY: ${{ inputs.shared-org-key }}
           POLICY_CACHE_DIR: ${{ runner.temp }}/automerge-policy-by-base
         run: |

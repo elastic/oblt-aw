@@ -32,6 +32,10 @@
 #     When unset or the resolver is missing (legacy @v0 sparse fetch of this script
 #     alone), discover falls back to merge-ready-only label filtering and **skips
 #     fork candidates** (cannot safely read forks.mode).
+#   AUTOMERGE_DISCOVER_FORKS — set to 1/true to emit policy-eligible fork
+#     candidates. Default off so released deferred workflows that still checkout
+#     this script from main (with OBLT_AW_ROOT) cannot discover forks before they
+#     gain the schedule approve/custom-instruction barriers.
 #   ORG_KEY — consuming org key for apm.yml resolve (default obs)
 #   AUTOMERGE_DISCOVER_MAX_CANDIDATES (default 100)
 #   GITHUB_RUN_NUMBER — rotates the eligible batch across ticks
@@ -48,6 +52,11 @@ RUN_NUMBER="${GITHUB_RUN_NUMBER:-0}"
 POLICY_CACHE_DIR="${POLICY_CACHE_DIR:-${RUNNER_TEMP:-/tmp}/automerge-policy-by-base}"
 OBLT_AW_ROOT="${OBLT_AW_ROOT:-}"
 TODAY_UTC="${AUTOMERGE_DISCOVER_UTC_WEEKDAY:-$(date -u +%A | tr '[:upper:]' '[:lower:]')}"
+DISCOVER_FORKS_RAW="$(printf '%s' "${AUTOMERGE_DISCOVER_FORKS:-}" | tr '[:upper:]' '[:lower:]')"
+DISCOVER_FORKS=false
+case "${DISCOVER_FORKS_RAW}" in
+  1 | true | yes | on) DISCOVER_FORKS=true ;;
+esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=automerge_armed_lib.sh
@@ -60,6 +69,9 @@ if [[ -z "${OBLT_AW_ROOT}" || ! -f "${OBLT_AW_ROOT}/scripts/resolve_automerge_po
   echo "Discover: OBLT_AW_ROOT/resolver unavailable; using merge-ready-only legacy path (forks skipped)." >&2
 else
   mkdir -p "${POLICY_CACHE_DIR}"
+  if [[ "${DISCOVER_FORKS}" != "true" ]]; then
+    echo "Discover: AUTOMERGE_DISCOVER_FORKS unset/false; fork candidates skipped (armed-only)." >&2
+  fi
 fi
 
 # Resolve normalized automerge policy JSON for a trusted PR base SHA (cached).
@@ -156,6 +168,11 @@ while IFS=$'\t' read -r pr_number head_sha is_draft head_full base_full; do
     if [[ "${LEGACY_MERGE_READY_ONLY}" == "true" ]]; then
       fork_skipped=$((fork_skipped + 1))
       echo "PR #${pr_number}: deferred skip (fork; legacy discover cannot resolve forks.mode)"
+      continue
+    fi
+    if [[ "${DISCOVER_FORKS}" != "true" ]]; then
+      fork_skipped=$((fork_skipped + 1))
+      echo "PR #${pr_number}: deferred skip (fork; AUTOMERGE_DISCOVER_FORKS not enabled)"
       continue
     fi
     kind="fork"

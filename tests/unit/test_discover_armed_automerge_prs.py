@@ -241,6 +241,7 @@ def _run_discover(
     max_candidates: str = "100",
     oblt_root: pathlib.Path | None = None,
     utc_weekday: str | None = None,
+    discover_forks: bool = False,
 ) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
     out_file = tmp_path / f"github_output_{run_number}"
     out_file.write_text("", encoding="utf-8")
@@ -257,6 +258,10 @@ def _run_discover(
         run_env.pop("OBLT_AW_ROOT", None)
     else:
         run_env["OBLT_AW_ROOT"] = str(oblt_root)
+    if discover_forks:
+        run_env["AUTOMERGE_DISCOVER_FORKS"] = "1"
+    else:
+        run_env.pop("AUTOMERGE_DISCOVER_FORKS", None)
     result = subprocess.run(
         ["bash", str(DISCOVER)],
         capture_output=True,
@@ -432,7 +437,9 @@ def test_discover_includes_policy_eligible_fork_prs(tmp_path: pathlib.Path) -> N
     }
     env = _install_fake_gh(tmp_path, pulls=pulls, labels_by_pr=labels, base_by_pr=bases)
     oblt_root = _install_fake_oblt_root(tmp_path)
-    result, outputs = _run_discover(tmp_path, env, oblt_root=oblt_root)
+    result, outputs = _run_discover(
+        tmp_path, env, oblt_root=oblt_root, discover_forks=True
+    )
     assert result.returncode == 0, result.stderr + result.stdout
     candidates = json.loads(outputs["candidates"])
     by_num = {int(c["pr_number"]): c for c in candidates}
@@ -460,11 +467,44 @@ def test_discover_skips_forks_when_policy_disabled(tmp_path: pathlib.Path) -> No
     bases = {30: _DEFAULT_BASE}
     env = _install_fake_gh(tmp_path, pulls=pulls, labels_by_pr=labels, base_by_pr=bases)
     oblt_root = _install_fake_oblt_root(tmp_path)
-    result, outputs = _run_discover(tmp_path, env, oblt_root=oblt_root)
+    result, outputs = _run_discover(
+        tmp_path, env, oblt_root=oblt_root, discover_forks=True
+    )
     assert result.returncode == 0, result.stderr + result.stdout
     assert json.loads(outputs["candidates"]) == []
     assert outputs["has-candidates"] == "false"
     assert "forks.mode is not author-association" in result.stdout
+
+
+def test_discover_skips_forks_when_flag_unset_with_resolver(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Resolver-capable callers without AUTOMERGE_DISCOVER_FORKS stay armed-only."""
+    pulls = [
+        {
+            "number": 50,
+            "draft": False,
+            "head": {
+                "sha": _sha_for_pr(50),
+                "repo": {"full_name": "contributor/repo"},
+            },
+            "base": {"repo": {"full_name": "owner/repo"}},
+        },
+        {"number": 51, "head": {"sha": _sha_for_pr(51)}},
+    ]
+    labels = {50: [_MERGE_READY], 51: [_MERGE_READY]}
+    bases = {50: _FORKS_BASE, 51: _DEFAULT_BASE}
+    env = _install_fake_gh(tmp_path, pulls=pulls, labels_by_pr=labels, base_by_pr=bases)
+    oblt_root = _install_fake_oblt_root(tmp_path)
+    result, outputs = _run_discover(
+        tmp_path, env, oblt_root=oblt_root, discover_forks=False
+    )
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "AUTOMERGE_DISCOVER_FORKS unset/false" in result.stderr
+    assert "AUTOMERGE_DISCOVER_FORKS not enabled" in result.stdout
+    candidates = json.loads(outputs["candidates"])
+    assert [c["pr_number"] for c in candidates] == ["51"]
+    assert candidates[0]["kind"] == "armed"
 
 
 def test_discover_legacy_skips_forks(tmp_path: pathlib.Path) -> None:
