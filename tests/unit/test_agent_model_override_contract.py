@@ -32,6 +32,7 @@ _AGENT_BASENAMES = (
     "gh-aw-dependency-review",
     "gh-aw-docs-patrol",
     "gh-aw-estc-pr-buildkite-detective",
+    "gh-aw-issue-fixer-unrestricted",
     "gh-aw-issue-triage",
     "gh-aw-log-searching-agent",
     "gh-aw-mention-in-issue",
