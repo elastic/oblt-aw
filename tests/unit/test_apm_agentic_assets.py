@@ -1190,3 +1190,99 @@ x-oblt-aw:
         known = aaa.load_registry_workflow_ids(config, "obs")
         assert "pr-risk-classifier" in known
         aaa.validate_workflow_id("pr-risk-classifier", "obs", config_dir=config)
+
+
+class TestConsumerHasCustomApproveInstructions:
+    def test_false_when_no_manifest(self, repo: pathlib.Path) -> None:
+        assert (
+            aaa.consumer_has_custom_approve_instructions(
+                repo_root=repo,
+                workflow_id="automerge",
+                org_key="obs",
+                workflow_basename="obs-aw-automerge.yml",
+            )
+            is False
+        )
+
+    def test_false_when_setup_commands_file_only(self, repo: pathlib.Path) -> None:
+        (repo / "apm.yml").write_text(
+            """
+x-oblt-aw:
+  version: 1
+  obs:
+    common: {}
+    workflows:
+      automerge:
+        setup-commands-file: scripts/missing-setup.txt
+""",
+            encoding="utf-8",
+        )
+        assert (
+            aaa.consumer_has_custom_approve_instructions(
+                repo_root=repo,
+                workflow_id="automerge",
+                org_key="obs",
+                workflow_basename="obs-aw-automerge.yml",
+            )
+            is False
+        )
+        with pytest.raises(FileNotFoundError, match="missing-setup"):
+            aaa.resolve_apm_assets(
+                repo_root=repo,
+                workflow_id="automerge",
+                org_key="obs",
+                workflow_basename="obs-aw-automerge.yml",
+            )
+
+    def test_true_for_inline_additional_instructions(self, repo: pathlib.Path) -> None:
+        (repo / "apm.yml").write_text(
+            """
+x-oblt-aw:
+  version: 1
+  obs:
+    common: {}
+    workflows:
+      automerge:
+        inputs:
+          additional-instructions: |
+            do not approve majors
+""",
+            encoding="utf-8",
+        )
+        assert (
+            aaa.consumer_has_custom_approve_instructions(
+                repo_root=repo,
+                workflow_id="automerge",
+                org_key="obs",
+                workflow_basename="obs-aw-automerge.yml",
+            )
+            is True
+        )
+
+    def test_true_for_fragment_ids_without_reading_files(
+        self, repo: pathlib.Path
+    ) -> None:
+        (repo / "apm.yml").write_text(
+            """
+x-oblt-aw:
+  version: 1
+  obs:
+    common: {}
+    fragments:
+      policy: docs/missing-policy.md
+    workflows:
+      automerge:
+        additional-instructions-fragments:
+          - policy
+""",
+            encoding="utf-8",
+        )
+        assert (
+            aaa.consumer_has_custom_approve_instructions(
+                repo_root=repo,
+                workflow_id="automerge",
+                org_key="obs",
+                workflow_basename="obs-aw-automerge.yml",
+            )
+            is True
+        )

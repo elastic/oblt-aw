@@ -206,7 +206,7 @@ module.exports.run = async function run({
     prNumber
   );
 
-  // Re-read after listing so the file set is bound to a stable tip SHA.
+  // Re-read after listing so the file set is bound to a stable tip and base.
   const { data: prAfter } = await github.rest.pulls.get({
     owner,
     repo,
@@ -214,6 +214,8 @@ module.exports.run = async function run({
   });
   const headAfter =
     typeof prAfter.head?.sha === 'string' ? prAfter.head.sha.trim() : '';
+  const baseAfter =
+    typeof prAfter.base?.sha === 'string' ? prAfter.base.sha.trim() : '';
   if (!headBefore || headAfter !== headBefore) {
     core.info(
       `PR #${prNumber}: head moved during collection ` +
@@ -221,9 +223,22 @@ module.exports.run = async function run({
     );
     return deny();
   }
+  if (!baseBefore || baseAfter !== baseBefore) {
+    core.info(
+      `PR #${prNumber}: base moved during collection ` +
+        `(${baseBefore || '(empty)'} → ${baseAfter || '(empty)'}); denying.`
+    );
+    return deny();
+  }
   if (wantHead && headAfter !== wantHead) {
     core.info(
       `PR #${prNumber}: collection head drifted from expected ${wantHead}; denying.`
+    );
+    return deny();
+  }
+  if (wantBase && baseAfter !== wantBase) {
+    core.info(
+      `PR #${prNumber}: collection base drifted from expected ${wantBase}; denying.`
     );
     return deny();
   }

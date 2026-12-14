@@ -42,6 +42,7 @@ function makeGithub({
   changedFiles = 1,
   files = [{ filename: 'README.md' }],
   headAfter,
+  baseAfter,
 }) {
   let getCount = 0;
   /** @type {any} */
@@ -52,11 +53,13 @@ function makeGithub({
         get: async () => {
           getCount += 1;
           const sha = getCount === 1 ? headSha : headAfter || headSha;
+          const base =
+            getCount === 1 ? baseSha : baseAfter || baseSha;
           return {
             data: {
               changed_files: changedFiles,
               head: { sha },
-              base: { sha: baseSha },
+              base: { sha: base },
             },
           };
         },
@@ -141,6 +144,33 @@ test('checkAutomergeDependencyCollection denies when head moves during listing',
   assert.equal(result.allowed, false);
   assert.equal(result.validatedHeadSha, '');
   assert.match(core.infos.join('\n'), /head moved during collection/);
+});
+
+test('checkAutomergeDependencyCollection denies when base moves during listing', async () => {
+  const head = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  const base = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+  const baseMoved = 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+  const github = makeGithub({
+    headSha: head,
+    baseSha: base,
+    baseAfter: baseMoved,
+    files: [{ filename: 'README.md' }],
+  });
+  const core = makeCore();
+  const result = await run({
+    github,
+    context: { repo: { owner: 'elastic', repo: 'demo' } },
+    prNumber: 4,
+    core,
+    enabledWorkflowsJson: ENABLED_WORKFLOWS_JSON,
+    orgKey: 'obs',
+    policyJson,
+    expectedHeadSha: head,
+    expectedBaseSha: base,
+  });
+  assert.equal(result.allowed, false);
+  assert.equal(result.validatedHeadSha, '');
+  assert.match(core.infos.join('\n'), /base moved during collection/);
 });
 
 test('checkAutomergeDependencyCollection returns validatedHeadSha when allowed', async () => {

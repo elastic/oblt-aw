@@ -587,6 +587,68 @@ def resolve_apm_assets(
     return result
 
 
+def consumer_has_custom_approve_instructions(
+    *,
+    repo_root: Path,
+    workflow_id: str,
+    org_key: str,
+    workflow_basename: str = "",
+    config_dir: Path | None = None,
+) -> bool:
+    """
+    Return True when consumer ``apm.yml`` configures custom autoapprove text.
+
+    Inspects only fragment ids and ``additional-instructions`` / ``-file`` input
+    keys. Does not materialize setup commands, fragment file bodies, or other
+    file-backed inputs — so a ``setup-commands-file`` reference cannot raise
+    ``FileNotFoundError`` when the caller only needs this gate.
+    """
+    validate_workflow_id(workflow_id, org_key, config_dir=config_dir)
+    manifest, manifest_present = load_apm_manifest(repo_root)
+    if not manifest_present or manifest is None:
+        return False
+
+    extension = manifest.get(OBLT_AW_EXTENSION_KEY)
+    if extension is None:
+        return False
+    if not isinstance(extension, dict):
+        raise TypeError(f"{OBLT_AW_EXTENSION_KEY} must be a mapping")
+
+    org_extension = extract_org_extension(extension, org_key)
+    if org_extension is None:
+        return False
+
+    block, _asset_source = select_asset_block(
+        org_extension,
+        workflow_id,
+        org_key=org_key,
+        workflow_basename=workflow_basename,
+    )
+    if not block:
+        return False
+
+    fragment_ids = _normalize_fragment_id_list(
+        block.get("additional-instructions-fragments"),
+        field="additional-instructions-fragments",
+    )
+    if fragment_ids:
+        return True
+
+    raw_inputs = block.get("inputs")
+    if raw_inputs is None:
+        return False
+    if not isinstance(raw_inputs, dict):
+        raise TypeError("inputs must be a mapping of workflow input names to values")
+
+    inline = raw_inputs.get("additional-instructions")
+    if isinstance(inline, str) and inline.strip():
+        return True
+
+    file_key = f"additional-instructions{FILE_INPUT_SUFFIX}"
+    file_ref = raw_inputs.get(file_key)
+    return bool(isinstance(file_ref, str) and file_ref.strip())
+
+
 MERGE_READY_LABEL = "oblt-aw/ai/merge-ready"
 DEFAULT_TRUSTED_LABEL_ACTOR = "elastic-vault-github-plugin-prod[bot]"
 AUTOMERGE_WORKFLOW_ID = "automerge"

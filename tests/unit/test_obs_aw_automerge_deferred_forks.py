@@ -49,9 +49,8 @@ def test_deferred_fail_closed_on_consumer_custom_approve_instructions() -> None:
     steps = merge.get("steps") or []
     gate = next(s for s in steps if s.get("id") == "fork-approve-instructions")
     run = gate.get("run") or ""
-    assert "resolve_apm_assets" in run
-    assert "consumer-fragments" in run
-    assert "consumer-inline" in run
+    assert "consumer_has_custom_approve_instructions" in run
+    assert "resolve_apm_assets" not in run
 
 
 def test_deferred_gates_bind_collection_to_matrix_head() -> None:
