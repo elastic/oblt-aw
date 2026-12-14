@@ -2,12 +2,15 @@
 Integration checks for obs:duplicate-issue-detector.
 
 Proves wrapper ↔ aw-resolve-agentic-assets ↔ lock input wiring, including the
-APM model override mapping and default fallback. Does not invoke a live model.
+APM model override mapping and default fallback, and that obs-defaults failure
+suppression is baked into the compiled lock. Does not invoke a live model.
 """
 
 from __future__ import annotations
 
+import json
 import pathlib
+from typing import Any
 
 import yaml
 
@@ -16,8 +19,10 @@ _WORKFLOWS = _root / ".github" / "workflows"
 
 WRAPPER_BASENAME = "obs-aw-duplicate-issue-detector.yml"
 LOCK_BASENAME = "gh-aw-duplicate-issue-detector.lock.yml"
+SOURCE_BASENAME = "gh-aw-duplicate-issue-detector.md"
 WRAPPER_PATH = _WORKFLOWS / WRAPPER_BASENAME
 LOCK_PATH = _WORKFLOWS / LOCK_BASENAME
+SOURCE_PATH = _WORKFLOWS / SOURCE_BASENAME
 RESOLVE_JOB = "resolve-apm-assets"
 AGENT_JOB = "duplicate-issue-detector"
 
@@ -53,6 +58,30 @@ def _lock_workflow_call_inputs(lock: dict) -> dict:
     inputs = workflow_call.get("inputs") or {}
     assert isinstance(inputs, dict), f"{LOCK_BASENAME}: missing workflow_call.inputs"
     return inputs
+
+
+def _frontmatter(md_text: str) -> dict[str, Any]:
+    parts = md_text.split("---", 2)
+    assert len(parts) >= 3, "workflow markdown missing YAML frontmatter"
+    data = yaml.safe_load(parts[1])
+    assert isinstance(data, dict), "frontmatter must be a mapping"
+    return data
+
+
+def _first_safe_outputs_config(lock_text: str) -> dict[str, Any]:
+    """Parse the first GH_AW_SAFE_OUTPUTS_CONFIG double-quoted JSON scalar."""
+    for line in lock_text.splitlines():
+        if not line.strip().startswith("GH_AW_SAFE_OUTPUTS_CONFIG:"):
+            continue
+        _, _, rest = line.partition(":")
+        rest = rest.strip()
+        assert rest.startswith('"') and rest.endswith('"'), (
+            f"{LOCK_BASENAME}: GH_AW_SAFE_OUTPUTS_CONFIG must be a double-quoted scalar"
+        )
+        cfg = json.loads(rest[1:-1].encode("utf-8").decode("unicode_escape"))
+        assert isinstance(cfg, dict)
+        return cfg
+    raise AssertionError(f"{LOCK_BASENAME}: missing GH_AW_SAFE_OUTPUTS_CONFIG")
 
 
 def test_resolve_job_targets_wrapper_basename() -> None:
@@ -109,4 +138,45 @@ def test_agent_job_passes_resolve_outputs_to_lock_inputs() -> None:
     permissions = agent.get("permissions") or {}
     assert permissions.get("id-token") == "write", (
         f"{AGENT_JOB} must grant id-token: write for create-token / OIDC"
+    )
+
+
+def test_source_imports_obs_defaults_without_bare_noop_override() -> None:
+    frontmatter = _frontmatter(SOURCE_PATH.read_text(encoding="utf-8"))
+    imports = frontmatter.get("imports") or []
+    assert "gh-aw-fragments/obs-defaults.md" in imports, (
+        f"{SOURCE_BASENAME} must import obs-defaults for failure suppression"
+    )
+    safe_outputs = frontmatter.get("safe-outputs") or {}
+    assert "noop" not in safe_outputs, (
+        f"{SOURCE_BASENAME} must not declare bare noop: "
+        "(that overrides obs-defaults and restores report-as-issue: true)"
+    )
+
+
+def test_lock_bakes_obs_defaults_failure_and_agent_success_policy() -> None:
+    lock_text = LOCK_PATH.read_text(encoding="utf-8")
+    cfg = _first_safe_outputs_config(lock_text)
+
+    assert "create_issue" not in cfg, (
+        f"{LOCK_BASENAME}: must not open tracking issues via create_issue"
+    )
+    noop = cfg.get("noop") or {}
+    assert noop.get("report-as-issue") == "false", (
+        f"{LOCK_BASENAME}: noop must not report as issue (obs-defaults)"
+    )
+    for key in ("report_incomplete", "report_missing_data", "report_missing_tool"):
+        assert key in cfg, f"{LOCK_BASENAME}: missing failure signal tool {key!r}"
+        tool = cfg[key]
+        assert isinstance(tool, dict)
+        assert tool.get("create-issue") not in {True, "true", "1"}, (
+            f"{LOCK_BASENAME}: {key} must not create issues"
+        )
+        assert tool.get("report-as-issue") not in {True, "true", "1"}, (
+            f"{LOCK_BASENAME}: {key} must not report as issue"
+        )
+
+    assert "require-agent-success` is on" in lock_text, (
+        f"{LOCK_BASENAME}: compiled prompt must keep the agent-success gate "
+        "from obs-defaults so comments are blocked when the agent job fails"
     )
