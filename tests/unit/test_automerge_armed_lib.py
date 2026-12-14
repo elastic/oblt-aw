@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import shlex
@@ -974,3 +975,145 @@ def test_squash_merge_at_sha_accepts_trusted_reapply_across_timeline_pages(
     result = _bash_merge(_squash(), env=env)
     assert result.returncode == 0, result.stderr
     assert "MERGE_RESULT=merged" in result.stdout
+
+
+_AUTHOR = "pr-author[bot]"
+_APPROVER = "elastic-vault-github-plugin-prod[bot]"
+
+
+def _ensure_approve_call(*, sha: str = _VALID_SHA) -> str:
+    return (
+        f"automerge_ensure_non_author_approve owner/repo 42 "
+        f"{shlex.quote(_AUTHOR)} {sha}"
+    )
+
+
+def _ensure_review(
+    *,
+    state: str,
+    login: str,
+    commit_id: str = _VALID_SHA,
+    review_id: int = 1,
+) -> dict:
+    return {
+        "id": review_id,
+        "state": state,
+        "user": {"login": login},
+        "commit_id": commit_id,
+    }
+
+
+def _fake_gh_ensure_approve_script(
+    *,
+    reviews_json: str,
+    post_log: pathlib.Path,
+    list_exit: int = 0,
+    post_exit: int = 0,
+) -> str:
+    """Stub gh for ensure_non_author_approve list + optional POST."""
+    return f"""\
+    #!/usr/bin/env bash
+    set -euo pipefail
+    args=("$@")
+    joined="${{args[*]}}"
+    if [[ "${{1:-}}" == "api" && "${{joined}}" == *"--paginate"* && "${{joined}}" == *"/reviews"* && "${{joined}}" != *"--method"* ]]; then
+      if [[ {list_exit} -ne 0 ]]; then
+        echo "list reviews failed" >&2
+        exit {list_exit}
+      fi
+      printf '%s\\n' {shlex.quote(reviews_json)}
+      exit 0
+    fi
+    if [[ "${{1:-}}" == "api" && "${{joined}}" == *"--method POST"* && "${{joined}}" == *"/reviews"* ]]; then
+      printf '%s\\n' "${{joined}}" >> {shlex.quote(str(post_log))}
+      if [[ {post_exit} -ne 0 ]]; then
+        echo "post review failed" >&2
+        exit {post_exit}
+      fi
+      echo '{{"id": 1, "state": "APPROVED"}}'
+      exit 0
+    fi
+    echo "unexpected gh args: $*" >&2
+    exit 99
+    """
+
+
+def test_ensure_non_author_approve_posts_when_missing(
+    tmp_path: pathlib.Path,
+) -> None:
+    post_log = tmp_path / "post.log"
+    reviews = json.dumps([_ensure_review(state="COMMENTED", login=_APPROVER)])
+    env = _install_fake_gh(
+        tmp_path,
+        _fake_gh_ensure_approve_script(reviews_json=reviews, post_log=post_log),
+    )
+    result = _bash_merge(_ensure_approve_call(), env=env)
+    assert result.returncode == 0, result.stderr
+    assert "submitted APPROVE" in result.stdout
+    logged = post_log.read_text(encoding="utf-8")
+    assert "event=APPROVE" in logged
+    assert f"commit_id={_VALID_SHA}" in logged
+
+
+def test_ensure_non_author_approve_skips_post_when_present(
+    tmp_path: pathlib.Path,
+) -> None:
+    post_log = tmp_path / "post.log"
+    reviews = json.dumps([_ensure_review(state="APPROVED", login=_APPROVER)])
+    env = _install_fake_gh(
+        tmp_path,
+        _fake_gh_ensure_approve_script(reviews_json=reviews, post_log=post_log),
+    )
+    result = _bash_merge(_ensure_approve_call(), env=env)
+    assert result.returncode == 0, result.stderr
+    assert "already present" in result.stdout
+    assert not post_log.exists()
+
+
+def test_ensure_non_author_approve_fails_on_list_error(
+    tmp_path: pathlib.Path,
+) -> None:
+    post_log = tmp_path / "post.log"
+    env = _install_fake_gh(
+        tmp_path,
+        _fake_gh_ensure_approve_script(
+            reviews_json="[]", post_log=post_log, list_exit=1
+        ),
+    )
+    result = _bash_merge(_ensure_approve_call(), env=env)
+    assert result.returncode == 1, result.stdout
+    assert "Failed to list reviews" in result.stderr
+    assert not post_log.exists()
+
+
+def test_ensure_non_author_approve_fails_on_post_error(
+    tmp_path: pathlib.Path,
+) -> None:
+    post_log = tmp_path / "post.log"
+    reviews = json.dumps([])
+    env = _install_fake_gh(
+        tmp_path,
+        _fake_gh_ensure_approve_script(
+            reviews_json=reviews, post_log=post_log, post_exit=1
+        ),
+    )
+    result = _bash_merge(_ensure_approve_call(), env=env)
+    assert result.returncode == 1, result.stdout
+    assert "failed to submit APPROVE" in result.stderr
+    logged = post_log.read_text(encoding="utf-8")
+    assert "event=APPROVE" in logged
+    assert f"commit_id={_VALID_SHA}" in logged
+
+
+def test_ensure_non_author_approve_rejects_invalid_sha(
+    tmp_path: pathlib.Path,
+) -> None:
+    post_log = tmp_path / "post.log"
+    env = _install_fake_gh(
+        tmp_path,
+        _fake_gh_ensure_approve_script(reviews_json="[]", post_log=post_log),
+    )
+    result = _bash_merge(_ensure_approve_call(sha="not-a-sha"), env=env)
+    assert result.returncode == 1
+    assert "40-hex" in result.stderr
+    assert not post_log.exists()
