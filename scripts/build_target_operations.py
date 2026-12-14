@@ -616,6 +616,14 @@ def main() -> int:
             template_ref=previous_ref,
             require_ref=previous_require_ref,
         )
+        # Removals only delete files; they never rewrite uses:. Skip resolving a
+        # production pin so a tags-before-pointers mismatch cannot SystemExit
+        # the whole prepare step (blocking unrelated development installs).
+        remove_pin = (
+            resolve_control_plane_pin(previous_pin, pointers)
+            if previous_pin != PIN_CLASS_PRODUCTION
+            else ""
+        )
         operations.append(
             {
                 "repository": repo,
@@ -623,7 +631,7 @@ def main() -> int:
                 "files": files,
                 "workflow-token-policy": token_policies.get(repo, ""),
                 "pin-class": previous_pin,
-                "control-plane-pin": resolve_control_plane_pin(previous_pin, pointers),
+                "control-plane-pin": remove_pin,
                 "template-ref": previous_ref,
                 "pr-actions-detective-workflows": [],
             }
