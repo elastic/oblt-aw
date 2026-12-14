@@ -33,6 +33,41 @@ mod = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(mod)
 
 
+def test_is_github_auth_error_text_detects_403() -> None:
+    assert mod.is_github_auth_error_text(
+        "gh: Resource not accessible by integration (HTTP 403)"
+    )
+    assert mod.is_github_auth_error_text("HTTP 401 Unauthorized")
+    assert not mod.is_github_auth_error_text("gh api failed (1): Not Found")
+
+
+def test_gh_api_raises_github_auth_error_on_403(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Proc:
+        returncode = 1
+        stdout = ""
+        stderr = "gh: Resource not accessible by integration (HTTP 403)"
+
+    monkeypatch.setattr(mod.subprocess, "run", lambda *_a, **_k: _Proc())
+    with pytest.raises(mod.GitHubAuthError, match="HTTP 403"):
+        mod.gh_api("token", "repos/elastic/catalog-info/pulls")
+
+
+def test_catalog_phase1_pr_merged_propagates_auth_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _boom(*_a: object, **_k: object) -> None:
+        raise mod.GitHubAuthError(
+            "gh api GET repos/elastic/catalog-info/pulls failed (1): "
+            "gh: Resource not accessible by integration (HTTP 403)"
+        )
+
+    monkeypatch.setattr(mod, "find_open_catalog_onboard_pr", _boom)
+    with pytest.raises(mod.GitHubAuthError, match="HTTP 403"):
+        mod.catalog_phase1_pr_merged("t", "elastic/example-repo", 1)
+
+
 def test_catalog_phase1_pr_merged_false_when_open(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

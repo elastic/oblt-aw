@@ -334,6 +334,67 @@ def test_process_issue_rolls_back_when_dispatch_fails(
     assert "maintainer note updated" in patch_bodies[-1]
 
 
+def test_process_issue_rolls_back_then_raises_on_dispatch_auth_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from onboard_phase2_labels import GitHubAuthError
+
+    _write_all_policies(tmp_path)
+    _patch_catalog_merged(monkeypatch)
+    body = (
+        "### Repository\n"
+        "elastic/example-repo\n"
+        "### Organization key\n"
+        "obs\n"
+        "- [x] **Phase 1 — Catalog**\n"
+        "- [ ] **Phase 2 — Remaining PRs**\n"
+        "maintainer note\n"
+    )
+    issue = _open_issue(45, body)
+    _patch_fetch(monkeypatch, issue)
+    patch_bodies: list[str] = []
+
+    def fake_api(
+        _token: str,
+        endpoint: str,
+        *,
+        method: str = "GET",
+        raw_fields: dict[str, str] | None = None,
+        json_body: dict[str, object] | None = None,
+    ) -> object:
+        del raw_fields, endpoint
+        if method == "PATCH" and json_body is not None:
+            new_body = str(json_body.get("body") or "")
+            issue["body"] = new_body
+            patch_bodies.append(new_body)
+            return {"body": new_body}
+        return {}
+
+    def fake_dispatch(
+        _token: str, _repo: str, _event_type: str, issue_number: int
+    ) -> None:
+        del issue_number
+        raise GitHubAuthError(
+            "gh api POST repos/elastic/oblt-aw/dispatches failed (1): "
+            "gh: Resource not accessible by integration (HTTP 403)"
+        )
+
+    monkeypatch.setattr(mod, "gh_api", fake_api)
+    monkeypatch.setattr(mod, "dispatch_event", fake_dispatch)
+    with pytest.raises(GitHubAuthError, match="HTTP 403"):
+        mod.process_issue(
+            "token",
+            "elastic/oblt-aw",
+            {"number": 45},
+            catalog_root=tmp_path,
+            event_type="oblt-aw-onboard-obs",
+            dry_run=False,
+        )
+    assert len(patch_bodies) >= 2
+    assert "- [x] **Phase 2" in patch_bodies[0]
+    assert "- [ ] **Phase 2" in patch_bodies[-1]
+
+
 def test_process_issue_skips_when_catalog_incomplete(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -520,3 +581,70 @@ def test_process_issue_derives_event_type_from_org_key(
     assert "disarmed" in status
     assert dispatch_calls == [(expected_event, 101)]
     assert removed == [f"101:{_AWAITING}"]
+
+
+def test_main_exits_nonzero_on_github_auth_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from onboard_phase2_labels import GitHubAuthError
+
+    issue = _open_issue(
+        2742,
+        (
+            "**Repository:** `elastic/example-repo`\n"
+            "**Organization key:** `obs`\n"
+            "- [ ] **Phase 2 — Remaining PRs**\n"
+        ),
+    )
+
+    def boom(*_a: object, **_k: object) -> tuple[str, bool]:
+        raise GitHubAuthError(
+            "gh api GET repos/elastic/catalog-info/pulls failed (1): "
+            "gh: Resource not accessible by integration (HTTP 403)"
+        )
+
+    monkeypatch.setenv("GH_TOKEN", "token")
+    monkeypatch.setenv("OBLT_AW_REPO", "elastic/oblt-aw")
+    monkeypatch.setenv("CATALOG_ROOT", str(tmp_path))
+    monkeypatch.delenv("ISSUE_NUMBER", raising=False)
+    monkeypatch.setattr(mod, "list_awaiting_catalog_issues", lambda *_a, **_k: [issue])
+    monkeypatch.setattr(mod, "process_issue", boom)
+
+    assert mod.main([]) == 1
+    err = capsys.readouterr().err
+    assert "fatal auth error" in err
+    assert "HTTP 403" in err
+
+
+def test_main_soft_skips_non_auth_runtime_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    issue = _open_issue(
+        99,
+        (
+            "**Repository:** `elastic/example-repo`\n"
+            "**Organization key:** `obs`\n"
+            "- [ ] **Phase 2 — Remaining PRs**\n"
+        ),
+    )
+
+    def boom(*_a: object, **_k: object) -> tuple[str, bool]:
+        raise RuntimeError("transient glitch")
+
+    monkeypatch.setenv("GH_TOKEN", "token")
+    monkeypatch.setenv("OBLT_AW_REPO", "elastic/oblt-aw")
+    monkeypatch.setenv("CATALOG_ROOT", str(tmp_path))
+    monkeypatch.delenv("ISSUE_NUMBER", raising=False)
+    monkeypatch.setattr(mod, "list_awaiting_catalog_issues", lambda *_a, **_k: [issue])
+    monkeypatch.setattr(mod, "process_issue", boom)
+
+    assert mod.main([]) == 0
+    captured = capsys.readouterr()
+    assert "skip error" in captured.err
+    assert (
+        "Processed 1 awaiting-catalog issue(s); started Phase 2 for 0" in captured.out
+    )

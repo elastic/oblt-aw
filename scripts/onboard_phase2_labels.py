@@ -37,6 +37,21 @@ _RELATED_ISSUE_RE = re.compile(
 )
 # owner/repo as a whole token (avoid example-repo matching example-repo-extra).
 _REPO_TOKEN_RE_TMPL = r"(?<![A-Za-z0-9._-]){repo}(?![A-Za-z0-9._-])"
+_AUTH_FAILURE_MARKERS = (
+    "http 401",
+    "http 403",
+    "resource not accessible by integration",
+)
+
+
+class GitHubAuthError(RuntimeError):
+    """GitHub API rejected the token (HTTP 401/403 or equivalent)."""
+
+
+def is_github_auth_error_text(message: str) -> bool:
+    """Return True when *message* indicates a GitHub auth/permission failure."""
+    lowered = message.lower()
+    return any(marker in lowered for marker in _AUTH_FAILURE_MARKERS)
 
 
 def gh_env(token: str) -> dict[str, str]:
@@ -74,10 +89,11 @@ def gh_api(
         input=stdin,
     )
     if proc.returncode != 0:
-        raise RuntimeError(
-            f"gh api {method} {endpoint} failed ({proc.returncode}): "
-            f"{proc.stderr.strip()}"
-        )
+        detail = proc.stderr.strip()
+        message = f"gh api {method} {endpoint} failed ({proc.returncode}): {detail}"
+        if is_github_auth_error_text(detail):
+            raise GitHubAuthError(message)
+        raise RuntimeError(message)
     if not proc.stdout.strip():
         return {}
     return json.loads(proc.stdout)
