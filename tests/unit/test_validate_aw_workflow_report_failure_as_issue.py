@@ -268,6 +268,63 @@ def test_skips_in_repo_scheduled_lock(tmp_path: pathlib.Path) -> None:
 @pytest.mark.parametrize(
     "uses_ref",
     [
+        "./.github/workflows/gh-aw-duplicate-issue-detector.lock.yml",
+        "elastic/oblt-aw/.github/workflows/gh-aw-duplicate-issue-detector.lock.yml@main",
+    ],
+)
+def test_skips_in_repo_duplicate_issue_detector_lock(
+    tmp_path: pathlib.Path, uses_ref: str
+) -> None:
+    path = tmp_path / "obs-aw-duplicate-issue-detector.yml"
+    path.write_text(
+        "name: Duplicate Issue Detector\non:\n  workflow_call:\njobs:\n"
+        "  duplicate-issue-detector:\n"
+        f"    uses: {uses_ref}\n"
+        "    with:\n"
+        "      additional-instructions: hi\n",
+        encoding="utf-8",
+    )
+    assert validator.validate_workflow(path, ROUTE_RE) == []
+    assert (
+        "gh-aw-duplicate-issue-detector.lock.yml"
+        not in validator.LOCKS_WITHOUT_REPORT_FAILURE_INPUT
+    )
+    assert (
+        "gh-aw-duplicate-issue-detector.lock.yml"
+        in validator.IN_REPO_SHARED_BASENAME_LOCKS_WITHOUT_REPORT_FAILURE_INPUT
+    )
+
+
+@pytest.mark.parametrize(
+    "uses_ref",
+    [
+        "other-org/oblt-aw/.github/workflows/gh-aw-duplicate-issue-detector.lock.yml@main",
+        (
+            "elastic/ai-github-actions/.github/workflows/"
+            "gh-aw-duplicate-issue-detector.lock.yml@main"
+        ),
+    ],
+)
+def test_requires_report_failure_for_non_in_repo_duplicate_issue_detector(
+    tmp_path: pathlib.Path, uses_ref: str
+) -> None:
+    path = tmp_path / "obs-aw-duplicate-issue-detector.yml"
+    path.write_text(
+        "name: Duplicate Issue Detector\non:\n  workflow_call:\njobs:\n"
+        "  duplicate-issue-detector:\n"
+        f"    uses: {uses_ref}\n"
+        "    with:\n"
+        "      additional-instructions: hi\n",
+        encoding="utf-8",
+    )
+    errors = validator.validate_workflow(path, ROUTE_RE)
+    assert len(errors) == 1
+    assert "report-failure-as-issue: false" in errors[0]
+
+
+@pytest.mark.parametrize(
+    "uses_ref",
+    [
         "./.github/workflows/gh-aw-issue-triage.lock.yml",
         "elastic/oblt-aw/.github/workflows/gh-aw-issue-triage.lock.yml@main",
     ],
