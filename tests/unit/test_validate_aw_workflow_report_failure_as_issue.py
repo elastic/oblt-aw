@@ -370,6 +370,57 @@ def test_requires_report_failure_for_non_in_repo_issue_triage(
     assert "report-failure-as-issue: false" in errors[0]
 
 
+@pytest.mark.parametrize(
+    "uses_ref",
+    [
+        "./.github/workflows/gh-aw-issue-fixer.lock.yml",
+        "elastic/oblt-aw/.github/workflows/gh-aw-issue-fixer.lock.yml@main",
+    ],
+)
+def test_skips_in_repo_issue_fixer_lock(tmp_path: pathlib.Path, uses_ref: str) -> None:
+    path = tmp_path / "obs-aw-issue-fixer.yml"
+    path.write_text(
+        "name: Issue Fixer\non:\n  workflow_call:\njobs:\n"
+        "  issue-fixer:\n"
+        f"    uses: {uses_ref}\n"
+        "    with:\n"
+        "      github-token-policy: token-policy-x\n",
+        encoding="utf-8",
+    )
+    assert validator.validate_workflow(path, ROUTE_RE) == []
+    assert (
+        "gh-aw-issue-fixer.lock.yml" not in validator.LOCKS_WITHOUT_REPORT_FAILURE_INPUT
+    )
+    assert (
+        "gh-aw-issue-fixer.lock.yml"
+        in validator.IN_REPO_SHARED_BASENAME_LOCKS_WITHOUT_REPORT_FAILURE_INPUT
+    )
+
+
+@pytest.mark.parametrize(
+    "uses_ref",
+    [
+        "other-org/oblt-aw/.github/workflows/gh-aw-issue-fixer.lock.yml@main",
+        "elastic/ai-github-actions/.github/workflows/gh-aw-issue-fixer.lock.yml@main",
+    ],
+)
+def test_requires_report_failure_for_non_in_repo_issue_fixer(
+    tmp_path: pathlib.Path, uses_ref: str
+) -> None:
+    path = tmp_path / "obs-aw-issue-fixer.yml"
+    path.write_text(
+        "name: Issue Fixer\non:\n  workflow_call:\njobs:\n"
+        "  issue-fixer:\n"
+        f"    uses: {uses_ref}\n"
+        "    with:\n"
+        "      github-token-policy: token-policy-x\n",
+        encoding="utf-8",
+    )
+    errors = validator.validate_workflow(path, ROUTE_RE)
+    assert len(errors) == 1
+    assert "report-failure-as-issue: false" in errors[0]
+
+
 def test_main_passes_on_repo_workflows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

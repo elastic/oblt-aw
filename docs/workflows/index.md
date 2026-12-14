@@ -65,6 +65,7 @@ Shared framework jobs use **kebab-case, action-oriented** ids with domain contex
 - [E2E PR risk classifier](e2e-pr-risk-classifier.md)
 - [E2E repo scheduled](e2e-repo-scheduled.md)
 - [Issue Fixer](obs-aw-issue-fixer.md)
+- [Issue Fixer source](gh-aw-issue-fixer.md)
 - [Issue Fixer unrestricted source](gh-aw-issue-fixer-unrestricted.md)
 - [Issue Triage](obs-aw-issue-triage.md)
 - [Issue triage source](gh-aw-issue-triage.md)

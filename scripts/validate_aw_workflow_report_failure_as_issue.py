@@ -64,6 +64,7 @@ DOCS_ACTIONS_USES_PREFIX = "elastic/docs-actions/"
 IN_REPO_SHARED_BASENAME_LOCKS_WITHOUT_REPORT_FAILURE_INPUT: frozenset[str] = frozenset(
     {
         "gh-aw-duplicate-issue-detector.lock.yml",
+        "gh-aw-issue-fixer.lock.yml",
         "gh-aw-issue-fixer-unrestricted.lock.yml",
         "gh-aw-issue-triage.lock.yml",
         "gh-aw-mention-in-issue.lock.yml",
