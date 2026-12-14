@@ -53,7 +53,17 @@ function fallbackDefaultAutomergePolicy() {
     paths: { allow: [], deny: [] },
     labelActors: { allow: [] },
     allowedDaysOfWeek: [],
+    mergeMethod: { default: 'squash', rules: [] },
   };
+}
+
+/**
+ * @param {{ mergeMethod?: { default?: string, rules?: Array<{ when: object, method: string }> } }} policy
+ * @param {{ baseBranch: string, headBranch: string, title: string, authorLogin: string, labelNames: string[] }} ctx
+ */
+function fallbackResolveMergeMethod(policy, ctx) {
+  void ctx;
+  return policy.mergeMethod?.default || 'squash';
 }
 
 /** @param {Date} [when] */
@@ -215,6 +225,8 @@ const isForkAllowedByPolicy =
 const isDayAllowedByPolicy =
   policyModule?.isDayAllowedByPolicy || fallbackIsDayAllowedByPolicy;
 const utcWeekdayName = policyModule?.utcWeekdayName || fallbackUtcWeekdayName;
+const resolveMergeMethod =
+  policyModule?.resolveMergeMethod || fallbackResolveMergeMethod;
 
 const GITHUB_ACTIONS_BOT = 'github-actions[bot]';
 
@@ -512,6 +524,7 @@ module.exports.run = async function run({
     labelActorsAllow: [],
     allowedDaysOfWeek: [],
     skipReason: '',
+    mergeMethod: 'squash',
   };
 
   if (typeof prNumber !== 'number' || !Number.isFinite(prNumber)) {
@@ -598,6 +611,7 @@ module.exports.run = async function run({
     labelActorsAllow,
     allowedDaysOfWeek,
     skipReason: '',
+    mergeMethod: effectivePolicy.mergeMethod?.default || 'squash',
   };
 
   const { data: pr } = await github.rest.pulls.get({
@@ -784,6 +798,16 @@ module.exports.run = async function run({
     );
   }
 
+  const mergeMethod = resolveMergeMethod(effectivePolicy, {
+    baseBranch: pr.base?.ref || '',
+    headBranch: pr.head?.ref || '',
+    title: pr.title || '',
+    authorLogin: author,
+    labelNames: (labelNames || []).filter(
+      (name) => typeof name === 'string' && name
+    ),
+  });
+
   // Weekday is soft for PR-path proceed (approve/arm can still run) and hard for
   // merge/deferred. Callers that must not merge today check weekdayOk.
   const weekdayOk = isDayAllowedByPolicy(effectivePolicy, when);
@@ -794,7 +818,9 @@ module.exports.run = async function run({
       `PR #${prNumber}: UTC weekday '${day}' is not in allowed-days-of-week (${allowed}); deferring merge`
     );
   } else {
-    core.info(`PR #${prNumber}: passed automerge validation`);
+    core.info(
+      `PR #${prNumber}: passed automerge validation (merge-method=${mergeMethod})`
+    );
   }
   return settle(
     {
@@ -804,6 +830,7 @@ module.exports.run = async function run({
       labelActorsAllow,
       allowedDaysOfWeek,
       skipReason: '',
+      mergeMethod,
       ...membershipMeta,
     },
     null

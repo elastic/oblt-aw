@@ -1,6 +1,6 @@
 name: Automerge deferred (schedule)
 
-# Deferred merge for armed automerge PRs via Vault REST squash-merge on the frequent
+# Deferred merge for armed automerge PRs via Vault REST merge on the frequent
 # schedule profile (trigger-obs-aw-schedule-frequent.yml → obs-aw-event-schedule).
 # Lists open armed PRs only — does not listen to status, check_run, or
 # check_suite (those would multiply CI cost). Trigger-label / author / fork
@@ -165,6 +165,7 @@ jobs:
             scripts/obs/lib/matchPathGlob.ts
             scripts/obs/validateAutomergePr.ts
             scripts/resolve_automerge_policy_cli.py
+            scripts/resolve_merge_method_cli.py
             package.json
             package-lock.json
           sparse-checkout-cone-mode: false
@@ -214,7 +215,7 @@ jobs:
 
             const prNumber = parseInt(process.env.PR_NUMBER || '', 10);
             const { run: validate } = rq('./scripts/obs/validateAutomergePr.ts');
-            const { ok, weekdayOk, triggerLabels, labelActorsAllow, allowedDaysOfWeek } = await validate({
+            const { ok, weekdayOk, triggerLabels, labelActorsAllow, allowedDaysOfWeek, mergeMethod } = await validate({
               github,
               context,
               prNumber,
@@ -233,6 +234,10 @@ jobs:
             core.setOutput(
               'allowed-days-json',
               JSON.stringify(Array.isArray(allowedDaysOfWeek) ? allowedDaysOfWeek : [])
+            );
+            core.setOutput(
+              'merge-method',
+              typeof mergeMethod === 'string' && mergeMethod ? mergeMethod : 'squash'
             );
             if (!ok || !weekdayOk) {
               core.info(`PR #${prNumber}: verify gate failed; skipping merge.`);
@@ -257,7 +262,7 @@ jobs:
             }
             core.setOutput('proceed', 'true');
 
-      - name: Squash-merge armed PR via REST (Vault when policy set)
+      - name: Merge armed PR via REST (Vault when policy set)
         if: steps.gates.outputs.proceed == 'true'
         env:
           GH_TOKEN: ${{ steps.create-token-explicit.outputs.token || github.token }}
@@ -267,6 +272,8 @@ jobs:
           AUTOMERGE_TRIGGER_LABELS_JSON: ${{ steps.gates.outputs.trigger-labels-json }}
           AUTOMERGE_LABEL_ACTORS_JSON: ${{ steps.gates.outputs.label-actors-json }}
           AUTOMERGE_ALLOWED_DAYS_JSON: ${{ steps.gates.outputs.allowed-days-json }}
+          AUTOMERGE_MERGE_METHOD: ${{ steps.gates.outputs.merge-method }}
+          AUTOMERGE_POLICY_JSON: ${{ steps.policy.outputs.automerge-policy-json }}
         run: |
           set -euo pipefail
           # shellcheck source=../../../scripts/obs/automerge_armed_lib.sh
@@ -291,10 +298,20 @@ jobs:
             echo "PR #${PR_NUMBER}: could not evaluate allowed-days-of-week; failing closed." >&2
             exit 1
           fi
+          # Re-resolve immediately before REST merge (live labels/title/branches).
+          merge_method="$(automerge_resolve_live_merge_method \
+            "${REPO}" "${PR_NUMBER}" "" "${AUTOMERGE_MERGE_METHOD:-squash}")"
+          case "${merge_method}" in
+            squash|merge|rebase) ;;
+            *)
+              echo "PR #${PR_NUMBER}: invalid merge method '${merge_method}'; failing closed." >&2
+              exit 1
+              ;;
+          esac
           if merge_out="$(gh api --method PUT "repos/${REPO}/pulls/${PR_NUMBER}/merge" \
-            -f merge_method=squash \
+            -f merge_method="${merge_method}" \
             -f sha="${HEAD_SHA}" 2>&1)"; then
-            echo "PR #${PR_NUMBER}: merged via REST squash (sha ${HEAD_SHA})"
+            echo "PR #${PR_NUMBER}: merged via REST ${merge_method} (sha ${HEAD_SHA})"
             exit 0
           fi
           echo "PR #${PR_NUMBER}: REST merge blocked: ${merge_out}"
