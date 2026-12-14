@@ -250,6 +250,99 @@ class TestDependencyReviewWrapperLockWiring:
         )
         assert f"proceed={expected_proceed}" in out_file.read_text(encoding="utf-8")
 
+    def test_resolve_cli_policy_json_feeds_gate_for_require_ready(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        """Resolve APM require-ready:true → CLI output → gate draft/ready outcomes."""
+        resolve_wf = _load_yaml(
+            _root / ".github" / "workflows" / "aw-resolve-agentic-assets.yml"
+        )
+        resolve_outputs = _workflow_on_block(resolve_wf)["workflow_call"]["outputs"]
+        assert "resolved-dependency-review-policy-json" in resolve_outputs
+        assert (
+            "resolved-dependency-review-policy-json"
+            in resolve_wf["jobs"]["resolve-agentic-assets"]["outputs"]
+        )
+        wrapper = _load_yaml(WRAPPER_PATH)
+        resolve_job = wrapper["jobs"][RESOLVE_JOB]
+        assert resolve_job["uses"].endswith("aw-resolve-agentic-assets.yml")
+        gate_env = wrapper["jobs"][GATE_JOB]["steps"][0]["env"]["POLICY_JSON"]
+        assert (
+            "needs.resolve-apm-assets.outputs.resolved-dependency-review-policy-json"
+            in gate_env
+        )
+
+        consumer = tmp_path / "consumer"
+        consumer.mkdir()
+        (consumer / "apm.yml").write_text(
+            """
+x-oblt-aw:
+  version: 1
+  obs:
+    common: {}
+    workflows:
+      dependency-review:
+        policy:
+          max-merge-ready-risk: low-to-moderate
+          require-ready-for-review: true
+""",
+            encoding="utf-8",
+        )
+
+        cli_out = tmp_path / "resolve_github_output"
+        cli_env = {
+            **os.environ,
+            "GITHUB_OUTPUT": str(cli_out),
+            "WORKFLOW_ID": WORKFLOW_ID,
+            "ORG_KEY": ORG_KEY,
+            "REPO_ROOT": str(consumer),
+            "CONTROL_PLANE_CONFIG_DIR": str(_root / "config"),
+            "WORKFLOW_BASENAME": WRAPPER_BASENAME,
+            "PLATFORM_ADDITIONAL_INSTRUCTIONS": "",
+            "PLATFORM_INPUTS_JSON": "{}",
+        }
+        completed = subprocess.run(
+            [sys.executable, str(_root / "scripts" / "resolve_agentic_assets_cli.py")],
+            check=False,
+            capture_output=True,
+            text=True,
+            env=cli_env,
+            cwd=str(_root / "scripts"),
+        )
+        assert completed.returncode == 0, (
+            f"resolve CLI failed: stdout={completed.stdout!r} stderr={completed.stderr!r}"
+        )
+        outputs: dict[str, str] = {}
+        for line in cli_out.read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.startswith("resolved-additional-instructions"):
+                key, value = line.split("=", 1)
+                outputs[key] = value
+        policy_json = outputs.get("resolved-dependency-review-policy-json", "")
+        assert policy_json, "CLI must emit resolved-dependency-review-policy-json"
+        policy = json.loads(policy_json)
+        assert policy["require-ready-for-review"] is True
+
+        script = wrapper["jobs"][GATE_JOB]["steps"][0]["run"]
+        for is_draft, expected in (("true", "false"), ("false", "true")):
+            gate_out = tmp_path / f"gate_out_{is_draft}"
+            gate_run = subprocess.run(
+                ["bash", "-c", script],
+                check=False,
+                capture_output=True,
+                text=True,
+                env={
+                    **os.environ,
+                    "POLICY_JSON": policy_json,
+                    "IS_DRAFT": is_draft,
+                    "GITHUB_OUTPUT": str(gate_out),
+                },
+            )
+            assert gate_run.returncode == 0, (
+                f"gate failed draft={is_draft}: "
+                f"stdout={gate_run.stdout!r} stderr={gate_run.stderr!r}"
+            )
+            assert f"proceed={expected}" in gate_out.read_text(encoding="utf-8")
+
     def test_obs_orchestrator_and_client_allow_ready_for_review(self) -> None:
         orch = _load_yaml(_root / ".github" / "workflows" / OBS_ORCHESTRATOR)
         cond = orch["jobs"]["dependency-review"]["if"]
