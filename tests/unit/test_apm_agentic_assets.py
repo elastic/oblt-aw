@@ -618,7 +618,7 @@ x-oblt-aw:
             "allow": ["docs/**"],
             "deny": ["**/*.go"],
         }
-        assert "label-actors" not in policy
+        assert policy["label-actors"]["allow"] == [aaa.DEFAULT_TRUSTED_LABEL_ACTOR]
         assert policy["allowed-days-of-week"] == []
         assert policy["merge-method"] == {"default": "squash", "rules": []}
         text = aaa.format_automerge_policy_instructions(policy)
@@ -626,7 +626,8 @@ x-oblt-aw:
         assert "nightshift:risk-low" in text
         assert "docs/**" in text
         assert "**/*.go" in text
-        assert "not enforced" in text
+        assert aaa.DEFAULT_TRUSTED_LABEL_ACTOR in text
+        assert "not enforced" not in text
         assert "all UTC weekdays" in text
         assert "Do **not** withhold approval" in text
         assert "merge-only" in text
@@ -655,9 +656,9 @@ x-oblt-aw:
         assert policy["max-merge-ready-risk"] == aaa.DEFAULT_MAX_MERGE_READY_RISK
         assert policy["require-ready-for-review"] is False
 
-    def test_default_automerge_policy_omits_label_actors(self) -> None:
+    def test_default_automerge_policy_includes_vault_label_actors(self) -> None:
         policy = aaa.default_automerge_policy()
-        assert "label-actors" not in policy
+        assert policy["label-actors"]["allow"] == [aaa.DEFAULT_TRUSTED_LABEL_ACTOR]
 
     def test_normalize_automerge_policy_label_actors_always_includes_vault(
         self,
@@ -675,18 +676,20 @@ x-oblt-aw:
         assert aaa.DEFAULT_TRUSTED_LABEL_ACTOR in text
         assert "nightshift-bot[bot]" in text
 
-    def test_normalize_omits_label_actors_when_consumer_did_not_set_them(
+    def test_normalize_defaults_label_actors_to_vault_when_consumer_omits_them(
         self,
     ) -> None:
-        """Wire format must not enable Vault-only trust without opt-in."""
+        """Omitted label-actors still enables Vault-only provenance on the wire."""
         import json
 
         policy = aaa.normalize_automerge_policy(
             {"trigger-labels": ["nightshift:risk-low"]}
         )
-        assert "label-actors" not in policy
+        assert policy["label-actors"]["allow"] == [aaa.DEFAULT_TRUSTED_LABEL_ACTOR]
         payload = json.dumps(policy, separators=(",", ":"), sort_keys=True)
-        assert "label-actors" not in json.loads(payload)
+        assert json.loads(payload)["label-actors"]["allow"] == [
+            aaa.DEFAULT_TRUSTED_LABEL_ACTOR
+        ]
 
     def test_resolve_automerge_policy_allowed_days(self, repo: pathlib.Path) -> None:
         (repo / "apm.yml").write_text(

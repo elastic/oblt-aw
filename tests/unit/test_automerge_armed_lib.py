@@ -828,7 +828,7 @@ def test_effective_trigger_labels_defaults_under_nounset() -> None:
     assert "unbound variable" not in result.stderr
 
 
-def test_effective_label_actors_empty_under_nounset() -> None:
+def test_effective_label_actors_defaults_to_vault_under_nounset() -> None:
     env = os.environ.copy()
     env.pop("AUTOMERGE_LABEL_ACTORS_JSON", None)
     result = subprocess.run(
@@ -843,7 +843,7 @@ def test_effective_label_actors_empty_under_nounset() -> None:
         env=env,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "[]"
+    assert result.stdout.strip() == '["elastic-vault-github-plugin-prod[bot]"]'
 
 
 def test_utc_weekday_allowed_empty_is_unrestricted() -> None:

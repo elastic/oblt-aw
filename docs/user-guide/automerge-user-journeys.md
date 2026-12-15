@@ -48,7 +48,7 @@ flowchart TD
 
 ## Journey 1 — Enable non-dependency Automerge
 
-Goal: turn on `all-files` and prove a merge with the default gates (no custom policy required).
+Goal: turn on `all-files` and prove a merge with the default gates (Vault-applied trigger label; list extra label actors in `apm.yml` only if a human or non-Vault bot must apply the label).
 
 1. **Confirm Automerge clients exist** — Your repo should already have the pull-request and frequent-schedule Automerge triggers from onboarding. If Automerge is missing from the dashboard, finish onboarding first.
 2. **Optional: customize policy in root `apm.yml`** — Only if you need extra trigger labels, authors, or fork rules. Put them under `x-oblt-aw.<org>.workflows.automerge.policy` on the default branch (or the branch Automerge reads as the PR **base**). If you omit `policy`, defaults apply: `oblt-aw/ai/merge-ready` only, forks disabled, authors allow-list with control-plane bots and no consumer extras. For custom labels, authors, or forks, use the journeys below.
@@ -77,7 +77,7 @@ x-oblt-aw:
 Goal: Automerge when your repo’s label is present, not only merge-ready.
 
 1. **In root `apm.yml`, list extra labels under `workflows.automerge.policy.trigger-labels`** — Each listed label is added to the effective set. Omitting `oblt-aw/ai/merge-ready` does not remove it.
-2. **Decide who applies the label** — For a first proof, a maintainer can add the label by hand. Later, [Dependency Review](dependency-review.md) or [PR Risk Classifier](pr-risk-classifier.md) can apply an allowlisted label. Automerge does not invent labels; it only checks that at least one effective label is on the PR.
+2. **Decide who applies the label** — By default only the Vault app is a trusted label actor (Dependency Review with token policy). To allow a maintainer hand-label, `github-actions[bot]` (fork / classifier fallback), or another bot, list them under `workflows.automerge.policy.label-actors.allow` on the PR base. Automerge does not invent labels; it checks presence and who applied the latest `labeled` event.
 3. **Prove with a labeled PR** — Open a non-draft PR that should use `all-files`, apply one effective label, and confirm approve/merge (or arm when checks are still pending).
 
 ## Journey 3 — Customize authors

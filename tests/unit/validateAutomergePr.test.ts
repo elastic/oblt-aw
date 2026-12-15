@@ -36,6 +36,8 @@ function makeCore() {
   };
 }
 
+const VAULT_LABEL_ACTOR = 'elastic-vault-github-plugin-prod[bot]';
+
 function basePr(overrides = {}) {
   return {
     user: { login: 'dependabot[bot]' },
@@ -44,6 +46,39 @@ function basePr(overrides = {}) {
     head: { sha: 'abc', repo: { full_name: 'elastic/r' }, ref: 'feat' },
     base: { repo: { full_name: 'elastic/r' }, ref: 'main' },
     ...overrides,
+  };
+}
+
+/**
+ * Default Vault-only label-actors gate needs a trusted timeline applier.
+ * @param {object} prData
+ * @param {{ timeline?: object[], triggerLabel?: string, issues?: object, orgs?: object, paginate?: Function }} [opts]
+ */
+function githubForPr(prData, opts = {}) {
+  const triggerLabel = opts.triggerLabel || 'oblt-aw/ai/merge-ready';
+  const events =
+    opts.timeline ||
+    [
+      {
+        event: 'labeled',
+        label: { name: triggerLabel },
+        actor: { login: VAULT_LABEL_ACTOR },
+      },
+    ];
+  /** @type {Record<string, unknown>} */
+  const rest = {
+    pulls: { get: async () => ({ data: prData }) },
+    issues: {
+      listEventsForTimeline: {},
+      ...(opts.issues || {}),
+    },
+  };
+  if (opts.orgs) {
+    rest.orgs = opts.orgs;
+  }
+  return {
+    paginate: opts.paginate || (async () => events),
+    rest,
   };
 }
 
@@ -144,31 +179,20 @@ test('validateAutomergePr returns not ok for draft, fork, or same ref', async ()
 
 test('validateAutomergePr returns ok when all gates pass', async () => {
   const { core } = makeCore();
-  const github = {
-    rest: {
-      pulls: { get: async () => ({ data: basePr() }) },
-    },
-  };
   const r = await run({
-    github,
+    github: githubForPr(basePr()),
     context: { repo: { owner: 'elastic', repo: 'r' } },
     prNumber: 42,
     core,
   });
   assert.equal(r.ok, true);
+  assert.deepEqual(r.labelActorsAllow, [VAULT_LABEL_ACTOR]);
 });
 
 test('validateAutomergePr allows GraphQL app/dependabot via normalize', async () => {
   const { core } = makeCore();
-  const github = {
-    rest: {
-      pulls: {
-        get: async () => ({ data: basePr({ user: { login: 'app/dependabot' } }) }),
-      },
-    },
-  };
   const r = await run({
-    github,
+    github: githubForPr(basePr({ user: { login: 'app/dependabot' } })),
     context: { repo: { owner: 'elastic', repo: 'r' } },
     prNumber: 1115,
     core,
@@ -178,15 +202,10 @@ test('validateAutomergePr allows GraphQL app/dependabot via normalize', async ()
 
 test('validateAutomergePr allows elastic-renovate-prod[bot]', async () => {
   const { core } = makeCore();
-  const github = {
-    rest: {
-      pulls: {
-        get: async () => ({ data: basePr({ user: { login: 'elastic-renovate-prod[bot]' } }) }),
-      },
-    },
-  };
   const r = await run({
-    github,
+    github: githubForPr(
+      basePr({ user: { login: 'elastic-renovate-prod[bot]' } })
+    ),
     context: { repo: { owner: 'elastic', repo: 'r' } },
     prNumber: 6,
     core,
@@ -196,15 +215,10 @@ test('validateAutomergePr allows elastic-renovate-prod[bot]', async () => {
 
 test('validateAutomergePr allows elastic-vault-github-plugin-prod[bot]', async () => {
   const { core } = makeCore();
-  const github = {
-    rest: {
-      pulls: {
-        get: async () => ({ data: basePr({ user: { login: 'elastic-vault-github-plugin-prod[bot]' } }) }),
-      },
-    },
-  };
   const r = await run({
-    github,
+    github: githubForPr(
+      basePr({ user: { login: 'elastic-vault-github-plugin-prod[bot]' } })
+    ),
     context: { repo: { owner: 'elastic', repo: 'r' } },
     prNumber: 7,
     core,
@@ -214,15 +228,8 @@ test('validateAutomergePr allows elastic-vault-github-plugin-prod[bot]', async (
 
 test('validateAutomergePr allows github-actions[bot] when shared-token-policy is set', async () => {
   const { core } = makeCore();
-  const github = {
-    rest: {
-      pulls: {
-        get: async () => ({ data: basePr({ user: { login: 'github-actions[bot]' } }) }),
-      },
-    },
-  };
   const r = await run({
-    github,
+    github: githubForPr(basePr({ user: { login: 'github-actions[bot]' } })),
     context: { repo: { owner: 'elastic', repo: 'r' } },
     prNumber: 8,
     core,
@@ -253,19 +260,11 @@ test('validateAutomergePr rejects github-actions[bot] when shared-token-policy i
 
 test('validateAutomergePr allows custom trigger label from policy', async () => {
   const { core } = makeCore();
-  const github = {
-    rest: {
-      pulls: {
-        get: async () => ({
-          data: basePr({
-            labels: [{ name: 'nightshift:risk-low' }],
-          }),
-        }),
-      },
-    },
-  };
   const r = await run({
-    github,
+    github: githubForPr(
+      basePr({ labels: [{ name: 'nightshift:risk-low' }] }),
+      { triggerLabel: 'nightshift:risk-low' }
+    ),
     context: { repo: { owner: 'elastic', repo: 'r' } },
     prNumber: 20,
     core,
@@ -451,21 +450,14 @@ test('validateAutomergePr accepts when latest reapply is trusted after untrusted
 
 test('validateAutomergePr allows MEMBER fork when forks.mode is author-association', async () => {
   const { core } = makeCore();
-  const github = {
-    rest: {
-      pulls: {
-        get: async () => ({
-          data: basePr({
-            author_association: 'MEMBER',
-            head: { sha: 'a', repo: { full_name: 'alice/r' }, ref: 'feat' },
-            base: { repo: { full_name: 'elastic/r' }, ref: 'main' },
-          }),
-        }),
-      },
-    },
-  };
   const r = await run({
-    github,
+    github: githubForPr(
+      basePr({
+        author_association: 'MEMBER',
+        head: { sha: 'a', repo: { full_name: 'alice/r' }, ref: 'feat' },
+        base: { repo: { full_name: 'elastic/r' }, ref: 'main' },
+      })
+    ),
     context: { repo: { owner: 'elastic', repo: 'r' } },
     prNumber: 21,
     core,
@@ -481,25 +473,20 @@ test('validateAutomergePr allows MEMBER fork when forks.mode is author-associati
 
 test('validateAutomergePr allows MEMBER author when authors.mode is author-association', async () => {
   const { core } = makeCore();
-  const github = {
-    rest: {
-      pulls: {
-        get: async () => ({
-          data: basePr({
-            user: { login: 'elastic-engineer' },
-            author_association: 'MEMBER',
-          }),
-        }),
-      },
-      orgs: {
-        checkMembershipForUser: async () => {
-          throw new Error('should not call membership when already MEMBER');
-        },
-      },
-    },
-  };
   const r = await run({
-    github,
+    github: githubForPr(
+      basePr({
+        user: { login: 'elastic-engineer' },
+        author_association: 'MEMBER',
+      }),
+      {
+        orgs: {
+          checkMembershipForUser: async () => {
+            throw new Error('should not call membership when already MEMBER');
+          },
+        },
+      }
+    ),
     context: { repo: { owner: 'elastic', repo: 'r' } },
     prNumber: 22,
     core,
@@ -637,28 +624,23 @@ test('resolveVerifiedOrgMembership is false when membership API denied', async (
 
 test('validateAutomergePr allows private org member reported as CONTRIBUTOR', async () => {
   const { core, infoMessages } = makeCore();
-  const github = {
-    rest: {
-      pulls: {
-        get: async () => ({
-          data: basePr({
-            user: { login: 'syscl' },
-            author_association: 'CONTRIBUTOR',
-            head: { sha: 'abc123', repo: { full_name: 'elastic/r' }, ref: 'feat' },
-          }),
-        }),
-      },
-      orgs: {
-        checkMembershipForUser: async ({ org, username }) => {
-          assert.equal(org, 'elastic');
-          assert.equal(username, 'syscl');
-          return {};
-        },
-      },
-    },
-  };
   const r = await run({
-    github,
+    github: githubForPr(
+      basePr({
+        user: { login: 'syscl' },
+        author_association: 'CONTRIBUTOR',
+        head: { sha: 'abc123', repo: { full_name: 'elastic/r' }, ref: 'feat' },
+      }),
+      {
+        orgs: {
+          checkMembershipForUser: async ({ org, username }) => {
+            assert.equal(org, 'elastic');
+            assert.equal(username, 'syscl');
+            return {};
+          },
+        },
+      }
+    ),
     context: { repo: { owner: 'elastic', repo: 'r' } },
     prNumber: 529,
     core,
@@ -680,26 +662,21 @@ test('validateAutomergePr allows private org member reported as CONTRIBUTOR', as
 test('validateAutomergePr mixed authors COLLABORATOR + forks MEMBER keeps same-repo collaborator', async () => {
   const { core } = makeCore();
   let membershipCalls = 0;
-  const github = {
-    rest: {
-      pulls: {
-        get: async () => ({
-          data: basePr({
-            user: { login: 'collab-member' },
-            author_association: 'COLLABORATOR',
-          }),
-        }),
-      },
-      orgs: {
-        checkMembershipForUser: async () => {
-          membershipCalls += 1;
-          return {};
-        },
-      },
-    },
-  };
   const r = await run({
-    github,
+    github: githubForPr(
+      basePr({
+        user: { login: 'collab-member' },
+        author_association: 'COLLABORATOR',
+      }),
+      {
+        orgs: {
+          checkMembershipForUser: async () => {
+            membershipCalls += 1;
+            return {};
+          },
+        },
+      }
+    ),
     context: { repo: { owner: 'elastic', repo: 'r' } },
     prNumber: 700,
     core,
@@ -752,13 +729,8 @@ test('validateAutomergePr still rejects untrusted fork under author-association 
 
 test('validateAutomergePr soft-defers disallowed UTC weekday (ok true, weekdayOk false)', async () => {
   const { core, infoMessages } = makeCore();
-  const github = {
-    rest: {
-      pulls: { get: async () => ({ data: basePr() }) },
-    },
-  };
   const r = await run({
-    github,
+    github: githubForPr(basePr()),
     context: { repo: { owner: 'elastic', repo: 'r' } },
     prNumber: 77,
     core,
@@ -783,13 +755,8 @@ test('validateAutomergePr soft-defers disallowed UTC weekday (ok true, weekdayOk
 
 test('validateAutomergePr allows listed UTC weekday', async () => {
   const { core } = makeCore();
-  const github = {
-    rest: {
-      pulls: { get: async () => ({ data: basePr() }) },
-    },
-  };
   const r = await run({
-    github,
+    github: githubForPr(basePr()),
     context: { repo: { owner: 'elastic', repo: 'r' } },
     prNumber: 78,
     core,
@@ -804,13 +771,8 @@ test('validateAutomergePr allows listed UTC weekday', async () => {
 
 test('validateAutomergePr treats empty allowed-days-of-week as unrestricted', async () => {
   const { core } = makeCore();
-  const github = {
-    rest: {
-      pulls: { get: async () => ({ data: basePr() }) },
-    },
-  };
   const r = await run({
-    github,
+    github: githubForPr(basePr()),
     context: { repo: { owner: 'elastic', repo: 'r' } },
     prNumber: 79,
     core,
@@ -927,11 +889,12 @@ test('validateAutomergePr removes verify-gate comment when validation passes', a
       user: { login: 'github-actions[bot]' },
     },
   ];
+  /** @type {any} */
   const github = {
-    paginate: async () => comments.slice(),
     rest: {
       pulls: { get: async () => ({ data: basePr() }) },
       issues: {
+        listEventsForTimeline: {},
         listComments: async () => ({ data: comments }),
         createComment: async () => {
           throw new Error('should not create');
@@ -947,6 +910,18 @@ test('validateAutomergePr removes verify-gate comment when validation passes', a
         },
       },
     },
+  };
+  github.paginate = async (fn) => {
+    if (fn === github.rest.issues.listEventsForTimeline) {
+      return [
+        {
+          event: 'labeled',
+          label: { name: 'oblt-aw/ai/merge-ready' },
+          actor: { login: VAULT_LABEL_ACTOR },
+        },
+      ];
+    }
+    return comments.slice();
   };
   const r = await run({
     github,
@@ -995,11 +970,12 @@ test('validateAutomergePr leaves human marker quote untouched when removing bot 
       user: { login: 'elastic-vault-github-plugin-prod[bot]' },
     },
   ];
+  /** @type {any} */
   const github = {
-    paginate: async () => comments.slice(),
     rest: {
       pulls: { get: async () => ({ data: basePr() }) },
       issues: {
+        listEventsForTimeline: {},
         listComments: async () => ({ data: comments }),
         createComment: async () => {
           throw new Error('should not create');
@@ -1016,6 +992,18 @@ test('validateAutomergePr leaves human marker quote untouched when removing bot 
       },
     },
   };
+  github.paginate = async (fn) => {
+    if (fn === github.rest.issues.listEventsForTimeline) {
+      return [
+        {
+          event: 'labeled',
+          label: { name: 'oblt-aw/ai/merge-ready' },
+          actor: { login: VAULT_LABEL_ACTOR },
+        },
+      ];
+    }
+    return comments.slice();
+  };
   const r = await run({
     github,
     context: { repo: { owner: 'elastic', repo: 'r' } },
@@ -1030,25 +1018,18 @@ test('validateAutomergePr leaves human marker quote untouched when removing bot 
 
 test('validateAutomergePr resolves merge-method from policy rules', async () => {
   const { core, infoMessages } = makeCore();
-  const github = {
-    rest: {
-      pulls: {
-        get: async () => ({
-          data: basePr({
-            title: 'Sync main into staging',
-            head: {
-              sha: 'abc',
-              repo: { full_name: 'elastic/r' },
-              ref: 'sync/main-into-staging',
-            },
-            base: { repo: { full_name: 'elastic/r' }, ref: 'staging' },
-          }),
-        }),
-      },
-    },
-  };
   const r = await run({
-    github,
+    github: githubForPr(
+      basePr({
+        title: 'Sync main into staging',
+        head: {
+          sha: 'abc',
+          repo: { full_name: 'elastic/r' },
+          ref: 'sync/main-into-staging',
+        },
+        base: { repo: { full_name: 'elastic/r' }, ref: 'staging' },
+      })
+    ),
     context: { repo: { owner: 'elastic', repo: 'r' } },
     prNumber: 91,
     core,
@@ -1077,13 +1058,8 @@ test('validateAutomergePr resolves merge-method from policy rules', async () => 
 
 test('validateAutomergePr defaults merge-method to squash', async () => {
   const { core } = makeCore();
-  const github = {
-    rest: {
-      pulls: { get: async () => ({ data: basePr() }) },
-    },
-  };
   const r = await run({
-    github,
+    github: githubForPr(basePr()),
     context: { repo: { owner: 'elastic', repo: 'r' } },
     prNumber: 92,
     core,
