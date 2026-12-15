@@ -1261,7 +1261,9 @@ def run_low_risk_automerge_live_case(
                 f"No successful model + reconcile-labels leaves on "
                 f"{workflow_file} within {timeout}s for PR #{pr_info['number']}."
             )
-        known_run_ids.add(int(route_run["databaseId"]))
+        # Do not exclude this caller run from the Automerge search: merge can
+        # succeed on the same trigger-obs-aw-pull-request run once reconcile
+        # applies merge-ready (sibling automerge jobs read live labels).
 
         comment = None
         deadline = time.time() + min(900, timeout)

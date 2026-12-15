@@ -1244,6 +1244,35 @@ def test_run_low_risk_happy_path_outcome_passes_oracle(
     assert _evaluate_low(outcome)["pass"] is True, _failed_ids(_evaluate_low(outcome))
 
 
+def test_run_low_risk_keeps_classifier_caller_run_eligible_for_automerge(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Automerge may succeed on the same caller run as the model route."""
+    case_dir = tmp_path / "case"
+    case_dir.mkdir()
+    (case_dir / "case.json").write_text(json.dumps(_low_case()), encoding="utf-8")
+    _patch_low_risk_happy_path(monkeypatch)
+    model_run_id = 11
+    seen_excludes: list[set[int]] = []
+
+    def capture_am_wait(*_a: object, **kwargs: object) -> dict:
+        excluded = kwargs.get("exclude_run_ids") or set()
+        seen_excludes.append(set(excluded))  # type: ignore[arg-type]
+        assert model_run_id not in excluded
+        return {
+            "databaseId": model_run_id,
+            "url": "https://example.test/run/11",
+            "jobs": [{"name": AUTOMERGE_MERGE_LEAF, "conclusion": "success"}],
+        }
+
+    monkeypatch.setattr(harness.automerge, "wait_for_pr_route_run", capture_am_wait)
+    outcome = harness.run_live_case(case_dir, _cfg())
+    assert outcome.get("blocked") is not True
+    assert seen_excludes and model_run_id not in seen_excludes[0]
+    assert outcome["automerge"]["run_id"] == model_run_id
+    assert _evaluate_low(outcome)["pass"] is True, _failed_ids(_evaluate_low(outcome))
+
+
 def test_parse_model_verdict_rejects_highest_default_marker() -> None:
     body = (
         f"{harness.HIGHEST_DEFAULT_MARKER}\n"
