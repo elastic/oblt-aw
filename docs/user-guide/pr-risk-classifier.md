@@ -102,7 +102,7 @@ Labels are applied only by the wrapper after deterministic checks — not by fre
 
 `label_eligible: false` in the verdict can also mean shadow mode (`comment-only`) or an empty allowlist, even when the assessed risk band is low.
 
-## Consumer policy (`apm.yml`)
+## Consumer policy (`apm.yml`) [consumer-policy-apmyml]
 
 Under `x-oblt-aw.<org>.workflows.pr-risk-classifier` on the PR **base**:
 
