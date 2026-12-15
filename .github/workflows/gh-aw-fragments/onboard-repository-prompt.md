@@ -103,6 +103,14 @@ where `<N>` is this onboard issue number (Phase 2 auto-start binds to that link)
 
 Run `python .github/scripts/update-token-policy-obs-repositories/update_token_policy.py --org <framework-suffix>` (or append sorted selector rows) for the org-scoped sync/distribute/settings policies. For the onboard policy file `token-policy-oblt-aw-onboard-repository-<onboard-suffix>.yaml`, append a selector row for `elastic/<repo>` when missing (keep existing platform and consumer selectors). Prefer folding into `temporary_id` `aw_catalog`; on retry use `aw_catalog_settings` when the open catalog PR lacks allowlist or onboard-selector coverage. Do **not** invent `-docs` sync/distribute/settings policies or use `ALWAYS_INCLUDE_REPOS`. Never rely on a later weekly job or on `active-repositories.json` alone.
 
+### Registration (`active-repositories.json`) — Phase 2
+
+When opening the `elastic/oblt-aw` registration PR (`temporary_id` `aw_obltaw`):
+
+1. Set `workflow-token-policy` to the catalog TokenPolicy’s **`spec.implementation.metadata.name`** — the Vault role id `token-policy-<12 lowercase hex chars>` from step **2c** / sha256 of the workflow ref base.
+2. Do **not** copy the Backstage Resource `metadata.name` (`token-policy-<repo>-oblt-aw`). That slug is not a Vault role and will break `create-token` / automerge.
+3. Read the value from the merged catalog file under `repos/catalog-info` (or recompute the hash). Neighboring rows in `config/<org-key>/active-repositories.json` show the expected shape.
+
 ### Consumer secrets — Phase 2
 
 Before deciding whether to open a secrets PR (do **not** hardcode secret names):
