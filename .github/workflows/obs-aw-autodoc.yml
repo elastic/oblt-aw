@@ -52,7 +52,7 @@ jobs:
     uses: ./.github/workflows/aw-resolve-agentic-assets.yml
     with:
       workflow-basename: obs-aw-autodoc.yml
-      platform-additional-instructions: ${{ inputs.e2e-autodoc-mode && 'E2E_AUTODOC_MODE=true. Evaluate ONLY `docs/testing/fixtures/e2e-autodoc-bait.md`. That file is an intentional incomplete documentation page that must be updated. Ignore all other documentation gaps and commit drift. Do not noop because the lookback window has no commits. File exactly one issue that cites that path and includes `E2E_AUTODOC_BAIT_MARKER` in the issue body.' || '' }}
+      platform-additional-instructions: ${{ inputs.e2e-autodoc-mode && 'E2E_AUTODOC_MODE=true. Evaluate ONLY `docs/testing/fixtures/e2e-autodoc-bait.md`. That file is an intentional incomplete documentation page that must be updated. Ignore all other documentation gaps and commit drift. Do not noop because the lookback window has no commits. File exactly one issue that cites that path and includes `E2E_AUTODOC_BAIT_MARKER` in the issue body. After one successful create_issue, stop. Do not call create_issue again. Do not call report_incomplete after create_issue succeeds or because the create_issue quota is exhausted.' || '' }}
 
   audit:
     if: inputs.shared-proceed == 'true'
@@ -77,9 +77,15 @@ jobs:
     secrets: inherit
 
   # Fix prompt lives in gh-aw-create-pr-from-issue.md; resolve still merges APM + autodocignore.
+  # always() so fix still runs when audit created an issue but conclusion failed
+  # (for example report_incomplete after a successful create_issue).
   resolve-apm-assets-fix:
     needs: audit
-    if: inputs.shared-proceed == 'true' && needs.audit.outputs.created_issue_number != ''
+    if: >-
+      always() &&
+      !cancelled() &&
+      inputs.shared-proceed == 'true' &&
+      needs.audit.outputs.created_issue_number != ''
     permissions:
       contents: read
       id-token: write
@@ -98,7 +104,11 @@ jobs:
       copilot-requests: write
       # Callee lock declares id-token: write (gh-aw >= v1.3.x activation/OIDC).
       id-token: write
-    if: inputs.shared-proceed == 'true' && needs.audit.outputs.created_issue_number != ''
+    if: >-
+      always() &&
+      !cancelled() &&
+      inputs.shared-proceed == 'true' &&
+      needs.audit.outputs.created_issue_number != ''
     # Relative so client @v0 / control-plane tip pins inherit the release train.
     uses: ./.github/workflows/gh-aw-create-pr-from-issue.lock.yml
     with:
@@ -114,7 +124,11 @@ jobs:
   # Step 3: Finalize autodoc PR — link audit issue for close-on-merge, assign reviewer, labels
   finalize-pr:
     needs: [audit, fix]
-    if: inputs.shared-proceed == 'true' && needs.fix.outputs.created_pr_number != ''
+    if: >-
+      always() &&
+      !cancelled() &&
+      inputs.shared-proceed == 'true' &&
+      needs.fix.outputs.created_pr_number != ''
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
@@ -163,7 +177,7 @@ jobs:
     needs: [audit, fix]
     if: >-
       always() &&
-      needs.audit.result == 'success' &&
+      !cancelled() &&
       needs.audit.outputs.created_issue_number != '' &&
       needs.fix.result == 'failure'
     runs-on: ubuntu-latest
@@ -200,7 +214,7 @@ jobs:
     needs: [audit, fix]
     if: >-
       always() &&
-      needs.audit.result == 'success' &&
+      !cancelled() &&
       needs.audit.outputs.created_issue_number != '' &&
       needs.fix.result == 'success' &&
       needs.fix.outputs.created_pr_number == ''

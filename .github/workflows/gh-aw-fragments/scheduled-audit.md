@@ -57,5 +57,8 @@ If there are findings that pass the quality gate, call `create_issue` with a str
 - Include links and references where possible
 - Make suggested actions concrete enough to act on without re-investigating
 - If a finding is ambiguous, it does not pass the quality gate — drop it
+- Call `create_issue` at most once, then stop
+- Do not call `create_issue` again after a successful emit
+- Do not call `report_incomplete` after `create_issue` succeeds, or because the `create_issue` quota is already used
 
 **Report Assignment:**

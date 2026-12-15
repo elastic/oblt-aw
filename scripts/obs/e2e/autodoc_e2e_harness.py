@@ -876,9 +876,19 @@ def run_live_case(
             # Positive invocation/PR paths require fix success. Negative paths
             # must still snapshot unexpected PRs without that gate.
             if (expect_fix_invoked or expect_fix_pr) and not fix_succeeded:
+                if not fix_ran and issue is not None:
+                    fix_block = (
+                        "Autodoc fix skipped after audit created an issue "
+                        f"(audit conclusion={job_conclusion!r}; "
+                        "fix leaf never ran)"
+                    )
+                else:
+                    fix_block = (
+                        "Autodoc fix agent did not succeed "
+                        f"(conclusion={fix_job_conclusion!r})"
+                    )
                 result = _blocked(
-                    f"Autodoc fix agent did not succeed "
-                    f"(conclusion={fix_job_conclusion!r})",
+                    fix_block,
                     path_gates={"dashboard_enabled": dashboard_ok},
                     schedule_trigger={
                         "run_seen": True,

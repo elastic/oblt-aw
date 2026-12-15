@@ -135,7 +135,7 @@ For each potentially impactful change or gap:
 - Test-only changes
 - **Intentional E2E autodoc bait** — Path: `docs/testing/fixtures/e2e-autodoc-bait.md` (see `docs/testing/autodoc-e2e-bait.md`).
   - **Normal runs** (no `E2E_AUTODOC_MODE=true` in `additional-instructions`): **skip** that path entirely; never file findings about it.
-  - **E2E mode** (`E2E_AUTODOC_MODE=true` in `additional-instructions`): evaluate **only** that path as an incomplete documentation page that must be updated. Ignore all other gaps and commit drift. File exactly one issue that cites that path and includes `E2E_AUTODOC_BAIT_MARKER` in the issue body.
+  - **E2E mode** (`E2E_AUTODOC_MODE=true` in `additional-instructions`): evaluate **only** that path as an incomplete documentation page that must be updated. Ignore all other gaps and commit drift. File exactly one issue that cites that path and includes `E2E_AUTODOC_BAIT_MARKER` in the issue body. After one successful `create_issue`, stop. Do not call `create_issue` again. Do not call `report_incomplete` after `create_issue` succeeds or because the `create_issue` quota is exhausted.
 - Minor changes where the existing docs are still substantially correct (e.g., a new optional parameter with a sensible default)
 - Changes that only affect internal implementation details not referenced in any documentation
 - **Markdown tables** — A leading `-` (or similar punctuation) inside a table cell can be intentional (for example as a lightweight icon or status marker, not a broken nested list). Do not flag these as formatting defects unless you can show they break rendering or contradict repository conventions.
