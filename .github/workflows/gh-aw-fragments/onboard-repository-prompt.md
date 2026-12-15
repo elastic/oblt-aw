@@ -118,9 +118,9 @@ Follow registering-resources step **8** in full. Open one settings PR (`temporar
 **Hard rules:**
 
 1. **Goal** — ensure [elastic-vault-github-plugin-prod](https://github.com/apps/elastic-vault-github-plugin-prod) is on classic BP `pull_request_bypassers` for the consumer **default branch**, plus merge-queue Integration `bypass_actors` only when **this** stack already has a `merge_queue` ruleset (step **8b**).
-2. **Never copy a sibling stack** — do not clone another repo’s `main.tf` (no release/`[0-9].x` patterns, `staging`, tag create/delete rulesets, status-check lists, or review settings borrowed from neighbors). Layout path and `terragrunt.hcl` `include "root"` may match neighbors; resource contents must not.
-3. **Stack already exists** — only append the Vault app to existing bypasser lists on this repo’s default-branch classic BP (and existing merge-queue ruleset when present). Do not add, remove, or rewrite other resources.
-4. **Stack missing** — create only `terragrunt.hcl` + a minimal default-branch `github_branch_protection` with Vault in `pull_request_bypassers` (exact HCL in registering step **8** / **8a**). Do not invent extra protections or rulesets.
+2. **Never copy a sibling stack** — do not clone another repo’s `main.tf` (no release/`[0-9].x` patterns, `staging`, tag create/delete rulesets, status checks, or review settings borrowed from neighbors). Layout path and `terragrunt.hcl` `include "root"` may match neighbors; resource contents must not.
+3. **Stack already exists** — only append the Vault app to existing bypasser lists on this repo’s default-branch classic BP (and existing merge-queue ruleset when present). Do not add, remove, or rewrite other resources or attributes.
+4. **Stack missing** — create only `terragrunt.hcl` + a default-branch `github_branch_protection` whose `required_pull_request_reviews` has **only** `pull_request_bypassers` (exact HCL in registering step **8** / **8a**). Do **not** set `require_code_owner_reviews`, `required_approving_review_count`, status checks, `enforce_admins`, or any other protection fields. Do not invent extra protections or rulesets.
 
 ### Consumer secrets — Phase 2
 
