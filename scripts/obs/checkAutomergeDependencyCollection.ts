@@ -26,7 +26,10 @@ const {
   loadCollectionsConfig,
   parseEnabledWorkflowsJson,
 } = require('./classifyAutomergeDependencyCollection.ts');
-const { parseAutomergePolicyJson } = require('./automergePolicy.ts');
+const {
+  parseAutomergePolicyJson,
+  requiresCodeownersEnforcement,
+} = require('./automergePolicy.ts');
 
 /**
  * @param {import('@octokit/rest').Octokit} github
@@ -132,6 +135,7 @@ module.exports.run = async function run({
     allowed: false,
     collectionId,
     validatedHeadSha: '',
+    codeownersEnforcement: false,
   });
 
   if (typeof prNumber !== 'number' || !Number.isFinite(prNumber)) {
@@ -149,8 +153,15 @@ module.exports.run = async function run({
   }
 
   let pathPolicy = { allow: [], deny: [] };
+  /** @type {{ require: boolean, paths: string[] }} */
+  let codeownersPolicy = { require: false, paths: [] };
   try {
-    pathPolicy = parseAutomergePolicyJson(policyJson).paths;
+    const policy = parseAutomergePolicyJson(policyJson);
+    pathPolicy = policy.paths;
+    codeownersPolicy = policy.requiredApprovals?.codeowners || {
+      require: false,
+      paths: [],
+    };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     core.info(
@@ -256,6 +267,10 @@ module.exports.run = async function run({
   }
 
   const { filenames, pathPolicyNames } = splitFileNamesForGates(listedFiles);
+  const codeownersEnforcement = requiresCodeownersEnforcement(
+    pathPolicyNames,
+    codeownersPolicy
+  );
   const outcome = classifyChangedFiles(
     filenames,
     collections,
@@ -268,11 +283,17 @@ module.exports.run = async function run({
     core.info(
       `PR #${prNumber}: dependency collection '${outcome.collectionId}' is enabled for automerge at ${headAfter}`
     );
+    if (codeownersEnforcement) {
+      core.info(
+        `PR #${prNumber}: required-approvals.codeowners.require applies; merge will skip Vault bypass`
+      );
+    }
     await removeGateCommentIfPresent(github, owner, repo, prNumber);
     return {
       allowed: true,
       collectionId: outcome.collectionId,
       validatedHeadSha: headAfter,
+      codeownersEnforcement,
     };
   }
 

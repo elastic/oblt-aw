@@ -118,8 +118,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.discover.outputs.candidates) }}
     steps:
-      - name: Create ephemeral GitHub token (configured policy)
-        id: create-token-explicit
+      - name: Create ephemeral GitHub token for gates (configured policy)
+        id: create-token-gates
         if: ${{ inputs.shared-token-policy != '' }}
         uses: elastic/oblt-actions/github/create-token@v1
         with:
@@ -217,7 +217,7 @@ jobs:
           AUTOMERGE_POLICY_JSON: ${{ steps.policy.outputs.automerge-policy-json }}
         with:
           # Prefer Vault so private-org MEMBER proof works for fork candidates.
-          github-token: ${{ steps.create-token-explicit.outputs.token || github.token }}
+          github-token: ${{ steps.create-token-gates.outputs.token || github.token }}
           script: |
             const path = require('node:path');
             const { createRequire } = require('node:module');
@@ -238,6 +238,7 @@ jobs:
               mergeMethod,
               authorLogin,
               headSha,
+              requiredApprovalLogins,
             } = await validate({
               github,
               context,
@@ -265,6 +266,12 @@ jobs:
             core.setOutput('pr-author-login', authorLogin || '');
             core.setOutput('pr-head-sha', headSha || '');
             core.setOutput('validated-head-sha', '');
+            core.setOutput(
+              'required-approval-logins-json',
+              JSON.stringify(
+                Array.isArray(requiredApprovalLogins) ? requiredApprovalLogins : []
+              )
+            );
             if (!ok || !weekdayOk) {
               core.info(`PR #${prNumber}: verify gate failed; skipping merge.`);
               core.setOutput('proceed', 'false');
@@ -279,7 +286,7 @@ jobs:
             }
 
             const { run: checkCollection } = rq('./scripts/obs/checkAutomergeDependencyCollection.ts');
-            const { allowed, validatedHeadSha } = await checkCollection({
+            const { allowed, validatedHeadSha, codeownersEnforcement } = await checkCollection({
               github,
               context,
               prNumber,
@@ -299,7 +306,23 @@ jobs:
               return;
             }
             core.setOutput('validated-head-sha', validatedHeadSha);
+            core.setOutput(
+              'codeowners-enforcement',
+              codeownersEnforcement ? 'true' : 'false'
+            );
             core.setOutput('proceed', 'true');
+
+      - name: Create ephemeral GitHub token (configured policy)
+        id: create-token-explicit
+        # Skip Vault when codeowners-enforcement so classic CODEOWNERS applies.
+        # Schedule github.token is write-capable (unlike fork pull_request tokens).
+        if: >-
+          steps.gates.outputs.proceed == 'true' &&
+          inputs.shared-token-policy != '' &&
+          steps.gates.outputs.codeowners-enforcement != 'true'
+        uses: elastic/oblt-actions/github/create-token@v1
+        with:
+          token-policy: ${{ inputs.shared-token-policy }}
 
       - name: Fail closed when consumer custom approve instructions are set
         id: fork-approve-instructions
@@ -344,7 +367,7 @@ jobs:
           matrix.kind == 'fork' &&
           steps.fork-approve-instructions.outcome == 'success'
         env:
-          GH_TOKEN: ${{ steps.create-token-explicit.outputs.token || github.token }}
+          GH_TOKEN: ${{ steps.create-token-gates.outputs.token || github.token }}
           PR_NUMBER: ${{ matrix.pr_number }}
           HEAD_SHA: ${{ steps.gates.outputs.validated-head-sha }}
           MATRIX_HEAD_SHA: ${{ matrix.head_sha }}
@@ -391,6 +414,7 @@ jobs:
           AUTOMERGE_ALLOWED_DAYS_JSON: ${{ steps.gates.outputs.allowed-days-json }}
           AUTOMERGE_MERGE_METHOD: ${{ steps.gates.outputs.merge-method }}
           AUTOMERGE_POLICY_JSON: ${{ steps.policy.outputs.automerge-policy-json }}
+          AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON: ${{ steps.gates.outputs.required-approval-logins-json }}
         run: |
           set -euo pipefail
           # shellcheck source=../../../scripts/obs/assert_automerge_approved_review.sh
@@ -403,6 +427,20 @@ jobs:
           fi
           if [[ -z "${PR_AUTHOR}" ]]; then
             echo "PR #${PR_NUMBER}: missing author login from validate; failing closed." >&2
+            exit 1
+          fi
+          req_rc=0
+          automerge_assert_required_approval_logins "${REPO}" "${PR_NUMBER}" "${HEAD_SHA}" || req_rc=$?
+          if [[ "${req_rc}" -eq 2 ]]; then
+            echo "PR #${PR_NUMBER}: required external approval still missing; next frequent schedule tick may merge."
+            exit 0
+          fi
+          if [[ "${req_rc}" -eq 3 ]]; then
+            echo "PR #${PR_NUMBER}: required external reviewer rejected the head; failing closed." >&2
+            exit 1
+          fi
+          if [[ "${req_rc}" -ne 0 ]]; then
+            echo "PR #${PR_NUMBER}: could not verify required external approvals; failing closed." >&2
             exit 1
           fi
           set +e
@@ -424,6 +462,10 @@ jobs:
             exit 1
           fi
           if [[ "${result}" == "merged" || "${result}" == "not_ready" || "${result}" == "skipped" ]]; then
+            exit 0
+          fi
+          if automerge_merge_error_is_review_required "${merge_out}"; then
+            echo "Treating as review_required / CODEOWNERS; next frequent schedule tick may merge."
             exit 0
           fi
           echo "Automerge deferred REST merge failed for PR #${PR_NUMBER} (result=${result})." >&2

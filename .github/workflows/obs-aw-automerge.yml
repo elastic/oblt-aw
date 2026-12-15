@@ -64,6 +64,7 @@ jobs:
       reported-author-association: ${{ steps.validate.outputs.reported-author-association }}
       verified-org-member: ${{ steps.validate.outputs.verified-org-member }}
       merge-method: ${{ steps.validate.outputs.merge-method }}
+      required-approval-logins-json: ${{ steps.validate.outputs.required-approval-logins-json }}
     steps:
       - name: Checkout consumer repository (apm.yml for automerge policy)
         uses: actions/checkout@v7
@@ -164,6 +165,7 @@ jobs:
               reportedAuthorAssociation,
               verifiedOrgMember,
               mergeMethod,
+              requiredApprovalLogins,
             } = await run({
               github,
               context,
@@ -215,6 +217,12 @@ jobs:
               'merge-method',
               typeof mergeMethod === 'string' && mergeMethod ? mergeMethod : 'squash'
             );
+            core.setOutput(
+              'required-approval-logins-json',
+              JSON.stringify(
+                Array.isArray(requiredApprovalLogins) ? requiredApprovalLogins : []
+              )
+            );
 
   # Classify dependency updates by changed file paths (no extra labels in consumer repos).
   # Posts a single PR comment when the collection is inactive, ambiguous, or unclassified.
@@ -228,6 +236,7 @@ jobs:
     outputs:
       allowed: ${{ steps.check-collection.outputs.allowed }}
       collection-id: ${{ steps.check-collection.outputs.collection-id }}
+      codeowners-enforcement: ${{ steps.check-collection.outputs.codeowners-enforcement }}
     steps:
       - name: Checkout elastic/oblt-aw (dependency collection gate only)
         uses: actions/checkout@v7
@@ -274,7 +283,7 @@ jobs:
             rq('tsx/cjs/api').register();
             const { run } = rq('./scripts/obs/checkAutomergeDependencyCollection.ts');
             const prNumber = parseInt(process.env.PR_NUMBER || '', 10);
-            const { allowed, collectionId } = await run({
+            const { allowed, collectionId, codeownersEnforcement } = await run({
               github,
               context,
               prNumber,
@@ -285,6 +294,10 @@ jobs:
             });
             core.setOutput('allowed', allowed ? 'true' : 'false');
             core.setOutput('collection-id', collectionId || '');
+            core.setOutput(
+              'codeowners-enforcement',
+              codeownersEnforcement ? 'true' : 'false'
+            );
 
   # Approve identity must differ from the PR author (GitHub rejects self-APPROVE).
   # Default: GITHUB_TOKEN (github-actions[bot]). When the author is github-actions[bot],
@@ -478,7 +491,13 @@ jobs:
 
       - name: Create ephemeral GitHub token (configured policy)
         id: create-token-explicit
-        if: ${{ inputs.shared-token-policy != '' }}
+        # Skip Vault when required-approvals.codeowners.require applies so GitHub
+        # CODEOWNERS / required reviews stay in force (GITHUB_TOKEN merge).
+        # Forks under that gate soft-skip below: pull_request GITHUB_TOKEN is
+        # read-only, and Vault would bypass CODEOWNERS.
+        if: >-
+          inputs.shared-token-policy != '' &&
+          needs.check-dependency-collection.outputs.codeowners-enforcement != 'true'
         uses: elastic/oblt-actions/github/create-token@v1
         with:
           token-policy: ${{ inputs.shared-token-policy }}
@@ -496,12 +515,46 @@ jobs:
           AUTOMERGE_ALLOWED_DAYS_JSON: ${{ needs.verify.outputs.allowed-days-json }}
           AUTOMERGE_MERGE_METHOD: ${{ needs.verify.outputs.merge-method }}
           AUTOMERGE_POLICY_JSON: ${{ needs.verify.outputs.automerge-policy-json }}
+          AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON: ${{ needs.verify.outputs.required-approval-logins-json }}
+          CODEOWNERS_ENFORCEMENT: ${{ needs.check-dependency-collection.outputs.codeowners-enforcement }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           set -euo pipefail
           # shellcheck source=../../../scripts/obs/assert_automerge_approved_review.sh
           source _oblt-aw/scripts/obs/assert_automerge_approved_review.sh
           # shellcheck source=../../../scripts/obs/automerge_armed_lib.sh
           source _oblt-aw/scripts/obs/automerge_armed_lib.sh
+          if [[ "${CODEOWNERS_ENFORCEMENT}" == "true" && "${PR_HEAD_REPO}" != "${REPO}" ]]; then
+            echo "Fork PR with codeowners-enforcement: soft-skip PR-path merge (read-only GITHUB_TOKEN; Vault would bypass)."
+            echo "Re-check required-approvals.logins before arming deferred merge."
+            set +e
+            req_out="$(automerge_assert_required_approval_logins \
+              "${REPO}" "${PR_NUMBER}" "${ASSERTED_SHA}" 2>&1)"
+            req_rc=$?
+            set -e
+            printf '%s\n' "${req_out}"
+            assert_reason="$(printf '%s\n' "${req_out}" | sed -n 's/^ASSERT_REASON=//p' | tail -n 1)"
+            if [[ -z "${assert_reason}" ]]; then
+              if [[ "${req_rc}" -eq 2 ]]; then
+                assert_reason=missing_required_approval
+              elif [[ "${req_rc}" -eq 3 ]]; then
+                assert_reason=rejected_required_approval
+              elif [[ "${req_rc}" -eq 0 ]]; then
+                assert_reason=ok
+              else
+                assert_reason=verify_failed
+              fi
+            fi
+            echo "assertReason=${assert_reason}" >> "${GITHUB_OUTPUT}"
+            # missing (2) or ok (0) → soft-defer for schedule; rejected/verify → fail closed.
+            if [[ "${req_rc}" -eq 0 || "${req_rc}" -eq 2 ]]; then
+              echo "Arm for deferred schedule merge with a write token that does not bypass CODEOWNERS."
+              echo "mergeResult=not_ready" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+            echo "mergeResult=merge_failed" >> "${GITHUB_OUTPUT}"
+            exit 1
+          fi
           set +e
           merge_out="$(automerge_squash_merge_at_sha \
             "${REPO}" "${PR_NUMBER}" "${ASSERTED_SHA}" "${PR_AUTHOR}" \
@@ -529,12 +582,13 @@ jobs:
   # (retry would only re-emit the same reason and confuse outcome messaging).
   # Pending checks → soft-succeed so arm-for-deferred-merge can mark the PR; other errors fail.
   rest-merge:
-    needs: [verify, automerge, assert-approved-review]
+    needs: [verify, automerge, assert-approved-review, check-dependency-collection]
     if: >-
       always() &&
       (needs.automerge.outputs.merge_result == 'merge_failed' ||
        needs.automerge.outputs.merge_result == 'not_ready') &&
       needs.automerge.outputs.merge_assert_reason != 'missing_approval' &&
+      needs.automerge.outputs.merge_assert_reason != 'rejected_required_approval' &&
       needs.automerge.outputs.merge_assert_reason != 'verify_failed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -573,7 +627,10 @@ jobs:
 
       - name: Create ephemeral GitHub token (configured policy)
         id: create-token-explicit
-        if: ${{ inputs.shared-token-policy != '' }}
+        # Same CODEOWNERS / fork rules as the primary merge job.
+        if: >-
+          inputs.shared-token-policy != '' &&
+          needs.check-dependency-collection.outputs.codeowners-enforcement != 'true'
         uses: elastic/oblt-actions/github/create-token@v1
         with:
           token-policy: ${{ inputs.shared-token-policy }}
@@ -591,12 +648,42 @@ jobs:
           AUTOMERGE_ALLOWED_DAYS_JSON: ${{ needs.verify.outputs.allowed-days-json }}
           AUTOMERGE_MERGE_METHOD: ${{ needs.verify.outputs.merge-method }}
           AUTOMERGE_POLICY_JSON: ${{ needs.verify.outputs.automerge-policy-json }}
+          AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON: ${{ needs.verify.outputs.required-approval-logins-json }}
+          CODEOWNERS_ENFORCEMENT: ${{ needs.check-dependency-collection.outputs.codeowners-enforcement }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           set -euo pipefail
           # shellcheck source=../../../scripts/obs/assert_automerge_approved_review.sh
           source _oblt-aw/scripts/obs/assert_automerge_approved_review.sh
           # shellcheck source=../../../scripts/obs/automerge_armed_lib.sh
           source _oblt-aw/scripts/obs/automerge_armed_lib.sh
+          if [[ "${CODEOWNERS_ENFORCEMENT}" == "true" && "${PR_HEAD_REPO}" != "${REPO}" ]]; then
+            echo "Fork PR with codeowners-enforcement: soft-skip REST merge; re-check required logins before arm."
+            set +e
+            req_out="$(automerge_assert_required_approval_logins \
+              "${REPO}" "${PR_NUMBER}" "${HEAD_SHA}" 2>&1)"
+            req_rc=$?
+            set -e
+            printf '%s\n' "${req_out}"
+            assert_reason="$(printf '%s\n' "${req_out}" | sed -n 's/^ASSERT_REASON=//p' | tail -n 1)"
+            if [[ -z "${assert_reason}" ]]; then
+              if [[ "${req_rc}" -eq 2 ]]; then
+                assert_reason=missing_required_approval
+              elif [[ "${req_rc}" -eq 3 ]]; then
+                assert_reason=rejected_required_approval
+              elif [[ "${req_rc}" -eq 0 ]]; then
+                assert_reason=ok
+              else
+                assert_reason=verify_failed
+              fi
+            fi
+            echo "assertReason=${assert_reason}" >> "${GITHUB_OUTPUT}"
+            echo "merged=false" >> "${GITHUB_OUTPUT}"
+            if [[ "${req_rc}" -eq 0 || "${req_rc}" -eq 2 ]]; then
+              exit 0
+            fi
+            exit 1
+          fi
           set +e
           merge_out="$(automerge_squash_merge_at_sha \
             "${REPO}" "${PR_NUMBER}" "${HEAD_SHA}" "${PR_AUTHOR}" \
@@ -620,7 +707,7 @@ jobs:
 
   # After rest-merge soft-succeeds on pending checks, upsert the SHA-bound armed comment.
   arm-for-deferred-merge:
-    needs: [rest-merge, assert-approved-review]
+    needs: [rest-merge, assert-approved-review, check-dependency-collection]
     if: >-
       always() &&
       needs.rest-merge.result == 'success' &&
@@ -630,6 +717,10 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      # Fork pull_request GITHUB_TOKEN cannot write the armed marker; mint Vault for
+      # the comment only. Deferred merge still skips Vault under codeowners-enforcement
+      # so schedule uses a write token that does not bypass CODEOWNERS.
+      id-token: write
     outputs:
       armed: ${{ steps.arm.outputs.armed }}
     steps:
@@ -645,15 +736,26 @@ jobs:
             scripts/obs/automerge_armed_lib.sh
           sparse-checkout-cone-mode: false
 
+      - name: Create ephemeral GitHub token for fork arm marker
+        id: create-token-arm
+        if: >-
+          inputs.shared-token-policy != '' &&
+          github.event.pull_request.head.repo.full_name != github.repository
+        uses: elastic/oblt-actions/github/create-token@v1
+        with:
+          token-policy: ${{ inputs.shared-token-policy }}
+
       - name: Upsert armed comment for deferred merge
         id: arm
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.create-token-arm.outputs.token || github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ needs.assert-approved-review.outputs.head_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          SHARED_TOKEN_POLICY: ${{ inputs.shared-token-policy }}
+          # Empty under codeowners-enforcement so the marker text matches deferred
+          # (workflow token, no Vault CODEOWNERS bypass).
+          SHARED_TOKEN_POLICY: ${{ needs.check-dependency-collection.outputs.codeowners-enforcement != 'true' && inputs.shared-token-policy || '' }}
         run: |
           set -euo pipefail
           # shellcheck source=../../../scripts/obs/automerge_armed_lib.sh
@@ -743,6 +845,7 @@ jobs:
           }
 
           missing_approve_detail="Missing APPROVE review: automerge requires a non-author GitHub review with state APPROVED for the current head (COMMENT-only eligibility is not enough). Re-run after the approve step submits event=APPROVE, or ask a maintainer to approve and merge manually."
+          rejected_required_detail="A required external reviewer (workflows.automerge.policy.required-approvals.logins) left CHANGES_REQUESTED or DISMISSED on the current head. Resolve that review, then re-run automerge, or ask a maintainer to merge manually."
           verify_failed_detail="Could not verify APPROVE review (checkout, API, or head-SHA lookup failed). Check the linked workflow run; do not assume approval is missing."
           stale_head_detail="PR head moved since this workflow event; approval was not re-checked for the new head. Re-run automerge on the current head, or ask a maintainer to merge manually."
 
@@ -750,6 +853,9 @@ jobs:
             case "${1:-}" in
               missing_approval)
                 fail_with_comment "${missing_approve_detail}"
+                ;;
+              rejected_required_approval)
+                fail_with_comment "${rejected_required_detail}"
                 ;;
               stale_head)
                 fail_with_comment "${stale_head_detail}"
@@ -795,9 +901,9 @@ jobs:
             :
           fi
 
-          # Permanent REST failure (CODEOWNERS, rules, etc.) — do not soft-succeed.
+          # Permanent REST failure (rules, etc.) — do not soft-succeed.
           if [ "${REST_RESULT}" = "failure" ]; then
-            fail_with_comment "REST merge failed with a non-retryable repository rule or required-check blocker (for example CODEOWNERS without Vault bypass). Check the linked workflow run for details, or ask a maintainer to merge this pull request manually."
+            fail_with_comment "REST merge failed with a non-retryable repository rule or required-check blocker. Check the linked workflow run for details, or ask a maintainer to merge this pull request manually."
           fi
 
           # not_ready soft-succeeds only when arming succeeded or we can still upsert
@@ -808,7 +914,7 @@ jobs:
               exit 1
             fi
             automerge_upsert_armed_comment "${REPO}" "${PR_NUMBER}" "${HEAD_SHA}" "${RUN_URL}" "${SHARED_TOKEN_POLICY}"
-            echo "PR not ready (pending checks); commented and soft-succeeding for deferred retry."
+            echo "PR not ready (pending checks, required external approval, or CODEOWNERS without bypass); commented and soft-succeeding for deferred retry."
             exit 0
           fi
 

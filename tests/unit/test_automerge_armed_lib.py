@@ -111,6 +111,34 @@ def test_merge_error_is_already_merged_message_matches(message: str) -> None:
 @pytest.mark.parametrize(
     "message",
     [
+        "At least 1 approving review is required by reviewers with write access.",
+        "Required reviewing from Code Owners is not satisfied.",
+        "Waiting on code owner review from @elastic/team",
+        "Pull request review required before merging",
+        "Changes requested by a reviewer block merge",
+    ],
+)
+def test_merge_error_is_review_required_matches(message: str) -> None:
+    result = _call("automerge_merge_error_is_review_required", message)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Required status checks have not succeeded.",
+        "Resource not accessible by integration",
+        "",
+    ],
+)
+def test_merge_error_is_review_required_rejects_other(message: str) -> None:
+    result = _call("automerge_merge_error_is_review_required", message)
+    assert result.returncode == 1, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
         "Pull Request is not mergeable",
         "Pull request is closed",
         "required status check is pending",
@@ -146,17 +174,24 @@ def test_armed_marker_line_rejects_invalid_sha(sha: str) -> None:
 
 _OTHER_SHA = _OTHER_SHA_HEAD
 _BOT = "github-actions[bot]"
+_VAULT_BOT = "elastic-vault-github-plugin-prod[bot]"
 
 
 def _armed_comments_json(
-    *, first_sha: str, first_id: int, second_sha: str, second_id: int
+    *,
+    first_sha: str,
+    first_id: int,
+    second_sha: str,
+    second_id: int,
+    first_login: str = _BOT,
+    second_login: str = _BOT,
 ) -> str:
     """Two bot armed markers; first entry is intentionally a different head SHA."""
     return (
         "["
-        f'{{"id":{first_id},"user":{{"login":"{_BOT}"}},'
+        f'{{"id":{first_id},"user":{{"login":"{first_login}"}},'
         f'"body":"<!-- obs-aw-automerge:armed sha={first_sha} -->\\n\\nold"}},'
-        f'{{"id":{second_id},"user":{{"login":"{_BOT}"}},'
+        f'{{"id":{second_id},"user":{{"login":"{second_login}"}},'
         f'"body":"<!-- obs-aw-automerge:armed sha={second_sha} -->\\n\\ncurrent"}}'
         "]"
     )
@@ -207,6 +242,50 @@ def test_find_bot_armed_comment_id_empty_when_sha_absent() -> None:
         "automerge_find_bot_armed_comment_id_from_json",
         comments,
         missing,
+    )
+    assert result.returncode == 0
+    assert result.stdout.strip() == ""
+
+
+def test_find_bot_armed_comment_id_accepts_vault_author() -> None:
+    comments = _armed_comments_json(
+        first_sha=_OTHER_SHA,
+        first_id=101,
+        second_sha=_VALID_SHA,
+        second_id=303,
+        second_login=_VAULT_BOT,
+    )
+    result = _call(
+        "automerge_find_bot_armed_comment_id_from_json",
+        comments,
+        _VALID_SHA,
+    )
+    assert result.returncode == 0
+    assert result.stdout.strip() == "303"
+
+
+def test_comments_armed_for_sha_accepts_vault_author() -> None:
+    comments = (
+        "["
+        f'{{"id":303,"user":{{"login":"{_VAULT_BOT}"}},'
+        f'"body":"<!-- obs-aw-automerge:armed sha={_VALID_SHA} -->\\n\\nfork arm"}}'
+        "]"
+    )
+    result = _call("automerge_comments_armed_for_sha", comments, _VALID_SHA)
+    assert result.returncode == 0
+
+
+def test_find_bot_armed_comment_id_rejects_untrusted_author() -> None:
+    comments = (
+        "["
+        f'{{"id":404,"user":{{"login":"random-user"}},'
+        f'"body":"<!-- obs-aw-automerge:armed sha={_VALID_SHA} -->\\n\\nspoof"}}'
+        "]"
+    )
+    result = _call(
+        "automerge_find_bot_armed_comment_id_from_json",
+        comments,
+        _VALID_SHA,
     )
     assert result.returncode == 0
     assert result.stdout.strip() == ""
@@ -1117,3 +1196,115 @@ def test_ensure_non_author_approve_rejects_invalid_sha(
     assert result.returncode == 1
     assert "40-hex" in result.stderr
     assert not post_log.exists()
+
+
+_REQUIRED_LOGIN = "release-manager"
+
+
+def _install_required_login_merge_gh(
+    tmp_path: pathlib.Path, *, reviews: list[dict], allow_merge: bool
+) -> dict[str, str]:
+    """Fake gh for squash merge with required logins set and no weekday gate."""
+    env = _install_fake_gh(
+        tmp_path,
+        _fake_gh_squash_script(
+            head_sha=_VALID_SHA,
+            reviews_json=json.dumps(reviews),
+            allow_merge=allow_merge,
+        ),
+    )
+    env["AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON"] = json.dumps([_REQUIRED_LOGIN])
+    env["AUTOMERGE_ALLOWED_DAYS_JSON"] = "[]"
+    env.pop("AUTOMERGE_POLICY_JSON", None)
+    return env
+
+
+@pytest.mark.parametrize(
+    "required_reviews",
+    [
+        pytest.param([], id="no-review"),
+        pytest.param(
+            [_ensure_review(state="COMMENTED", login=_REQUIRED_LOGIN, review_id=2)],
+            id="comment-only",
+        ),
+        pytest.param(
+            [
+                _ensure_review(
+                    state="APPROVED",
+                    login=_REQUIRED_LOGIN,
+                    commit_id=_OTHER_SHA_HEAD,
+                    review_id=2,
+                )
+            ],
+            id="approved-stale-head",
+        ),
+    ],
+)
+def test_squash_merge_required_login_missing_is_not_ready(
+    tmp_path: pathlib.Path, required_reviews: list[dict]
+) -> None:
+    """Missing required approval on the head must soft-defer without merge PUT."""
+    reviews = [
+        _ensure_review(state="APPROVED", login=_APPROVER, review_id=1),
+        *required_reviews,
+    ]
+    env = _install_required_login_merge_gh(tmp_path, reviews=reviews, allow_merge=False)
+    result = _bash_merge(_squash(), env=env)
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "MERGE_RESULT=not_ready" in result.stdout
+    assert "ASSERT_REASON=missing_required_approval" in result.stdout
+    assert "MERGE_RESULT=merged" not in result.stdout
+    assert "merge must not run" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    "required_reviews",
+    [
+        pytest.param(
+            [
+                _ensure_review(
+                    state="CHANGES_REQUESTED", login=_REQUIRED_LOGIN, review_id=2
+                )
+            ],
+            id="changes-requested",
+        ),
+        pytest.param(
+            [
+                _ensure_review(state="APPROVED", login=_REQUIRED_LOGIN, review_id=2),
+                _ensure_review(state="DISMISSED", login=_REQUIRED_LOGIN, review_id=3),
+            ],
+            id="approved-then-dismissed",
+        ),
+    ],
+)
+def test_squash_merge_required_login_rejected_fails_closed(
+    tmp_path: pathlib.Path, required_reviews: list[dict]
+) -> None:
+    """Rejected or dismissed required approval must fail closed without merge PUT."""
+    reviews = [
+        _ensure_review(state="APPROVED", login=_APPROVER, review_id=1),
+        *required_reviews,
+    ]
+    env = _install_required_login_merge_gh(tmp_path, reviews=reviews, allow_merge=False)
+    result = _bash_merge(_squash(), env=env)
+    assert result.returncode == 1, result.stderr + result.stdout
+    assert "MERGE_RESULT=merge_failed" in result.stdout
+    assert "ASSERT_REASON=rejected_required_approval" in result.stdout
+    assert "MERGE_RESULT=not_ready" not in result.stdout
+    assert "merge must not run" not in result.stderr
+
+
+def test_squash_merge_required_login_approved_merges_at_sha(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Required login APPROVED on the head allows the SHA-bound merge PUT."""
+    reviews = [
+        _ensure_review(state="APPROVED", login=_APPROVER, review_id=1),
+        _ensure_review(state="APPROVED", login=_REQUIRED_LOGIN, review_id=2),
+    ]
+    env = _install_required_login_merge_gh(tmp_path, reviews=reviews, allow_merge=True)
+    result = _bash_merge(_squash(), env=env)
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "ASSERT_REASON=ok" in result.stdout
+    assert "All required approval logins APPROVED" in result.stdout
+    assert "MERGE_RESULT=merged" in result.stdout

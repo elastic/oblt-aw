@@ -24,6 +24,32 @@ def test_deferred_validate_prefers_vault_token() -> None:
     steps = merge.get("steps") or []
     gates = next(s for s in steps if s.get("id") == "gates")
     assert gates.get("with", {}).get("github-token") == (
+        "${{ steps.create-token-gates.outputs.token || github.token }}"
+    )
+
+
+def test_deferred_fork_approve_uses_gates_token() -> None:
+    """Approve must not fall back to github.token when codeowners skips explicit."""
+    jobs = _load_workflow()
+    merge = jobs["merge"]
+    steps = merge.get("steps") or []
+    fork_approve = next(s for s in steps if s.get("id") == "fork-approve")
+    env = fork_approve.get("env") or {}
+    assert env.get("GH_TOKEN") == (
+        "${{ steps.create-token-gates.outputs.token || github.token }}"
+    )
+
+
+def test_deferred_merge_uses_explicit_token() -> None:
+    """Merge keeps the explicit token so codeowners enforcement is not bypassed."""
+    jobs = _load_workflow()
+    merge = jobs["merge"]
+    steps = merge.get("steps") or []
+    merge_step = next(
+        s for s in steps if str(s.get("name") or "").startswith("Merge candidate")
+    )
+    env = merge_step.get("env") or {}
+    assert env.get("GH_TOKEN") == (
         "${{ steps.create-token-explicit.outputs.token || github.token }}"
     )
 
