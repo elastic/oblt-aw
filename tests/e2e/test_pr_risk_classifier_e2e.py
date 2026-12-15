@@ -880,3 +880,200 @@ def test_oracle_main_passes_checked_in_case(tmp_path: pathlib.Path) -> None:
         LIVE_CASE_ID,
     ]
     assert oracle.main(argv) == 0
+
+
+# --- low-risk Automerge case ---------------------------------------------
+
+LOW_CASE_ID = "low-risk-automerge-live"
+AUTOMERGE_MERGE_LEAF = "run-obs-aw-pull-request / automerge / automerge"
+
+
+def _low_case() -> dict:
+    return json.loads(
+        (TESTDATA_ROOT / "cases" / LOW_CASE_ID / "case.json").read_text(
+            encoding="utf-8"
+        )
+    )
+
+
+def _synthetic_low_outcome(**overrides: object) -> dict:
+    branch = f"{harness.LOW_FIXTURE_BRANCH_PREFIX}run-1"
+    base_branch = f"{harness.LOW_BASE_BRANCH_PREFIX}run-1"
+    base = {
+        "workflow_id": "obs:pr-risk-classifier",
+        "case_id": LOW_CASE_ID,
+        "layer": "e2e",
+        "mode": "live",
+        "agent_invoked": True,
+        "pr_author": oracle.CANONICAL_ALLOWED_PR_AUTHOR,
+        "pr_number": 99,
+        "pr_head_branch": branch,
+        "pr_base_branch": base_branch,
+        "fixture": {
+            "label": harness.LOW_FIXTURE_LABEL,
+            "branch_prefix": harness.LOW_FIXTURE_BRANCH_PREFIX,
+            "base_branch_prefix": harness.LOW_BASE_BRANCH_PREFIX,
+            "branch": branch,
+            "base_branch": base_branch,
+            "pr_number": 99,
+            "risk_defs_absent": False,
+            "risk_defs_seeded": True,
+            "cleaned_up": True,
+            "head_absent": True,
+            "base_absent": True,
+        },
+        "path_gates": {"dashboard_enabled": True, "author_matches_allowed": True},
+        "pr_risk_classifier": {
+            "run_seen": True,
+            "job_executed": False,
+            "job_conclusion": "skipped",
+            "matched_job_name": HIGHEST_LEAF,
+            "reconcile_job_conclusion": "success",
+            "reconcile_matched_job_name": RECONCILE_LEAF,
+            "model_job_executed": True,
+            "model_job_conclusion": "success",
+            "model_matched_job_name": MODEL_LEAF,
+        },
+        "pr_risk_classifier_comment": {
+            "id": 2,
+            "user": harness.ALLOWED_AUTHOR,
+            "markers_present": {
+                harness.VERDICT_MARKER: True,
+                harness.VERDICT_END_MARKER: True,
+                harness.HIGHEST_DEFAULT_MARKER: False,
+            },
+            "verdict_risk": "low",
+            "label_eligible": True,
+        },
+        "labels": {
+            "observed": [harness.LOW_FIXTURE_LABEL, harness.MERGE_READY_LABEL],
+            "trigger_label": harness.MERGE_READY_LABEL,
+            "trigger_label_present": True,
+        },
+        "automerge": {
+            "run_seen": True,
+            "job_executed": True,
+            "job_conclusion": "success",
+            "matched_job_name": AUTOMERGE_MERGE_LEAF,
+            "merged": True,
+            "merged_at": "2026-01-01T00:00:00Z",
+        },
+    }
+    base.update(overrides)
+    return base
+
+
+def _evaluate_low(
+    outcome: dict,
+    *,
+    case_expectations: dict | None = None,
+    case_trigger: dict | None = None,
+) -> dict:
+    case = _low_case()
+    return oracle.evaluate_outcome(
+        outcome,
+        case_expectations=case["expectations"]
+        if case_expectations is None
+        else case_expectations,
+        case_trigger=case["trigger"] if case_trigger is None else case_trigger,
+    )
+
+
+def test_low_risk_case_json_schema_matches_oracle() -> None:
+    case = _low_case()
+    assert oracle.case_expectations_schema_error("live", case["expectations"]) is None
+    assert oracle.case_trigger_schema_error(case["trigger"], low_risk=True) is None
+    assert set(case["trigger"]) == set(harness.REQUIRED_TRUE_TRIGGER_KEYS_LOW_RISK)
+    assert set(case["expectations"]) == set(oracle._LIVE_LOW_RISK_EXPECTATION_KEYS)
+
+
+def test_low_risk_canonical_constants_lockstep() -> None:
+    assert oracle.CANONICAL_LOW_FIXTURE_LABEL == harness.LOW_FIXTURE_LABEL
+    assert (
+        oracle.CANONICAL_LOW_FIXTURE_BRANCH_PREFIX == harness.LOW_FIXTURE_BRANCH_PREFIX
+    )
+    assert oracle.CANONICAL_LOW_BASE_BRANCH_PREFIX == harness.LOW_BASE_BRANCH_PREFIX
+    assert oracle.CANONICAL_MERGE_READY_LABEL == harness.MERGE_READY_LABEL
+    assert (
+        oracle.CANONICAL_AUTOMERGE_MERGE_LEAF_SUFFIX
+        == harness.AUTOMERGE_MERGE_LEAF_SUFFIX
+    )
+    low_cfg = _cfg()["low_risk_automerge"]
+    assert low_cfg["e2e_pr"]["label"] == harness.LOW_FIXTURE_LABEL
+    assert low_cfg["e2e_pr"]["branch_prefix"] == harness.LOW_FIXTURE_BRANCH_PREFIX
+    assert low_cfg["policy_apm_path"]
+    assert (ROOT / low_cfg["policy_apm_path"]).is_file()
+    assert (ROOT / low_cfg["risk_fragment_source_path"]).is_file()
+
+
+def test_oracle_low_risk_happy_path_passes() -> None:
+    report = _evaluate_low(_synthetic_low_outcome())
+    assert report["pass"] is True, _failed_ids(report)
+
+
+@pytest.mark.parametrize("key", harness.REQUIRED_TRUE_TRIGGER_KEYS_LOW_RISK)
+def test_run_low_risk_rejects_required_true_flag_before_mutation(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+) -> None:
+    case = _low_case()
+    case["trigger"] = dict(case["trigger"])
+    case["trigger"][key] = False
+    case_dir = tmp_path / "case"
+    case_dir.mkdir()
+    (case_dir / "case.json").write_text(json.dumps(case), encoding="utf-8")
+
+    def _boom(*_a: object, **_k: object) -> object:
+        raise AssertionError(f"remote call must not run when {key}=false")
+
+    monkeypatch.setattr(harness, "dashboard_enables_all", _boom)
+    monkeypatch.setattr(harness, "create_stacked_low_risk_fixture", _boom)
+    outcome = harness.run_live_case(case_dir, _cfg())
+    assert outcome["blocked"] is True
+    assert key in str(outcome["block_reason"])
+
+
+def test_oracle_low_risk_rejects_missing_merge() -> None:
+    outcome = _synthetic_low_outcome()
+    outcome["automerge"] = {
+        "run_seen": True,
+        "job_executed": False,
+        "job_conclusion": None,
+        "matched_job_name": None,
+        "merged": False,
+    }
+    report = _evaluate_low(outcome)
+    assert "automerge_merged" in _failed_ids(report)
+
+
+def test_oracle_low_risk_rejects_high_verdict() -> None:
+    outcome = _synthetic_low_outcome()
+    outcome["pr_risk_classifier_comment"]["verdict_risk"] = "high"
+    outcome["pr_risk_classifier_comment"]["label_eligible"] = False
+    report = _evaluate_low(outcome)
+    assert "low_risk_comment" in _failed_ids(report)
+
+
+def test_parse_model_verdict_rejects_highest_default_marker() -> None:
+    body = (
+        f"{harness.HIGHEST_DEFAULT_MARKER}\n"
+        f"{harness.VERDICT_MARKER}\n"
+        "risk: low\n"
+        "label_eligible: true\n"
+        f"{harness.VERDICT_END_MARKER}\n"
+    )
+    assert harness.parse_model_verdict_comment(body) is None
+
+
+def test_parse_model_verdict_accepts_low() -> None:
+    body = (
+        f"{harness.VERDICT_MARKER}\n"
+        "risk: low\n"
+        "label_eligible: true\n"
+        f"{harness.VERDICT_END_MARKER}\n"
+    )
+    parsed = harness.parse_model_verdict_comment(body)
+    assert parsed is not None
+    assert parsed["verdict_risk"] == "low"
+    assert parsed["label_eligible"] is True

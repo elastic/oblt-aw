@@ -3,13 +3,32 @@
   "workflow_id": "obs:pr-risk-classifier",
   "consumer_repo": "elastic/oblt-aw",
   "pull_request_trigger_workflow_file": "trigger-obs-aw-pull-request.yml",
-  "poll_timeout_seconds": 1800,
+  "poll_timeout_seconds": 3600,
   "poll_interval_seconds": 20,
   "e2e_pr": {
     "label": "e2e:pr-risk-classifier",
     "branch_prefix": "e2e/pr-risk-classifier/",
     "title_template": "[e2e] PR risk classifier empty risk definitions",
     "body": "Ephemeral E2E fixture PR for obs:pr-risk-classifier (fail-closed path: no consumer risk-level Markdown). Created as Vault app so pull_request workflows run without Approve-and-run."
+  },
+  "low_risk_automerge": {
+    "e2e_pr": {
+      "label": "e2e:pr-risk-classifier-low",
+      "branch_prefix": "e2e/pr-risk-classifier-low/",
+      "base_branch_prefix": "e2e/pr-risk-classifier-low/base/",
+      "title_template": "[e2e][pr-risk-classifier-low] Low risk Automerge fixture {run_id}",
+      "body": "Ephemeral E2E fixture PR for obs:pr-risk-classifier low-risk + Automerge path. Stacked base seeds APM policy; authored as the Vault app so pull_request workflows run without Approve-and-run."
+    },
+    "policy_apm_path": "testdata/agentic/pr-risk-classifier/cases/low-risk-automerge-live/policy-apm.yml",
+    "risk_fragment_source_path": "testdata/agentic/pr-risk-classifier/cases/low-risk-automerge-live/pr-risk-levels-e2e-low.md",
+    "risk_fragment_dest_path": ".github/ai/fragments/pr-risk-levels-e2e-low.md",
+    "fixture_marker_path": "e2e-fixtures/pr-risk-classifier-low/marker.txt",
+    "merge_ready_label": "oblt-aw/ai/merge-ready",
+    "required_dashboard_ids": [
+      "obs:automerge",
+      "obs:automerge:all-files",
+      "obs:pr-risk-classifier"
+    ]
   },
   "required_dashboard_ids": ["obs:pr-risk-classifier"],
   "pr_risk_classifier_comment_markers": [

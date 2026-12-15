@@ -16,10 +16,14 @@
 
 """Structured oracle for obs:pr-risk-classifier live E2E outcomes.
 
-Asserts the fail-closed empty-definitions path: dashboard gate, the named
-``highest-risk-comment`` leaf, the highest-risk verdict comment, the skipped
-model job, no Automerge trigger label, and fixture cleanup evidence. Never
-compares free-text prose.
+Supports two live cases:
+
+* empty-risk-defs-live — highest-risk-comment, high verdict, model skipped,
+  no Automerge trigger label, fixture cleanup.
+* low-risk-automerge-live — model leaf, low verdict, merge-ready applied,
+  Automerge merge into stacked base, stacked cleanup.
+
+Never compares free-text prose.
 """
 
 from __future__ import annotations
@@ -35,15 +39,21 @@ WORKFLOW_ID = "obs:pr-risk-classifier"
 CANONICAL_ALLOWED_PR_AUTHOR = "elastic-vault-github-plugin-prod[bot]"
 CANONICAL_FIXTURE_BRANCH_PREFIX = "e2e/pr-risk-classifier/"
 CANONICAL_FIXTURE_LABEL = "e2e:pr-risk-classifier"
+CANONICAL_LOW_FIXTURE_BRANCH_PREFIX = "e2e/pr-risk-classifier-low/"
+CANONICAL_LOW_BASE_BRANCH_PREFIX = "e2e/pr-risk-classifier-low/base/"
+CANONICAL_LOW_FIXTURE_LABEL = "e2e:pr-risk-classifier-low"
 CANONICAL_HIGHEST_RISK_JOB_SUFFIX = " / pr-risk-classifier / highest-risk-comment"
 CANONICAL_RECONCILE_JOB_SUFFIX = " / pr-risk-classifier / reconcile-labels"
 CANONICAL_MODEL_CALL_SUFFIX = " / pr-risk-classifier / pr-risk-classifier"
 CANONICAL_MODEL_JOB_SUFFIX = " / pr-risk-classifier / pr-risk-classifier / conclusion"
+CANONICAL_AUTOMERGE_MERGE_LEAF_SUFFIX = " / automerge / automerge"
 CANONICAL_HIGHEST_DEFAULT_MARKER = "<!-- obs-aw-pr-risk-classifier:highest-default -->"
 CANONICAL_VERDICT_MARKER = "---pr-risk-classifier:verdict---"
 CANONICAL_VERDICT_END_MARKER = "---/pr-risk-classifier:verdict---"
 CANONICAL_VERDICT_RISK = "high"
-CANONICAL_FORBIDDEN_TRIGGER_LABELS = ("oblt-aw/ai/merge-ready",)
+CANONICAL_LOW_VERDICT_RISK = "low"
+CANONICAL_MERGE_READY_LABEL = "oblt-aw/ai/merge-ready"
+CANONICAL_FORBIDDEN_TRIGGER_LABELS = (CANONICAL_MERGE_READY_LABEL,)
 CANONICAL_VERDICT_COMMENT_ACTORS = frozenset(
     {
         "elastic-vault-github-plugin-prod[bot]",
@@ -59,12 +69,33 @@ _LIVE_REQUIRED_EXPECTATION_KEYS = (
     "no_trigger_label_applied",
 )
 
+_LIVE_LOW_RISK_EXPECTATION_KEYS = (
+    "dashboard_enabled",
+    "model_job_executed",
+    "low_risk_comment",
+    "trigger_label_applied",
+    "automerge_merged",
+)
+
 _LIVE_REQUIRED_TRIGGER_BOOL_KEYS = (
     "require_open_pr",
     "force_empty_risk_defs",
     "require_allowed_pr_author",
     "wait_pr_risk_classifier",
 )
+
+_LIVE_LOW_RISK_TRIGGER_BOOL_KEYS = (
+    "require_open_pr",
+    "force_stacked_policy_base",
+    "require_allowed_pr_author",
+    "wait_pr_risk_classifier",
+    "wait_automerge",
+    "expect_merge",
+)
+
+
+def _is_low_risk_automerge_case(expectations: dict[str, Any]) -> bool:
+    return "automerge_merged" in expectations
 
 
 def _load_json(path: Path) -> Any:
@@ -122,10 +153,18 @@ def case_expectations_schema_error(
 ) -> str | None:
     if mode != "live":
         return f"unsupported outcome mode {mode!r}; only live E2E is supported"
-    missing = [k for k in _LIVE_REQUIRED_EXPECTATION_KEYS if k not in expectations]
-    if missing:
-        return f"live expectations missing required keys: {missing}"
-    for key in _LIVE_REQUIRED_EXPECTATION_KEYS:
+    low_risk = _is_low_risk_automerge_case(expectations)
+    required = (
+        _LIVE_LOW_RISK_EXPECTATION_KEYS if low_risk else _LIVE_REQUIRED_EXPECTATION_KEYS
+    )
+    # Reject mixed / typo maps: require exact key set for the case mode.
+    if set(expectations.keys()) != set(required):
+        return (
+            "live expectations key set mismatch for "
+            f"{'low-risk-automerge' if low_risk else 'empty-risk'} case: "
+            f"got {sorted(expectations)} expected {list(required)}"
+        )
+    for key in required:
         try:
             _as_bool(expectations[key])
         except TypeError as exc:
@@ -133,11 +172,21 @@ def case_expectations_schema_error(
     return None
 
 
-def case_trigger_schema_error(trigger: dict[str, Any]) -> str | None:
-    missing = [k for k in _LIVE_REQUIRED_TRIGGER_BOOL_KEYS if k not in trigger]
-    if missing:
-        return f"live trigger missing required keys: {missing}"
-    for key in _LIVE_REQUIRED_TRIGGER_BOOL_KEYS:
+def case_trigger_schema_error(
+    trigger: dict[str, Any], *, low_risk: bool = False
+) -> str | None:
+    required = (
+        _LIVE_LOW_RISK_TRIGGER_BOOL_KEYS
+        if low_risk
+        else _LIVE_REQUIRED_TRIGGER_BOOL_KEYS
+    )
+    if set(trigger.keys()) != set(required):
+        return (
+            "live trigger key set mismatch for "
+            f"{'low-risk-automerge' if low_risk else 'empty-risk'} case: "
+            f"got {sorted(trigger)} expected {list(required)}"
+        )
+    for key in required:
         try:
             _as_bool(trigger[key])
         except TypeError as exc:
@@ -194,6 +243,15 @@ def evaluate_outcome(
         else:
             expectations = case_expectations
 
+    low_risk = (
+        _is_low_risk_automerge_case(expectations)
+        if expectations
+        else (
+            isinstance(case_trigger, dict)
+            and "force_stacked_policy_base" in case_trigger
+        )
+    )
+
     trigger: dict[str, Any] = {}
     if not isinstance(case_trigger, dict) or not case_trigger:
         _check(
@@ -206,7 +264,7 @@ def evaluate_outcome(
             ),
         )
     else:
-        trigger_error = case_trigger_schema_error(case_trigger)
+        trigger_error = case_trigger_schema_error(case_trigger, low_risk=low_risk)
         if trigger_error is not None:
             _check(checks, "case_trigger", False, trigger_error)
         else:
@@ -245,9 +303,255 @@ def evaluate_outcome(
             "notes": ["Only live E2E outcomes are supported."],
         }
 
+    if low_risk and expectations:
+        return _evaluate_live_low_risk(
+            outcome, expectations, trigger, checks, workflow_id, case_id, layer, mode
+        )
     return _evaluate_live(
         outcome, expectations, trigger, checks, workflow_id, case_id, layer, mode
     )
+
+
+def _evaluate_live_low_risk(
+    outcome: dict[str, Any],
+    expectations: dict[str, Any],
+    trigger: dict[str, Any],
+    checks: list[dict[str, Any]],
+    workflow_id: str,
+    case_id: str,
+    layer: str,
+    mode: str,
+) -> dict[str, Any]:
+    """Oracle for stacked-base low-risk + Automerge merge."""
+    path_gates = outcome.get("path_gates") or {}
+    prc = outcome.get("pr_risk_classifier") or {}
+    comment = outcome.get("pr_risk_classifier_comment")
+    labels = outcome.get("labels") or {}
+    automerge = outcome.get("automerge") or {}
+    raw_fixture = outcome.get("fixture")
+    fixture: dict[str, Any] = raw_fixture if isinstance(raw_fixture, dict) else {}
+
+    _check(checks, "layer_e2e", layer == "e2e", f"layer={layer!r}")
+
+    trigger_flags: dict[str, bool] = {}
+    trigger_ok = bool(trigger)
+    try:
+        for key in _LIVE_LOW_RISK_TRIGGER_BOOL_KEYS:
+            trigger_flags[key] = _trigger_bool(trigger, key, default=False)
+        trigger_ok = trigger_ok and all(trigger_flags.values())
+        _check(checks, "case_trigger_enforced", trigger_ok, f"{trigger_flags}")
+    except TypeError as exc:
+        trigger_ok = False
+        _check(checks, "case_trigger_enforced", False, str(exc))
+
+    pr_number = outcome.get("pr_number")
+    fixture_pr = fixture.get("pr_number")
+    branch = str(fixture.get("branch") or "")
+    base_branch = str(fixture.get("base_branch") or "")
+    pr_head = str(outcome.get("pr_head_branch") or "")
+    pr_base = str(outcome.get("pr_base_branch") or "")
+    label = str(fixture.get("label") or "")
+    pr_ok = isinstance(pr_number, int) and pr_number > 0 and fixture_pr == pr_number
+    branch_ok = (
+        branch.startswith(CANONICAL_LOW_FIXTURE_BRANCH_PREFIX)
+        and pr_head.startswith(CANONICAL_LOW_FIXTURE_BRANCH_PREFIX)
+        and pr_head == branch
+    )
+    base_ok = (
+        base_branch.startswith(CANONICAL_LOW_BASE_BRANCH_PREFIX)
+        and pr_base == base_branch
+    )
+    label_ok = label == CANONICAL_LOW_FIXTURE_LABEL
+    defs_seeded = fixture.get("risk_defs_seeded") is True
+    defs_absent = fixture.get("risk_defs_absent") is False
+    _check(
+        checks,
+        "fixture_identity",
+        pr_ok and branch_ok and base_ok and label_ok and defs_seeded and defs_absent,
+        (
+            f"pr_number={pr_number!r} fixture_pr={fixture_pr!r} "
+            f"branch={branch!r} pr_head_branch={pr_head!r} "
+            f"base_branch={base_branch!r} pr_base_branch={pr_base!r} "
+            f"label={label!r} risk_defs_seeded={fixture.get('risk_defs_seeded')!r} "
+            f"risk_defs_absent={fixture.get('risk_defs_absent')!r}"
+        ),
+    )
+
+    if not expectations:
+        return _report(outcome, checks, workflow_id, case_id, layer, mode)
+
+    try:
+        expected = _as_bool(expectations["dashboard_enabled"])
+        actual = _as_bool(path_gates.get("dashboard_enabled"))
+        _check(
+            checks,
+            "dashboard_enabled",
+            actual == expected,
+            f"expected={expected} actual={actual}",
+        )
+    except TypeError as exc:
+        _check(checks, "dashboard_enabled", False, str(exc))
+
+    pr_author = str(outcome.get("pr_author") or "")
+    _check(
+        checks,
+        "author_allowed",
+        pr_author == CANONICAL_ALLOWED_PR_AUTHOR,
+        f"pr_author={pr_author!r} canonical={CANONICAL_ALLOWED_PR_AUTHOR!r}",
+    )
+
+    try:
+        expected = _as_bool(expectations["model_job_executed"])
+        executed = _as_bool(prc.get("model_job_executed"))
+        model_name = str(prc.get("model_matched_job_name") or "")
+        model_conclusion = prc.get("model_job_conclusion")
+        reconcile = prc.get("reconcile_job_conclusion")
+        reconcile_name = str(prc.get("reconcile_matched_job_name") or "")
+        leaf_ok = model_name.lower().endswith(CANONICAL_MODEL_JOB_SUFFIX.lower())
+        reconcile_ok = reconcile_name.lower().endswith(
+            CANONICAL_RECONCILE_JOB_SUFFIX.lower()
+        )
+        ok = (
+            expected
+            and executed
+            and leaf_ok
+            and model_conclusion == "success"
+            and reconcile == "success"
+            and reconcile_ok
+        )
+        _check(
+            checks,
+            "model_job_executed",
+            ok,
+            (
+                f"expected={expected} model_job_executed={executed} "
+                f"model_job_conclusion={model_conclusion!r} "
+                f"model_matched_job_name={model_name!r} "
+                f"reconcile_job_conclusion={reconcile!r} "
+                f"reconcile_matched_job_name={reconcile_name!r}"
+            ),
+        )
+    except TypeError as exc:
+        _check(checks, "model_job_executed", False, str(exc))
+
+    try:
+        expected = _as_bool(expectations["low_risk_comment"])
+        comment_obj: dict[str, Any] = comment if isinstance(comment, dict) else {}
+        present = bool(comment_obj.get("id"))
+        raw_markers = comment_obj.get("markers_present")
+        markers = raw_markers if isinstance(raw_markers, dict) else {}
+        markers_ok = (
+            markers.get(CANONICAL_VERDICT_MARKER) is True
+            and markers.get(CANONICAL_VERDICT_END_MARKER) is True
+            and markers.get(CANONICAL_HIGHEST_DEFAULT_MARKER) is not True
+        )
+        risk = comment_obj.get("verdict_risk")
+        eligible = comment_obj.get("label_eligible")
+        user_raw = comment_obj.get("user")
+        user = user_raw.strip().lower() if isinstance(user_raw, str) else ""
+        publisher_ok = user in {
+            actor.lower() for actor in CANONICAL_VERDICT_COMMENT_ACTORS
+        }
+        ok = (
+            expected
+            and present
+            and markers_ok
+            and publisher_ok
+            and risk == CANONICAL_LOW_VERDICT_RISK
+            and eligible is True
+        )
+        _check(
+            checks,
+            "low_risk_comment",
+            ok,
+            (
+                f"expected={expected} present={present} markers_ok={markers_ok} "
+                f"publisher_ok={publisher_ok} user={user_raw!r} "
+                f"verdict_risk={risk!r} label_eligible={eligible!r}"
+            ),
+        )
+    except TypeError as exc:
+        _check(checks, "low_risk_comment", False, str(exc))
+
+    try:
+        expected = _as_bool(expectations["trigger_label_applied"])
+        observed = labels.get("observed") if isinstance(labels, dict) else None
+        if not isinstance(observed, list) or not all(
+            isinstance(item, str) for item in observed
+        ):
+            _check(
+                checks,
+                "trigger_label_applied",
+                False,
+                f"labels.observed must be a list of strings, got {observed!r}",
+            )
+        else:
+            present = CANONICAL_MERGE_READY_LABEL in observed
+            _check(
+                checks,
+                "trigger_label_applied",
+                present == expected and label in observed,
+                (
+                    f"expected={expected} merge_ready_present={present} "
+                    f"observed={observed!r}"
+                ),
+            )
+    except TypeError as exc:
+        _check(checks, "trigger_label_applied", False, str(exc))
+
+    try:
+        expected = _as_bool(expectations["automerge_merged"])
+        am_obj: dict[str, Any] = automerge if isinstance(automerge, dict) else {}
+        merged = am_obj.get("merged") is True
+        job_executed = am_obj.get("job_executed") is True
+        matched = str(am_obj.get("matched_job_name") or "")
+        conclusion = am_obj.get("job_conclusion")
+        leaf_ok = matched.lower().endswith(
+            CANONICAL_AUTOMERGE_MERGE_LEAF_SUFFIX.lower()
+        )
+        ok = (
+            expected and merged and job_executed and leaf_ok and conclusion == "success"
+        )
+        _check(
+            checks,
+            "automerge_merged",
+            ok,
+            (
+                f"expected={expected} merged={am_obj.get('merged')!r} "
+                f"job_executed={am_obj.get('job_executed')!r} "
+                f"job_conclusion={conclusion!r} matched_job_name={matched!r}"
+            ),
+        )
+    except TypeError as exc:
+        _check(checks, "automerge_merged", False, str(exc))
+
+    if pr_number is not None or fixture_pr is not None:
+        cleanup_error = fixture.get("cleanup_error")
+        cleaned = (
+            fixture.get("cleaned_up") is True
+            and fixture.get("head_absent") is True
+            and fixture.get("base_absent") is True
+        )
+        _check(
+            checks,
+            "fixture_cleaned_up",
+            cleaned and not cleanup_error,
+            (
+                f"cleaned_up={fixture.get('cleaned_up')!r} "
+                f"head_absent={fixture.get('head_absent')!r} "
+                f"base_absent={fixture.get('base_absent')!r} "
+                f"cleanup_error={cleanup_error!r}"
+            ),
+        )
+    else:
+        _check(
+            checks,
+            "fixture_cleaned_up",
+            False,
+            "no fixture PR evidence (pr_number missing); cannot assert cleanup",
+        )
+
+    return _report(outcome, checks, workflow_id, case_id, layer, mode)
 
 
 def _evaluate_live(

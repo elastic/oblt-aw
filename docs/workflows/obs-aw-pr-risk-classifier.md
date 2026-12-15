@@ -29,7 +29,7 @@ Maturity is **experimental** with `default_enabled: false`.
 
 ### APM policy (actuation knobs)
 
-Under `x-oblt-aw.<org>.workflows.pr-risk-classifier.policy` on the **default branch**:
+Under `x-oblt-aw.<org>.workflows.pr-risk-classifier.policy` on the PR **base** revision:
 
 | Key | Default when unset | Meaning |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ When the workflow is enabled but resolve finds **no** consumer risk-level Markdo
 
 ### Trusted resolve ref
 
-The wrapper leaves `consumer-ref` **empty** so `aw-resolve-agentic-assets` checks out the repository **default branch tip**. Do not resolve policy or risk-level Markdown from the PR head or from `pull_request.base.sha`.
+The wrapper passes `consumer-ref` as the PR **base** SHA (same trust model as automerge and dependency-review). Do not resolve policy or risk-level Markdown from the PR head.
 
 ## Comparison (Claude Approvals vs this route)
 

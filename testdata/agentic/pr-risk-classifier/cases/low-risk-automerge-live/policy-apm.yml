@@ -1,0 +1,17 @@
+# Ephemeral consumer policy seeded onto the stacked E2E base only.
+# Trusted by pr-risk-classifier resolve at PR base SHA (never PR head).
+x-oblt-aw:
+  version: 1
+  obs:
+    fragments:
+      pr-risk-levels-e2e-low: .github/ai/fragments/pr-risk-levels-e2e-low.md
+    common: {}
+    workflows:
+      pr-risk-classifier:
+        additional-instructions-fragments:
+          - pr-risk-levels-e2e-low
+        policy:
+          mode: apply-label
+          max-risk-for-label: low
+          trigger-labels:
+            - oblt-aw/ai/merge-ready

@@ -2,13 +2,13 @@
 name: E2E — PR risk classifier
 
 # Manual production E2E for obs:pr-risk-classifier against elastic/oblt-aw.
-# Fail-closed path: creates an ephemeral fixture PR as the Vault app (OIDC
-# create-token using workflow-token-policy from config/e2e.json or
-# config/release.json) with no consumer risk-level Markdown, then asserts the
-# highest-risk-comment leaf, a high-risk verdict comment, and no Automerge
-# trigger label. Vault authorship avoids the github-actions[bot] "Approve and
-# run" gate on pull_request workflows.
-# Not part of the default PR required gate in ci.yml.
+# Cases:
+# - empty-risk-defs-live: fail-closed path (no consumer risk Markdown on PR
+#   base) → highest-risk-comment, no Automerge trigger label.
+# - low-risk-automerge-live: stacked base seeds testdata apm.yml + risk
+#   fragment → model low verdict → merge-ready → Automerge into temporary base.
+# Vault authorship avoids the github-actions[bot] "Approve and run" gate on
+# pull_request workflows. Not part of the default PR required gate in ci.yml.
 on:
   workflow_dispatch:
     inputs:
@@ -28,18 +28,20 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: e2e-pr-risk-classifier
-  cancel-in-progress: false
-
-env:
-  CASE_ID: empty-risk-defs-live
-
 jobs:
   e2e:
-    name: PR risk classifier E2E
+    name: PR risk classifier E2E (${{ matrix.case_id }})
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        case_id:
+          - empty-risk-defs-live
+          - low-risk-automerge-live
+    concurrency:
+      group: e2e-pr-risk-classifier-${{ matrix.case_id }}
+      cancel-in-progress: false
     permissions:
       contents: write
       pull-requests: write
@@ -48,6 +50,7 @@ jobs:
       checks: read
       id-token: write
     env:
+      CASE_ID: ${{ matrix.case_id }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: Checkout default branch (dispatch guard)
