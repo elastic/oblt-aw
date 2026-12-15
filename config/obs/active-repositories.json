@@ -1,6 +1,12 @@
 {
   "repositories": [
     {
+      "repository": "elastic/android-agent-demo",
+      "pin-class": "production",
+      "workflow-token-policy": "token-policy-f139b4cf86e7",
+      "ai-assets-token-policy": ""
+    },
+    {
       "repository": "elastic/apm-agent-android",
       "pin-class": "production",
       "workflow-token-policy": "token-policy-8f29a664b18b",
