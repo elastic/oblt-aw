@@ -34,7 +34,7 @@ flowchart TD
 |---------|--------|
 | Parent Automerge and collection checkboxes | You via Control Plane dashboard |
 | Optional `apm.yml` automerge policy | You in the consumer repository (PR **base** ref) |
-| Applying an effective trigger label | Maintainer, [Dependency Review](dependency-review.md), or a repo classifier / bridge |
+| Applying an effective trigger label | Maintainer, [Dependency Review](dependency-review.md), or [PR Risk Classifier](pr-risk-classifier.md) |
 | Approve, merge, and deferred retry | Framework Automerge route |
 
 ## Enable Automerge on the Control Plane dashboard

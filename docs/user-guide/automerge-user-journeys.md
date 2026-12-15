@@ -43,7 +43,7 @@ flowchart TD
 |---------|--------|
 | Parent Automerge and collection checkboxes | You via Control Plane dashboard |
 | Optional `apm.yml` automerge policy (labels, authors, forks) | You in the consumer repository |
-| Applying an effective trigger label | Maintainer, Dependency Review, or a repo classifier / bridge |
+| Applying an effective trigger label | Maintainer, [Dependency Review](dependency-review.md), or [PR Risk Classifier](pr-risk-classifier.md) |
 | Approve, merge, and deferred retry | Framework Automerge route |
 
 ## Journey 1 — Enable non-dependency Automerge
@@ -77,7 +77,7 @@ x-oblt-aw:
 Goal: Automerge when your repo’s label is present, not only merge-ready.
 
 1. **In root `apm.yml`, list extra labels under `workflows.automerge.policy.trigger-labels`** — Each listed label is added to the effective set. Omitting `oblt-aw/ai/merge-ready` does not remove it.
-2. **Decide who applies the label** — For a first proof, a maintainer can add the label by hand. Later, Dependency Review or a repository classifier / bridge can apply the same label. Automerge does not invent labels; it only checks that at least one effective label is on the PR.
+2. **Decide who applies the label** — For a first proof, a maintainer can add the label by hand. Later, [Dependency Review](dependency-review.md) or [PR Risk Classifier](pr-risk-classifier.md) can apply an allowlisted label. Automerge does not invent labels; it only checks that at least one effective label is on the PR.
 3. **Prove with a labeled PR** — Open a non-draft PR that should use `all-files`, apply one effective label, and confirm approve/merge (or arm when checks are still pending).
 
 ## Journey 3 — Customize authors
