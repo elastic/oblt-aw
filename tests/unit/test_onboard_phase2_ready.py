@@ -115,23 +115,24 @@ def test_check_phase2_box_checks_unchecked_line() -> None:
 
 
 def test_add_comment_target_supports_repository_dispatch() -> None:
-    """Phase 2 dispatch has no issue context; target must use client_payload."""
+    """Sticky phase upsert needs target \"*\" plus host allows-comment-ids."""
     source = (
         _REPO / ".github/workflows/gh-aw-fragments/onboard-repository-host.md"
     ).read_text(encoding="utf-8")
     lock = (
         _REPO / ".github/workflows/gh-aw-onboard-repository-obs.lock.yml"
     ).read_text(encoding="utf-8")
-    expected = (
-        "${{ github.event.issue.number || github.event.client_payload.issue_number }}"
-    )
-    assert f"target: {expected}" in source
-    assert (
-        "target: triggering"
-        not in source.split("add-comment:", 1)[1].split("create-pull-request:", 1)[0]
-    )
-    assert expected in lock
-    assert '"target":"triggering"' not in lock
+    add_comment_block = source.split("add-comment:", 1)[1].split(
+        "create-pull-request:", 1
+    )[0]
+    assert 'target: "*"' in add_comment_block
+    assert "allows-comment-ids:" in add_comment_block
+    assert "steps.phase-comment.outputs.allows_comment_ids" in add_comment_block
+    assert "target: triggering" not in add_comment_block
+    # Lock embeds safe-outputs config as a YAML-escaped JSON string.
+    assert '\\"target\\":\\"*\\"' in lock
+    assert "steps.phase-comment.outputs.allows_comment_ids" in lock
+    assert '\\"target\\":\\"triggering\\"' not in lock
 
 
 def test_process_issue_skips_without_awaiting_label(
