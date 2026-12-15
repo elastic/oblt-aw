@@ -157,23 +157,38 @@ test('validateAutomergePr returns not ok without merge-ready label', async () =>
 
 test('validateAutomergePr returns not ok for draft, fork, or same ref', async () => {
   const { core } = makeCore();
-  for (const data of [
-    basePr({ draft: true }),
-    basePr({ head: { sha: 'a', repo: { full_name: 'fork/r' }, ref: 'f' } }),
-    basePr({ head: { sha: 'a', repo: { full_name: 'elastic/r' }, ref: 'main' }, base: { repo: { full_name: 'elastic/r' }, ref: 'main' } }),
-  ]) {
-    const github = {
-      rest: {
-        pulls: { get: async () => ({ data }) },
-      },
-    };
+  const cases = [
+    {
+      data: basePr({ draft: true }),
+      skipReason: 'draft',
+    },
+    {
+      data: basePr({
+        head: { sha: 'a', repo: { full_name: 'fork/r' }, ref: 'f' },
+      }),
+      skipReason: 'fork_excluded',
+    },
+    {
+      data: basePr({
+        head: {
+          sha: 'a',
+          repo: { full_name: 'elastic/r' },
+          ref: 'main',
+        },
+        base: { repo: { full_name: 'elastic/r' }, ref: 'main' },
+      }),
+      skipReason: 'head_equals_base',
+    },
+  ];
+  for (const { data, skipReason } of cases) {
     const r = await run({
-      github,
+      github: githubForPr(data),
       context: { repo: { owner: 'elastic', repo: 'r' } },
       prNumber: 9,
       core,
     });
     assert.equal(r.ok, false);
+    assert.equal(r.skipReason, skipReason);
   }
 });
 
@@ -699,21 +714,13 @@ test('validateAutomergePr mixed authors COLLABORATOR + forks MEMBER keeps same-r
 
 test('validateAutomergePr still rejects untrusted fork under author-association policy', async () => {
   const { core } = makeCore();
-  const github = {
-    rest: {
-      pulls: {
-        get: async () => ({
-          data: basePr({
-            author_association: 'NONE',
-            head: { sha: 'a', repo: { full_name: 'outsider/r' }, ref: 'feat' },
-            base: { repo: { full_name: 'elastic/r' }, ref: 'main' },
-          }),
-        }),
-      },
-    },
-  };
+  const data = basePr({
+    author_association: 'NONE',
+    head: { sha: 'a', repo: { full_name: 'outsider/r' }, ref: 'feat' },
+    base: { repo: { full_name: 'elastic/r' }, ref: 'main' },
+  });
   const r = await run({
-    github,
+    github: githubForPr(data),
     context: { repo: { owner: 'elastic', repo: 'r' } },
     prNumber: 23,
     core,
@@ -725,6 +732,7 @@ test('validateAutomergePr still rejects untrusted fork under author-association 
     },
   });
   assert.equal(r.ok, false);
+  assert.equal(r.skipReason, 'fork_excluded');
 });
 
 test('validateAutomergePr soft-defers disallowed UTC weekday (ok true, weekdayOk false)', async () => {
