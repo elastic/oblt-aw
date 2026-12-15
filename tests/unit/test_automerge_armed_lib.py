@@ -1196,3 +1196,115 @@ def test_ensure_non_author_approve_rejects_invalid_sha(
     assert result.returncode == 1
     assert "40-hex" in result.stderr
     assert not post_log.exists()
+
+
+_REQUIRED_LOGIN = "release-manager"
+
+
+def _install_required_login_merge_gh(
+    tmp_path: pathlib.Path, *, reviews: list[dict], allow_merge: bool
+) -> dict[str, str]:
+    """Fake gh for squash merge with required logins set and no weekday gate."""
+    env = _install_fake_gh(
+        tmp_path,
+        _fake_gh_squash_script(
+            head_sha=_VALID_SHA,
+            reviews_json=json.dumps(reviews),
+            allow_merge=allow_merge,
+        ),
+    )
+    env["AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON"] = json.dumps([_REQUIRED_LOGIN])
+    env["AUTOMERGE_ALLOWED_DAYS_JSON"] = "[]"
+    env.pop("AUTOMERGE_POLICY_JSON", None)
+    return env
+
+
+@pytest.mark.parametrize(
+    "required_reviews",
+    [
+        pytest.param([], id="no-review"),
+        pytest.param(
+            [_ensure_review(state="COMMENTED", login=_REQUIRED_LOGIN, review_id=2)],
+            id="comment-only",
+        ),
+        pytest.param(
+            [
+                _ensure_review(
+                    state="APPROVED",
+                    login=_REQUIRED_LOGIN,
+                    commit_id=_OTHER_SHA_HEAD,
+                    review_id=2,
+                )
+            ],
+            id="approved-stale-head",
+        ),
+    ],
+)
+def test_squash_merge_required_login_missing_is_not_ready(
+    tmp_path: pathlib.Path, required_reviews: list[dict]
+) -> None:
+    """Missing required approval on the head must soft-defer without merge PUT."""
+    reviews = [
+        _ensure_review(state="APPROVED", login=_APPROVER, review_id=1),
+        *required_reviews,
+    ]
+    env = _install_required_login_merge_gh(tmp_path, reviews=reviews, allow_merge=False)
+    result = _bash_merge(_squash(), env=env)
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "MERGE_RESULT=not_ready" in result.stdout
+    assert "ASSERT_REASON=missing_required_approval" in result.stdout
+    assert "MERGE_RESULT=merged" not in result.stdout
+    assert "merge must not run" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    "required_reviews",
+    [
+        pytest.param(
+            [
+                _ensure_review(
+                    state="CHANGES_REQUESTED", login=_REQUIRED_LOGIN, review_id=2
+                )
+            ],
+            id="changes-requested",
+        ),
+        pytest.param(
+            [
+                _ensure_review(state="APPROVED", login=_REQUIRED_LOGIN, review_id=2),
+                _ensure_review(state="DISMISSED", login=_REQUIRED_LOGIN, review_id=3),
+            ],
+            id="approved-then-dismissed",
+        ),
+    ],
+)
+def test_squash_merge_required_login_rejected_fails_closed(
+    tmp_path: pathlib.Path, required_reviews: list[dict]
+) -> None:
+    """Rejected or dismissed required approval must fail closed without merge PUT."""
+    reviews = [
+        _ensure_review(state="APPROVED", login=_APPROVER, review_id=1),
+        *required_reviews,
+    ]
+    env = _install_required_login_merge_gh(tmp_path, reviews=reviews, allow_merge=False)
+    result = _bash_merge(_squash(), env=env)
+    assert result.returncode == 1, result.stderr + result.stdout
+    assert "MERGE_RESULT=merge_failed" in result.stdout
+    assert "ASSERT_REASON=rejected_required_approval" in result.stdout
+    assert "MERGE_RESULT=not_ready" not in result.stdout
+    assert "merge must not run" not in result.stderr
+
+
+def test_squash_merge_required_login_approved_merges_at_sha(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Required login APPROVED on the head allows the SHA-bound merge PUT."""
+    reviews = [
+        _ensure_review(state="APPROVED", login=_APPROVER, review_id=1),
+        _ensure_review(state="APPROVED", login=_REQUIRED_LOGIN, review_id=2),
+    ]
+    env = _install_required_login_merge_gh(tmp_path, reviews=reviews, allow_merge=True)
+    result = _bash_merge(_squash(), env=env)
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "ASSERT_REASON=ok" in result.stdout
+    assert "All required approval logins APPROVED" in result.stdout
+    assert "MERGE_RESULT=merged" in result.stdout

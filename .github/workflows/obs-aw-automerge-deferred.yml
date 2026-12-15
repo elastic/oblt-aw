@@ -367,7 +367,7 @@ jobs:
           matrix.kind == 'fork' &&
           steps.fork-approve-instructions.outcome == 'success'
         env:
-          GH_TOKEN: ${{ steps.create-token-explicit.outputs.token || github.token }}
+          GH_TOKEN: ${{ steps.create-token-gates.outputs.token || github.token }}
           PR_NUMBER: ${{ matrix.pr_number }}
           HEAD_SHA: ${{ steps.gates.outputs.validated-head-sha }}
           MATRIX_HEAD_SHA: ${{ matrix.head_sha }}
