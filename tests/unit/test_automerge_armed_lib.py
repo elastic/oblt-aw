@@ -916,6 +916,62 @@ def test_squash_merge_at_sha_skips_when_label_actor_untrusted(
     assert "trusted trigger-label applier" in result.stderr
 
 
+@pytest.mark.parametrize(
+    ("actors_env", "applier"),
+    [
+        (None, "human-reviewer"),
+        (None, "github-actions[bot]"),
+        ("[]", "human-reviewer"),
+        ("[]", "github-actions[bot]"),
+    ],
+)
+def test_squash_merge_at_sha_skips_untrusted_under_default_vault_actors(
+    tmp_path: pathlib.Path,
+    actors_env: str | None,
+    applier: str,
+) -> None:
+    """Unset or [] label-actors must still reject human / Actions appliers."""
+    timeline = json.dumps(
+        [
+            {
+                "event": "labeled",
+                "label": {"name": "oblt-aw/ai/merge-ready"},
+                "actor": {"login": applier},
+            }
+        ]
+    )
+    env = _install_fake_gh(
+        tmp_path,
+        _fake_gh_squash_script(
+            head_sha=_VALID_SHA,
+            timeline_json=timeline,
+            allow_merge=False,
+        ),
+    )
+    if actors_env is None:
+        env.pop("AUTOMERGE_LABEL_ACTORS_JSON", None)
+    else:
+        env["AUTOMERGE_LABEL_ACTORS_JSON"] = actors_env
+    result = _bash_merge(_squash(), env=env)
+    assert result.returncode == 0, result.stderr
+    assert "MERGE_RESULT=skipped" in result.stdout
+    assert "MERGE_RESULT=merged" not in result.stdout
+    assert "trusted trigger-label applier" in result.stderr
+
+
+def test_squash_merge_at_sha_accepts_vault_when_label_actors_unset(
+    tmp_path: pathlib.Path,
+) -> None:
+    env = _install_fake_gh(
+        tmp_path,
+        _fake_gh_squash_script(head_sha=_VALID_SHA, merge_body="", merge_exit=0),
+    )
+    env.pop("AUTOMERGE_LABEL_ACTORS_JSON", None)
+    result = _bash_merge(_squash(), env=env)
+    assert result.returncode == 0, result.stderr
+    assert "MERGE_RESULT=merged" in result.stdout
+
+
 def test_squash_merge_at_sha_weekday_policy_is_not_ready(
     tmp_path: pathlib.Path,
 ) -> None:

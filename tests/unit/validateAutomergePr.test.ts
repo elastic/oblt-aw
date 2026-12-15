@@ -1075,3 +1075,98 @@ test('validateAutomergePr defaults merge-method to squash', async () => {
   assert.equal(r.ok, true);
   assert.equal(r.mergeMethod, 'squash');
 });
+
+test('validateAutomergePr fallback without automergePolicy rejects untrusted actors', async () => {
+  const Module = require('node:module');
+  const originalLoad = Module._load;
+  const clearRelated = () => {
+    for (const key of Object.keys(require.cache)) {
+      if (
+        key.includes('automergePolicy') ||
+        key.includes('validateAutomergePr')
+      ) {
+        delete require.cache[key];
+      }
+    }
+  };
+
+  Module._load = function loadWithoutPolicy(request, parent, isMain) {
+    if (String(request).includes('automergePolicy')) {
+      const err = new Error(`Cannot find module '${request}'`);
+      err.code = 'MODULE_NOT_FOUND';
+      throw err;
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+
+  try {
+    clearRelated();
+    const isolated = require('../../scripts/obs/validateAutomergePr.ts');
+    assert.equal(
+      isolated.DEFAULT_TRUSTED_LABEL_ACTOR,
+      'elastic-vault-github-plugin-prod[bot]'
+    );
+
+    let timelineCalls = 0;
+    const humanTimeline = [
+      {
+        event: 'labeled',
+        label: { name: 'oblt-aw/ai/merge-ready' },
+        actor: { login: 'human-reviewer' },
+      },
+    ];
+    const ghaTimeline = [
+      {
+        event: 'labeled',
+        label: { name: 'oblt-aw/ai/merge-ready' },
+        actor: { login: 'github-actions[bot]' },
+      },
+    ];
+    const vaultTimeline = [
+      {
+        event: 'labeled',
+        label: { name: 'oblt-aw/ai/merge-ready' },
+        actor: { login: 'elastic-vault-github-plugin-prod[bot]' },
+      },
+    ];
+
+    const runIsolated = async (timeline) => {
+      const { core } = makeCore();
+      return isolated.run({
+        github: {
+          paginate: async () => {
+            timelineCalls += 1;
+            return timeline;
+          },
+          rest: {
+            pulls: { get: async () => ({ data: basePr() }) },
+            issues: { listEventsForTimeline: {} },
+          },
+        },
+        context: { repo: { owner: 'elastic', repo: 'r' } },
+        prNumber: 880,
+        core,
+      });
+    };
+
+    const rejectedHuman = await runIsolated(humanTimeline);
+    assert.equal(rejectedHuman.ok, false);
+    assert.equal(rejectedHuman.skipReason, 'untrusted_label_actor');
+    assert.deepEqual(rejectedHuman.labelActorsAllow, [
+      'elastic-vault-github-plugin-prod[bot]',
+    ]);
+
+    const rejectedGha = await runIsolated(ghaTimeline);
+    assert.equal(rejectedGha.ok, false);
+    assert.equal(rejectedGha.skipReason, 'untrusted_label_actor');
+
+    const acceptedVault = await runIsolated(vaultTimeline);
+    assert.equal(acceptedVault.ok, true);
+    assert.equal(timelineCalls, 3);
+  } finally {
+    Module._load = originalLoad;
+    clearRelated();
+    // Restore the sibling-loaded module for any later tests in this file.
+    require('../../scripts/obs/validateAutomergePr.ts');
+  }
+});
