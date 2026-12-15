@@ -27,10 +27,13 @@ from typing import Any
 
 from onboard_phase2_labels import gh_api
 
-# Match headings like "## Onboarding update (Phase 1)" (ATX level flexible).
-_PHASE_HEADING_RE = re.compile(
-    r"(?im)^#{1,6}\s*Onboarding update\s*\(\s*Phase\s*(?P<phase>[12])\s*\)\s*$"
+# Match a single line like "## Onboarding update (Phase 1)" (ATX level flexible).
+_PHASE_HEADING_LINE_RE = re.compile(
+    r"(?i)^#{1,6}\s*Onboarding update\s*\(\s*Phase\s*(?P<phase>[12])\s*\)\s*$"
 )
+
+# Safe-outputs publisher for onboard sticky comments (observed on live runs).
+_ONBOARD_COMMENT_AUTHOR = "elastic-vault-github-plugin-prod[bot]"
 
 _COMMENT_ID_FILE = Path(".onboard-phase-comment-id")
 
@@ -44,25 +47,41 @@ def parse_phase(value: str | int) -> int:
 
 
 def phase_from_onboarding_heading(body: str) -> int | None:
-    """Return 1 or 2 when *body* has an Onboarding update (Phase N) heading."""
-    match = _PHASE_HEADING_RE.search(body or "")
-    if match is None:
-        return None
-    return int(match.group("phase"))
+    """Return 1 or 2 when the first non-empty line is the Phase heading.
+
+    Mid-body or fenced quotes of the heading do not count.
+    """
+    for line in (body or "").splitlines():
+        if not line.strip():
+            continue
+        match = _PHASE_HEADING_LINE_RE.match(line)
+        if match is None:
+            return None
+        return int(match.group("phase"))
+    return None
+
+
+def _is_onboard_publisher(user: object) -> bool:
+    """True when *user* is the onboard safe-outputs Bot account."""
+    return (
+        isinstance(user, dict)
+        and user.get("type") == "Bot"
+        and user.get("login") == _ONBOARD_COMMENT_AUTHOR
+    )
 
 
 def find_phase_update_comment_id(
     comments: list[dict[str, Any]],
     phase: int,
 ) -> int | None:
-    """Return the latest Bot comment id for ``## Onboarding update (Phase N)``.
+    """Return the latest owned sticky id for ``## Onboarding update (Phase N)``.
 
-    Human comments that quote the same heading are ignored so we never
-    allowlist a maintainer note for replacement. Returns ``None`` when no
-    Bot match exists (agent should create a new sticky).
+    Only ``elastic-vault-github-plugin-prod[bot]`` comments whose body starts
+    with the Phase heading are eligible. Other bots, humans, and quoted
+    headings return ``None`` so the agent creates a new sticky.
     """
     wanted = parse_phase(phase)
-    bot_ids: list[int] = []
+    owned_ids: list[int] = []
     for comment in comments:
         if not isinstance(comment, dict):
             continue
@@ -74,14 +93,13 @@ def find_phase_update_comment_id(
             continue
         if phase_from_onboarding_heading(body) != wanted:
             continue
-        user = comment.get("user")
-        if not (isinstance(user, dict) and user.get("type") == "Bot"):
+        if not _is_onboard_publisher(comment.get("user")):
             continue
-        bot_ids.append(raw_id)
-    if not bot_ids:
+        owned_ids.append(raw_id)
+    if not owned_ids:
         return None
-    # API order is chronological ascending; take the latest Bot match.
-    return bot_ids[-1]
+    # API order is chronological ascending; take the latest owned match.
+    return owned_ids[-1]
 
 
 def list_issue_comments(

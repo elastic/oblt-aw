@@ -31,12 +31,25 @@ from onboard_phase_comment import (
     write_outputs,
 )
 
+_PUBLISHER = "elastic-vault-github-plugin-prod[bot]"
 
-def _comment(comment_id: int, body: str, *, bot: bool = True) -> dict[str, object]:
+
+def _comment(
+    comment_id: int,
+    body: str,
+    *,
+    bot: bool = True,
+    login: str | None = None,
+) -> dict[str, object]:
+    if login is None:
+        login = _PUBLISHER if bot else "human"
     return {
         "id": comment_id,
         "body": body,
-        "user": {"login": "bot" if bot else "human", "type": "Bot" if bot else "User"},
+        "user": {
+            "login": login,
+            "type": "Bot" if bot else "User",
+        },
     }
 
 
@@ -46,10 +59,21 @@ def test_phase_from_onboarding_heading_accepts_atx_levels() -> None:
     assert phase_from_onboarding_heading("### Onboarding update (Phase 1)") == 1
 
 
+def test_phase_from_onboarding_heading_allows_leading_blank_lines() -> None:
+    assert (
+        phase_from_onboarding_heading("\n\n## Onboarding update (Phase 2)\nbody") == 2
+    )
+
+
 def test_phase_from_onboarding_heading_rejects_other_comments() -> None:
     assert phase_from_onboarding_heading("Phase 1 catalog-info PR is open") is None
     assert phase_from_onboarding_heading("## Onboarding update") is None
     assert phase_from_onboarding_heading("") is None
+
+
+def test_phase_from_onboarding_heading_rejects_mid_body_quote() -> None:
+    body = "Note for later:\n\n```md\n## Onboarding update (Phase 1)\n```\n"
+    assert phase_from_onboarding_heading(body) is None
 
 
 def test_find_phase_update_comment_id_empty() -> None:
@@ -73,7 +97,30 @@ def test_find_phase_update_comment_id_picks_latest_matching_phase() -> None:
     assert find_phase_update_comment_id(comments, 2) == 11
 
 
-def test_find_phase_update_comment_id_prefers_bot_over_human() -> None:
+def test_find_phase_update_comment_id_ignores_other_bots() -> None:
+    comments = [
+        _comment(
+            40,
+            "## Onboarding update (Phase 1)\nother-bot",
+            login="some-other[bot]",
+        ),
+        _comment(41, "## Onboarding update (Phase 1)\nowned"),
+    ]
+    assert find_phase_update_comment_id(comments, 1) == 41
+
+
+def test_find_phase_update_comment_id_ignores_unrelated_bot_only() -> None:
+    comments = [
+        _comment(
+            50,
+            "## Onboarding update (Phase 2)\nreport",
+            login="github-actions[bot]",
+        ),
+    ]
+    assert find_phase_update_comment_id(comments, 2) is None
+
+
+def test_find_phase_update_comment_id_prefers_publisher_over_human() -> None:
     comments = [
         _comment(20, "## Onboarding update (Phase 2)\nhuman", bot=False),
         _comment(21, "## Onboarding update (Phase 2)\nbot", bot=True),
