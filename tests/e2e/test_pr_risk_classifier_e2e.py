@@ -1055,6 +1055,195 @@ def test_oracle_low_risk_rejects_high_verdict() -> None:
     assert "low_risk_comment" in _failed_ids(report)
 
 
+def test_oracle_low_risk_rejects_missing_highest_default_marker_evidence() -> None:
+    """Absence of the highest-default key must not satisfy low_risk_comment."""
+    outcome = _synthetic_low_outcome()
+    markers = dict(outcome["pr_risk_classifier_comment"]["markers_present"])
+    markers.pop(harness.HIGHEST_DEFAULT_MARKER, None)
+    outcome["pr_risk_classifier_comment"]["markers_present"] = markers
+    report = _evaluate_low(outcome)
+    assert "low_risk_comment" in _failed_ids(report)
+
+
+def test_oracle_low_risk_rejects_mistyped_highest_default_marker() -> None:
+    outcome = _synthetic_low_outcome()
+    outcome["pr_risk_classifier_comment"]["markers_present"][
+        harness.HIGHEST_DEFAULT_MARKER
+    ] = "false"
+    report = _evaluate_low(outcome)
+    assert "low_risk_comment" in _failed_ids(report)
+
+
+def _patch_low_risk_happy_path(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    merge_state: dict | None = None,
+    cleanup: dict | object | None = None,
+) -> list[tuple[str | None, str | None]]:
+    """Shared mocks for low-risk live orchestration; returns cleanup call log."""
+    head = f"{harness.LOW_FIXTURE_BRANCH_PREFIX}run-1"
+    base = f"{harness.LOW_BASE_BRANCH_PREFIX}run-1"
+    monkeypatch.setenv("GITHUB_RUN_ID", "run-1")
+    monkeypatch.setattr(harness, "dashboard_enables_all", lambda _r, _i: (True, []))
+    monkeypatch.setattr(harness, "list_pr_trigger_runs", lambda _r, _w: [])
+    monkeypatch.setattr(
+        harness,
+        "create_stacked_low_risk_fixture",
+        lambda _repo, _cfg, run_id: {
+            "number": 99,
+            "url": "https://example.test/pr/99",
+            "branch": head,
+            "base_branch": base,
+            "headRefName": head,
+            "baseRefName": base,
+            "author_login": harness.ALLOWED_AUTHOR,
+            "commit_sha": "d" * 40,
+            "marker_path": harness.LOW_MARKER_PATH,
+            "policy_commit_sha": "e" * 40,
+            "risk_defs_absent": False,
+            "risk_defs_seeded": True,
+        },
+    )
+    model_run = {
+        "databaseId": 11,
+        "url": "https://example.test/run/11",
+        "jobs": [
+            {"name": MODEL_LEAF, "conclusion": "success"},
+            {"name": RECONCILE_LEAF, "conclusion": "success"},
+            {"name": HIGHEST_LEAF, "conclusion": "skipped"},
+        ],
+    }
+    monkeypatch.setattr(
+        harness, "wait_for_model_route_run", lambda *_a, **_k: model_run
+    )
+    monkeypatch.setattr(
+        harness,
+        "find_model_verdict_comment",
+        lambda *_a, **_k: {
+            "id": 2,
+            "user": harness.ALLOWED_AUTHOR,
+            "markers_present": {
+                harness.VERDICT_MARKER: True,
+                harness.VERDICT_END_MARKER: True,
+                harness.HIGHEST_DEFAULT_MARKER: False,
+            },
+            "verdict_risk": "low",
+            "label_eligible": True,
+        },
+    )
+    monkeypatch.setattr(harness.automerge, "wait_for_label", lambda *_a, **_k: True)
+    am_run = {
+        "databaseId": 12,
+        "url": "https://example.test/run/12",
+        "jobs": [{"name": AUTOMERGE_MERGE_LEAF, "conclusion": "success"}],
+    }
+    monkeypatch.setattr(
+        harness.automerge, "wait_for_pr_route_run", lambda *_a, **_k: am_run
+    )
+    monkeypatch.setattr(
+        harness.automerge,
+        "wait_for_approving_review",
+        lambda *_a, **_k: {"id": 1, "state": "APPROVED"},
+    )
+    monkeypatch.setattr(
+        harness.automerge,
+        "wait_for_merged",
+        lambda *_a, **_k: (
+            merge_state
+            if merge_state is not None
+            else {"merged": True, "merged_at": "2026-01-01T00:00:00Z"}
+        ),
+    )
+    monkeypatch.setattr(
+        harness,
+        "observed_labels",
+        lambda *_a: [harness.LOW_FIXTURE_LABEL, harness.MERGE_READY_LABEL],
+    )
+    cleaned: list[tuple[str | None, str | None]] = []
+
+    def fake_cleanup(
+        _repo: str,
+        *,
+        pr_number: int | None = None,
+        head_branch: str | None = None,
+        base_branch: str | None = None,
+        merged: bool = False,
+    ) -> dict:
+        cleaned.append((head_branch, base_branch))
+        if isinstance(cleanup, Exception):
+            raise cleanup
+        if isinstance(cleanup, dict):
+            return cleanup
+        return {
+            "completed": True,
+            "head_absent": True,
+            "base_absent": True,
+            "error": None,
+        }
+
+    monkeypatch.setattr(harness.am_all, "cleanup_stacked_fixture", fake_cleanup)
+    return cleaned
+
+
+def test_run_low_risk_merge_false_blocks_and_cleans_both_branches(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_dir = tmp_path / "case"
+    case_dir.mkdir()
+    (case_dir / "case.json").write_text(json.dumps(_low_case()), encoding="utf-8")
+    cleaned = _patch_low_risk_happy_path(
+        monkeypatch, merge_state={"merged": False, "merged_at": None}
+    )
+    outcome = harness.run_live_case(case_dir, _cfg())
+    assert outcome["blocked"] is True
+    assert "merge" in str(outcome["block_reason"]).lower()
+    assert cleaned == [
+        (
+            f"{harness.LOW_FIXTURE_BRANCH_PREFIX}run-1",
+            f"{harness.LOW_BASE_BRANCH_PREFIX}run-1",
+        )
+    ]
+    assert _evaluate_low(outcome)["pass"] is False
+
+
+def test_run_low_risk_cleanup_error_blocks_outcome(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_dir = tmp_path / "case"
+    case_dir.mkdir()
+    (case_dir / "case.json").write_text(json.dumps(_low_case()), encoding="utf-8")
+    cleaned = _patch_low_risk_happy_path(
+        monkeypatch, cleanup=RuntimeError("stacked cleanup failed")
+    )
+    outcome = harness.run_live_case(case_dir, _cfg())
+    assert outcome["blocked"] is True
+    assert "cleanup" in str(outcome["block_reason"]).lower()
+    assert outcome["fixture"]["cleaned_up"] is False
+    assert cleaned == [
+        (
+            f"{harness.LOW_FIXTURE_BRANCH_PREFIX}run-1",
+            f"{harness.LOW_BASE_BRANCH_PREFIX}run-1",
+        )
+    ]
+    assert _evaluate_low(outcome)["pass"] is False
+
+
+def test_run_low_risk_happy_path_outcome_passes_oracle(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_dir = tmp_path / "case"
+    case_dir.mkdir()
+    (case_dir / "case.json").write_text(json.dumps(_low_case()), encoding="utf-8")
+    _patch_low_risk_happy_path(monkeypatch)
+    outcome = harness.run_live_case(case_dir, _cfg())
+    assert outcome.get("blocked") is not True
+    assert outcome["automerge"]["merged"] is True
+    assert outcome["fixture"]["cleaned_up"] is True
+    assert outcome["fixture"]["head_absent"] is True
+    assert outcome["fixture"]["base_absent"] is True
+    assert _evaluate_low(outcome)["pass"] is True, _failed_ids(_evaluate_low(outcome))
+
+
 def test_parse_model_verdict_rejects_highest_default_marker() -> None:
     body = (
         f"{harness.HIGHEST_DEFAULT_MARKER}\n"

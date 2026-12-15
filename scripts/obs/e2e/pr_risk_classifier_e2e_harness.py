@@ -878,6 +878,22 @@ def create_stacked_low_risk_fixture(
         )
     fragment_content = fragment_src.read_text(encoding="utf-8")
 
+    title_template = str(
+        e2e.get("title_template")
+        or "[e2e][pr-risk-classifier-low] Low risk Automerge fixture {run_id}"
+    )
+    # Validate the title before creating remote refs so a bad template cannot
+    # leave orphan stacked branches.
+    try:
+        title = title_template.format(run_id=run_id)
+    except (KeyError, IndexError, ValueError) as exc:
+        raise RuntimeError(
+            f"Invalid low-risk e2e_pr.title_template {title_template!r}: {exc}"
+        ) from exc
+    body = str(e2e.get("body") or "").strip() or (
+        "Ephemeral E2E fixture PR for obs:pr-risk-classifier low-risk Automerge."
+    )
+
     ensure_label(repo, label)
 
     tip_sha = am_all.checkout_sha()
@@ -933,44 +949,43 @@ def create_stacked_low_risk_fixture(
                 pass
         raise
 
-    title_template = str(
-        e2e.get("title_template")
-        or "[e2e][pr-risk-classifier-low] Low risk Automerge fixture {run_id}"
-    )
-    title = title_template.format(run_id=run_id)
-    body = str(e2e.get("body") or "").strip() or (
-        "Ephemeral E2E fixture PR for obs:pr-risk-classifier low-risk Automerge."
-    )
-    # Ready PR (no --draft): validateAutomergePr excludes drafts.
-    create = subprocess.run(
-        [
-            "gh",
-            "pr",
-            "create",
-            "--repo",
-            repo,
-            "--base",
-            base_branch,
-            "--head",
-            head_branch,
-            "--title",
-            title,
-            "--body",
-            body,
-            "--label",
-            label,
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    create_out = f"{create.stderr or ''}{create.stdout or ''}"
-    if create.returncode != 0:
+    def _rollback_stacked_refs() -> None:
         for branch in (head_branch, base_branch):
             try:
                 delete_fixture_branch(repo, branch)
             except RuntimeError:
                 pass
+
+    # Ready PR (no --draft): validateAutomergePr excludes drafts.
+    try:
+        create = subprocess.run(
+            [
+                "gh",
+                "pr",
+                "create",
+                "--repo",
+                repo,
+                "--base",
+                base_branch,
+                "--head",
+                head_branch,
+                "--title",
+                title,
+                "--body",
+                body,
+                "--label",
+                label,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        _rollback_stacked_refs()
+        raise RuntimeError(f"gh pr create failed to launch: {exc}") from exc
+    create_out = f"{create.stderr or ''}{create.stdout or ''}"
+    if create.returncode != 0:
+        _rollback_stacked_refs()
         raise RuntimeError(
             f"gh pr create failed: {(create.stderr or create.stdout or '').strip()}"
         )

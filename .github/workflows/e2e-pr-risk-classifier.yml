@@ -32,7 +32,10 @@ jobs:
   e2e:
     name: PR risk classifier E2E (${{ matrix.case_id }})
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # Low-risk case polls model route, comment, label, automerge route, review,
+    # and merge sequentially (each up to poll_timeout_seconds / capped helpers).
+    # Keep headroom for setup + stacked cleanup after the worst-case poll budget.
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:

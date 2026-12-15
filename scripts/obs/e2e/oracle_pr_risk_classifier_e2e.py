@@ -443,7 +443,7 @@ def _evaluate_live_low_risk(
         markers_ok = (
             markers.get(CANONICAL_VERDICT_MARKER) is True
             and markers.get(CANONICAL_VERDICT_END_MARKER) is True
-            and markers.get(CANONICAL_HIGHEST_DEFAULT_MARKER) is not True
+            and markers.get(CANONICAL_HIGHEST_DEFAULT_MARKER) is False
         )
         risk = comment_obj.get("verdict_risk")
         eligible = comment_obj.get("label_eligible")
