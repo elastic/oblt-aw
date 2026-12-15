@@ -45,7 +45,7 @@ flowchart TD
 3. Check **PR Risk Classifier** (`obs:pr-risk-classifier`). GitHub saves on click.
 4. Wait for the next matching PR (`opened`, new commits, or reopen). Checking the box does not run the agent by itself.
 
-Start with `mode: comment-only` (the default when unset) so you only get comments. Switch to `apply-label` after the verdicts look right.
+Start with `mode: comment-only` (the default when unset) so you only get comments. Keep `trigger-labels` empty during that pilot: every label in that allowlist is removed before each classify run (and on fail-closed), no matter who applied it. Switch to `apply-label` with dedicated classifier labels after the verdicts look right.
 
 ## When it runs
 
@@ -87,7 +87,7 @@ If the workflow is enabled but resolve finds **no** consumer risk-level Markdown
 - The model job is **skipped**
 - A comment is posted with verdict **high** and `label_eligible: false` (marker `obs-aw-pr-risk-classifier:highest-default`)
 - No Automerge trigger label is applied
-- Any previously applied allowlisted trigger labels from this route are removed
+- Every label listed in `trigger-labels` that is present on the PR is removed (regardless of who applied it)
 
 ### Automerge trigger label
 
@@ -110,11 +110,11 @@ Under `x-oblt-aw.<org>.workflows.pr-risk-classifier` on the PR **base**:
 
 | Key | Default when unset | Meaning |
 | --- | --- | --- |
-| `trigger-labels` | `[]` | Allowlisted Automerge trigger labels this workflow may apply |
+| `trigger-labels` | `[]` | Allowlisted Automerge trigger labels this workflow may apply. Non-empty lists are also stripped before each classify run |
 | `mode` | `comment-only` | `comment-only` never labels; `apply-label` may label when eligible |
 | `max-risk-for-label` | `low` | Highest verdict (`low` / `medium` / `high`) that may receive a label |
 
-Invalid values fail asset resolve (fail closed). Put labels, mode, and max-risk in YAML only — not in Markdown.
+Invalid values fail asset resolve (fail closed). Put labels, mode, and max-risk in YAML only — not in Markdown. Prefer classifier-only label names when you share Automerge with other publishers.
 
 ### Risk-level meanings (Markdown)
 
@@ -136,8 +136,8 @@ x-oblt-aw:
         policy:
           mode: comment-only
           max-risk-for-label: low
-          trigger-labels:
-            - nightshift:risk-low
+          # Leave trigger-labels empty (or omit) for a comments-only pilot.
+          # When switching to apply-label, list dedicated classifier labels only.
 ```
 
 Example fragment content (meanings only):
@@ -166,7 +166,7 @@ More on fragments and overrides: [Define local AI assets](local-ai-assets.md). F
 | Automerge parent (`obs:automerge`) | Turns Automerge on for the repository |
 | Collection (often `obs:automerge:all-files`) | Allows non-dependency paths to proceed when policy matches |
 
-List the same trigger label under Automerge `trigger-labels` (and `label-actors` when you restrict who may apply it). Classifier labeling alone does not merge. How-to: [Automerge any PR based on conditions](automerge-user-journeys.md). Automerge policy: [Configure Automerge](configure-automerge.md).
+List the same trigger label under Automerge `trigger-labels`. If you set Automerge `label-actors.allow`, put **actor logins** there (for example `elastic-vault-github-plugin-prod[bot]`), not label names — a label string in that list does not authorize the publisher. Classifier labeling alone does not merge. How-to: [Automerge any PR based on conditions](automerge-user-journeys.md). Automerge policy: [Configure Automerge](configure-automerge.md).
 
 ## Troubleshooting
 
