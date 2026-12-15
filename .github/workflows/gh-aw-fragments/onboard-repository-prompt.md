@@ -139,6 +139,18 @@ Never put the two-character sequence `\` + `n` in those fields; never collapse a
 
 On each `create-pull-request`, set a distinct `temporary_id` (`aw_catalog`, `aw_catalog_settings`, `aw_obltaw`, `aw_settings`, `aw_secrets`, `aw_codeowners`, `aw_renovate` as needed). Link newly opened PRs with those `#aw_…` ids so safe-outputs rewrite them to exact PR URLs. For already-open PRs, use real `https://github.com/<owner>/<repo>/pull/<n>` URLs from search / `gh pr list`.
 
+**Sticky Phase 1 / Phase 2 comment (mandatory — upsert, do not stack):**
+
+Each phase keeps **one** issue comment titled exactly `## Onboarding update (Phase N)` (N = 1 or 2 for the active phase).
+
+1. Read `.onboard-phase-comment-id` from the workspace when present (host wrote it). If it contains a positive integer, that id is allowlisted for `add-comment`.
+2. Call `add-comment` with:
+   - `item_number` set to this onboard issue number (from `<github-context>` / client payload) on **create**
+   - `comment_id` set to that sticky id when updating (required when `.onboard-phase-comment-id` is non-empty)
+   - `body` that **starts with** `## Onboarding update (Phase N)` for the active phase
+3. **Never** post a second `## Onboarding update (Phase N)` for the same phase. Retries and gap-fills must **update** the existing comment.
+4. Do **not** update a Phase 1 comment during a Phase 2 run (or the reverse). Host allowlisting is phase-scoped.
+
 **Phase-scoped checklist (mandatory — do not mix phases):**
 
 The checklist under a Phase *N* heading must list **only** inventory concerns for that phase (see the Retry safety table). Never put Phase 2 rows under a Phase 1 heading (not even unchecked, skipped, or labeled “— Phase 2”). Never put Phase 1-only catalog work under a Phase 2 heading except a catalog **gap-fill** (`aw_catalog_settings`) when that Phase 2 run actually opens or reports it.
@@ -148,29 +160,75 @@ The checklist under a Phase *N* heading must list **only** inventory concerns fo
 | Phase 1 | `Phase 1 checklist` (or equivalent) | `catalog` (and `catalog-settings-selector` only when this Phase 1 run opens/gap-fills it) | registration, settings, secrets, CODEOWNERS, Renovate — any form |
 | Phase 2 | `Phase 2 checklist` (or equivalent) | registration, settings, secrets, CODEOWNERS, Renovate (plus catalog gap-fill only when opened this run) | Pre-staging unchecked Phase 2 rows that this run did not evaluate; dumping the full inventory “for later” |
 
-**Content to include** in the issue comment (wording may vary; structure must not mix phases):
+**Mandatory comment skeleton (same shape for Phase 1 and Phase 2):**
 
-- Parsed repository, organization key, and which **phase** ran
-- One phase-scoped checklist as above (opened, reused open PR, or skipped **for that phase only**)
-- **Phase 1 next steps:** merge the catalog-info PR. Host arming adds `oblt-aw/onboard/awaiting-catalog` after the catalog PR opens; `onboard-phase2-ready` then watches that issue and checks Phase 2 when selectors are on `main` (manual check remains a fallback; `oblt-aw/onboard/hold` pauses auto-start). Do **not** enumerate Phase 2 PR rows in the Phase 1 checklist or next-steps list.
-- **Phase 2 next steps:** merge order (catalog already merged; then `elastic/oblt-aw`; settings and secrets before relying on automerge / secret-backed workflows; consumer CODEOWNERS and Renovate ignore before or with distribute)
-- That merges are **manual**
-- Pointer to `docs/user-guide/onboard-a-repository.md` for post-merge dashboard enablement
+Every sticky update must use this section order. Do **not** post freeform prose-only updates (no heading, no checklist, numbered lists instead of checkboxes).
 
-**Phase 1 comment shape (example — follow the constraints, not the exact wording):**
+1. `## Onboarding update (Phase N)` — exact heading for the active phase
+2. `**Parsed inputs**` — then a bullet list:
+   - `Repository: \`elastic/<repo>\``
+   - `Organization key: \`<org-key>\``
+   - `Phase run: **Phase N — …**` (Phase 1 — Catalog, or Phase 2 — Remaining PRs)
+3. `### Phase N checklist` — one `- [x]` / `- [ ]` row per concern evaluated this run; each row starts with a **bold** label ending in `:` then the PR URL, `#aw_…` id, or skip reason
+4. `### Next steps` — numbered list; merges are **manual**
+5. Pointer to `docs/user-guide/onboard-a-repository.md` for post-merge dashboard enablement (after Next steps)
+
+**Phase 1 next steps content:** merge the catalog-info PR. Host arming adds `oblt-aw/onboard/awaiting-catalog` after the catalog PR opens; `onboard-phase2-ready` then watches that issue and checks Phase 2 when selectors are on `main` (manual check remains a fallback; `oblt-aw/onboard/hold` pauses auto-start). Do **not** enumerate Phase 2 PR rows in the Phase 1 checklist or next-steps list.
+
+**Phase 2 next steps content:** merge order (catalog already merged; then `elastic/oblt-aw`; settings and secrets before relying on automerge / secret-backed workflows; consumer CODEOWNERS and Renovate ignore before or with distribute).
+
+**Phase 1 comment shape (required structure):**
 
 ```markdown
 ## Onboarding update (Phase 1)
 
-**Parsed inputs:** …
-**Phase run:** Phase 1 — Catalog
+**Parsed inputs**
+
+- Repository: `elastic/<repo>`
+- Organization key: `<org-key>`
+- Phase run: **Phase 1 — Catalog**
 
 ### Phase 1 checklist
-- [x] **Catalog PR opened:** <exact PR URL>
+
+- [x] **Catalog PR opened:** <exact PR URL or #aw_catalog>
 
 ### Next steps
-1. Merge the catalog PR.
+
+1. Merge the catalog PR above (manual merge).
+2. After selectors are on `catalog-info` `main` and Vault realizes them, Phase 2 is normally checked by `onboard-phase2-ready` (manual Phase 2 check remains a fallback).
+3. Continue with the remaining onboarding PRs in Phase 2 after Phase 2 is checked.
+
+For post-merge dashboard enablement, see: `docs/user-guide/onboard-a-repository.md`.
 ```
+
+**Phase 2 comment shape (required structure):**
+
+```markdown
+## Onboarding update (Phase 2)
+
+**Parsed inputs**
+
+- Repository: `elastic/<repo>`
+- Organization key: `<org-key>`
+- Phase run: **Phase 2 — Remaining PRs**
+
+### Phase 2 checklist
+
+- [x] **Registration PR opened:** <exact PR URL or #aw_obltaw>
+- [x] **Settings PR opened:** <exact PR URL or #aw_settings>
+- [x] **Secrets PR opened:** <exact PR URL or #aw_secrets>
+- [x] **CODEOWNERS PR opened:** <exact PR URL or #aw_codeowners>
+- [ ] **Renovate:** none (no Renovate config)
+
+### Next steps
+
+1. Merge in order: registration, then settings, then secrets, then CODEOWNERS (and Renovate when present). Merges are manual.
+2. After these merge, Phase 2 for `elastic/<repo>` is complete.
+
+For post-merge dashboard enablement, see: `docs/user-guide/onboard-a-repository.md`.
+```
+
+Omit checklist rows only for concerns this Phase 2 run did not evaluate. Use `- [x]` when a PR was opened or an existing open onboard PR was reused; use `- [ ]` with a short reason when skipped (for example Renovate none).
 
 **Pull request bodies** must also follow [Markdown format](#markdown-format-comments-and-pr-bodies). Keep them short (summary of the concern-specific change); do not paste discovery essays or escaped newline sequences.
 
@@ -178,6 +236,6 @@ The checklist under a Phase *N* heading must list **only** inventory concerns fo
 
 - Open PRs only via `create-pull-request` (`draft: false`). Do not merge. Do not close the onboard issue.
 - Do **not** rewrite the issue body (Phase 2 abort uncheck is host-owned). Do not toggle phase checkboxes from the agent.
-- Finish with `add-comment` covering the content above, in **valid Markdown** (real newlines; exact PR links), unless the run is a pure `noop`.
-- On failure, comment what failed; never invent credentials.
+- Finish with `add-comment` covering the content above, in **valid Markdown** (real newlines; exact PR links), unless the run is a pure `noop`. Prefer updating the sticky Phase N comment when `.onboard-phase-comment-id` is set.
+- On failure, comment what failed (still prefer the sticky Phase N comment when allowlisted); never invent credentials.
 - Call at least one of: `create-pull-request`, `add-comment`, or `noop`. A text-only exit with zero safe outputs is a failure.
