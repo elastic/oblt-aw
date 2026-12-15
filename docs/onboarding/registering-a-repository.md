@@ -208,7 +208,7 @@ Manual maintainers may still use draft PRs for early review; the agent path does
 
    **Scope (non-negotiable):** onboard only ensures the Vault app can bypass required reviews for automerge. **Do not** copy another repository’s stack. **Do not** add release-branch patterns, `staging`, tag rulesets, status checks, `enforce_admins`, linear history, signed commits, `require_code_owner_reviews`, `required_approving_review_count`, or any other review/protection policy. Do not invent protections the consumer does not already manage in this settings tree.
 
-   **When the stack already exists** — Edit **`elastic/<repo>`** only: append [elastic-vault-github-plugin-prod](https://github.com/apps/elastic-vault-github-plugin-prod) to existing classic BP `pull_request_bypassers` on the default branch (and merge-queue Integration `bypass_actors` when step **8b** applies). Keep every other resource and every other attribute unchanged—including review counts and code-owner settings.
+   **When the stack already exists** (directory `resources/<settings-org>/branch-protections/<repo>/` is already on the settings default branch, or this onboard PR would only update it) — **only** append [elastic-vault-github-plugin-prod](https://github.com/apps/elastic-vault-github-plugin-prod) to the existing default-branch classic BP `pull_request_bypassers` list (and merge-queue Integration `bypass_actors` when step **8b** applies). **Do not** change any other resource, attribute, status check, review setting, or file. If the Vault app is already listed, open no settings change for that concern (or report already satisfied).
 
    **When the stack is missing** — Create only:
 
