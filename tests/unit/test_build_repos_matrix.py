@@ -88,8 +88,8 @@ class TestParseRepositories:
                     {
                         "repository": "elastic/bar",
                         "pin-class": "production",
-                        "workflow-token-policy": "token-policy-abc123",
-                        "ai-assets-token-policy": "token-policy-ai-456",
+                        "workflow-token-policy": "token-policy-abc123def456",
+                        "ai-assets-token-policy": "token-policy-fedcba987654",
                     },
                 ]
             }
@@ -104,7 +104,12 @@ class TestParseRepositories:
             )
             for e in entries
         ] == [
-            ("elastic/bar", "token-policy-abc123", "token-policy-ai-456", "production"),
+            (
+                "elastic/bar",
+                "token-policy-abc123def456",
+                "token-policy-fedcba987654",
+                "production",
+            ),
             ("elastic/foo", "", "", "production"),
         ]
         assert entries[0].pr_actions_detective_workflows == ()
@@ -193,17 +198,38 @@ class TestParseRepositories:
                     {
                         "repository": "elastic/foo",
                         "pin-class": "production",
-                        "workflow-token-policy": "token-policy-a",
+                        "workflow-token-policy": "token-policy-aaaaaaaaaaaa",
                     },
                     {
                         "repository": "elastic/foo",
                         "pin-class": "production",
-                        "workflow-token-policy": "token-policy-b",
+                        "workflow-token-policy": "token-policy-bbbbbbbbbbbb",
                     },
                 ]
             }
         )
         with pytest.raises(SystemExit, match="conflicting workflow-token-policy"):
+            parse_active_repository_entries(content)
+
+    def test_resource_slug_policy_rejected(self) -> None:
+        content = json.dumps(
+            {
+                "repositories": [
+                    {
+                        "repository": "elastic/foo",
+                        "pin-class": "production",
+                        "workflow-token-policy": (
+                            "token-policy-android-agent-demo-oblt-aw"
+                        ),
+                        "ai-assets-token-policy": "",
+                    }
+                ]
+            }
+        )
+        with pytest.raises(
+            SystemExit,
+            match=r"Invalid workflow-token-policy.*spec\.implementation\.metadata\.name",
+        ):
             parse_active_repository_entries(content)
 
 
@@ -336,7 +362,7 @@ class TestMain:
                         {
                             "repository": "elastic/foo",
                             "pin-class": "production",
-                            "workflow-token-policy": "token-policy-custom",
+                            "workflow-token-policy": "token-policy-cccccccccccc",
                             "ai-assets-token-policy": "",
                         }
                     ]
@@ -362,7 +388,7 @@ class TestMain:
         assert matrix == [
             {
                 "repository": "elastic/foo",
-                "workflow-token-policy": "token-policy-custom",
+                "workflow-token-policy": "token-policy-cccccccccccc",
             }
         ]
 

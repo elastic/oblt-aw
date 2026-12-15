@@ -71,8 +71,8 @@ class TestMergeActiveRepositories:
         self, tmp_path: pathlib.Path
     ) -> None:
         for org, policy in (
-            ("obs", "token-policy-obs"),
-            ("docs", "token-policy-docs"),
+            ("obs", "token-policy-aaaaaaaaaaaa"),
+            ("docs", "token-policy-bbbbbbbbbbbb"),
         ):
             (tmp_path / org).mkdir()
             (tmp_path / org / "workflow-registry.json").write_text(
@@ -109,7 +109,7 @@ class TestPinClass:
                 "repositories": [
                     {
                         "repository": "elastic/foo",
-                        "workflow-token-policy": "token-policy-legacy",
+                        "workflow-token-policy": "token-policy-dddddddddddd",
                         "ai-assets-token-policy": "",
                     },
                     "elastic/bar",

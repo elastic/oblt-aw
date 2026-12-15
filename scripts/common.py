@@ -93,6 +93,12 @@ class ActiveRepositoryEntry:
     pr_actions_detective_workflows: tuple[str, ...]
 
 
+# Vault role id from catalog TokenPolicy ``spec.implementation.metadata.name``
+# (sha256 of workflow ref base, first 12 hex chars). Not the Backstage Resource
+# ``metadata.name`` slug (``token-policy-<repo>-oblt-aw``).
+TOKEN_POLICY_ROLE_NAME = re.compile(r"^token-policy-[0-9a-f]{12}$")
+
+
 def _optional_policy_string(item: dict[str, object], key: str, repo: str) -> str:
     value = item.get(key, "")
     if value is None:
@@ -101,7 +107,16 @@ def _optional_policy_string(item: dict[str, object], key: str, repo: str) -> str
         raise SystemExit(
             f"Invalid {key} for {repo!r}: expected string, got {type(value).__name__}"
         )
-    return value.strip()
+    stripped = value.strip()
+    if stripped and TOKEN_POLICY_ROLE_NAME.fullmatch(stripped) is None:
+        raise SystemExit(
+            f"Invalid {key} for {repo!r}: {stripped!r}. "
+            "Expected empty string or token-policy-<12 lowercase hex chars> "
+            "(Vault role from catalog spec.implementation.metadata.name), "
+            "not the Backstage Resource metadata.name "
+            "(for example token-policy-<repo>-oblt-aw)."
+        )
+    return stripped
 
 
 def _optional_string_list(
