@@ -89,6 +89,21 @@ x-oblt-aw:
             deny:
               - "**/*.go"
               - helm/**
+          merge-method:                # optional; default squash
+            default: squash
+            rules:
+              - when:
+                  base-branch: "^staging$"
+                  head-branch: "^sync/main-into-staging"
+                method: merge
+          required-approvals:          # optional; merge-time external gates
+            logins:
+              - copilot-pull-request-reviewer[bot]  # example; verify the real review login
+            codeowners:
+              require: true
+              paths:                   # empty / omitted with require true = all files
+                - "**/*.go"
+                - helm/**
 ```
 
 ### Policy keys
@@ -101,6 +116,8 @@ x-oblt-aw:
 | `forks` | `disabled` (same-repo only) | `author-association` soft-allows the fork gate when association matches (for example `MEMBER` / `OWNER`). Fork `pull_request` cannot mint Vault OIDC, so the PR path does not approve/merge forks; the frequent schedule completes policy-eligible MEMBER forks ([#2716](https://github.com/elastic/oblt-aw/issues/2716), [#2728](https://github.com/elastic/oblt-aw/issues/2728)). Same-repo branches stay the supported path for immediate approve/merge. |
 | `allowed-days-of-week` | All UTC days | Lowercase English weekday names. Evaluated in **UTC** at merge time (and again on the deferred path). On a blocked day, Automerge can still approve and arm; merge waits for an allowed UTC day. Unknown names fail resolve closed. |
 | `paths` | Unrestricted | `allow` / `deny` globs for the **`all-files`** collection only (`deny` wins). Supports `*` and `**` only. Specific dependency collections ignore this block. Invalid `paths` fails closed. |
+| `merge-method` | `squash` (default method) | Optional REST merge method selection. `default` can be `squash`, `merge`, or `rebase`. Ordered rules choose a method from PR fields (first match wins); unmatched PRs use `default`. Invalid config or GitHub rejecting the resolved method fails closed (no fallback). |
+| `required-approvals` | Off (no extra external gates) | Optional merge-time external approvals. `logins` requires latest decisive `APPROVED` reviews from exact `user.login` values (missing approvals soft-defer; `CHANGES_REQUESTED` / `DISMISSED` fails closed). `codeowners.require: true` skips Vault bypass so classic CODEOWNERS / required reviews apply; optional `codeowners.paths` globs scope that requirement. |
 
 ### Defaults when you omit `policy`
 
@@ -110,10 +127,12 @@ x-oblt-aw:
 - Authors: allow-list with control-plane bots and no consumer extras
 - No path restriction
 - All UTC weekdays allowed
+- Merge method: squash
+- No required external approvals
 
 ### CODEOWNERS / merge queue
 
-Automerge still squash-merges over REST as the Vault app when `shared-token-policy` is set (bypass classic branch protection / rulesets). It does not enqueue into a merge queue.
+Automerge merges over REST as the Vault app when `shared-token-policy` is set **and** `required-approvals.codeowners.require` is not in force for the PR, using the resolved merge method. It does not enqueue into a merge queue.
 
 ## Optional local AI assets
 
