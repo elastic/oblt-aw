@@ -98,6 +98,19 @@ steps:
         echo "::error::org_key=${org_key} maps to ${mapped} but this lock is ${suffix} (router bug?)"
         exit 1
       fi
+  - name: Resolve sticky phase update comment
+    id: phase-comment
+    env:
+      GH_TOKEN: ${{ steps.create-token.outputs.token || secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
+      ISSUE_NUMBER: ${{ github.event.issue.number || github.event.client_payload.issue_number }}
+      PHASE: ${{ steps.onboard-phase.outputs.phase }}
+    run: |
+      set -euo pipefail
+      python3 scripts/onboard_phase_comment.py \
+        --repo "${GITHUB_REPOSITORY}" \
+        --issue-number "${ISSUE_NUMBER}" \
+        --phase "${PHASE}" \
+        --github-output
   # Host owns Phase 2 abort uncheck (fresh issue body) so the agent never queues a
   # whole-body update-issue that can race with maintainer edits in safe_outputs.
   - name: Enforce Phase 2 catalog and Vault gate
@@ -287,9 +300,12 @@ safe-outputs:
     issues: true
     pull-requests: false
     discussions: false
-    # Issue events use github.event.issue.number; Phase 2 poller dispatch uses
-    # client_payload. "triggering" is rejected outside issue/PR context.
-    target: ${{ github.event.issue.number || github.event.client_payload.issue_number }}
+    # "*" is required so the agent can pass comment_id (phase sticky upsert).
+    # Host step phase-comment allowlists the existing Phase N comment id.
+    # Agent must pass item_number (issue) on create; comment_id when updating.
+    target: "*"
+    allows-comment-ids:
+      - ${{ steps.phase-comment.outputs.allows_comment_ids }}
   create-pull-request:
     draft: false
     # Phase 1: catalog (+ optional allowlist gap-fill).

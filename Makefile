@@ -38,6 +38,7 @@ compile-aw: install-aw
 	python3 scripts/patch_aw_onboard_edited_label.py
 	python3 scripts/patch_aw_onboard_allowed_repos.py
 	python3 scripts/patch_aw_onboard_arm_phase2.py
+	python3 scripts/patch_aw_onboard_phase_comment.py
 
 ## Recompile every gh-aw workflow and fail if the generated lock files drift from the source.
 ## Compare the working tree to the index only (staged lock updates that already match sources are OK).

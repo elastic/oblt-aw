@@ -139,6 +139,18 @@ Never put the two-character sequence `\` + `n` in those fields; never collapse a
 
 On each `create-pull-request`, set a distinct `temporary_id` (`aw_catalog`, `aw_catalog_settings`, `aw_obltaw`, `aw_settings`, `aw_secrets`, `aw_codeowners`, `aw_renovate` as needed). Link newly opened PRs with those `#aw_…` ids so safe-outputs rewrite them to exact PR URLs. For already-open PRs, use real `https://github.com/<owner>/<repo>/pull/<n>` URLs from search / `gh pr list`.
 
+**Sticky Phase 1 / Phase 2 comment (mandatory — upsert, do not stack):**
+
+Each phase keeps **one** issue comment titled exactly `## Onboarding update (Phase N)` (N = 1 or 2 for the active phase).
+
+1. Read `.onboard-phase-comment-id` from the workspace when present (host wrote it). If it contains a positive integer, that id is allowlisted for `add-comment`.
+2. Call `add-comment` with:
+   - `item_number` set to this onboard issue number (from `<github-context>` / client payload) on **create**
+   - `comment_id` set to that sticky id when updating (required when `.onboard-phase-comment-id` is non-empty)
+   - `body` that **starts with** `## Onboarding update (Phase N)` for the active phase
+3. **Never** post a second `## Onboarding update (Phase N)` for the same phase. Retries and gap-fills must **update** the existing comment.
+4. Do **not** update a Phase 1 comment during a Phase 2 run (or the reverse). Host allowlisting is phase-scoped.
+
 **Phase-scoped checklist (mandatory — do not mix phases):**
 
 The checklist under a Phase *N* heading must list **only** inventory concerns for that phase (see the Retry safety table). Never put Phase 2 rows under a Phase 1 heading (not even unchecked, skipped, or labeled “— Phase 2”). Never put Phase 1-only catalog work under a Phase 2 heading except a catalog **gap-fill** (`aw_catalog_settings`) when that Phase 2 run actually opens or reports it.
@@ -178,6 +190,6 @@ The checklist under a Phase *N* heading must list **only** inventory concerns fo
 
 - Open PRs only via `create-pull-request` (`draft: false`). Do not merge. Do not close the onboard issue.
 - Do **not** rewrite the issue body (Phase 2 abort uncheck is host-owned). Do not toggle phase checkboxes from the agent.
-- Finish with `add-comment` covering the content above, in **valid Markdown** (real newlines; exact PR links), unless the run is a pure `noop`.
-- On failure, comment what failed; never invent credentials.
+- Finish with `add-comment` covering the content above, in **valid Markdown** (real newlines; exact PR links), unless the run is a pure `noop`. Prefer updating the sticky Phase N comment when `.onboard-phase-comment-id` is set.
+- On failure, comment what failed (still prefer the sticky Phase N comment when allowlisted); never invent credentials.
 - Call at least one of: `create-pull-request`, `add-comment`, or `noop`. A text-only exit with zero safe outputs is a failure.
