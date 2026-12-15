@@ -1,6 +1,12 @@
 {
   "repositories": [
     {
+      "repository": "elastic/agentless-e2e-env",
+      "pin-class": "production",
+      "workflow-token-policy": "token-policy-774fb588dde3",
+      "ai-assets-token-policy": ""
+    },
+    {
       "repository": "elastic/android-agent-demo",
       "pin-class": "production",
       "workflow-token-policy": "token-policy-f139b4cf86e7",
