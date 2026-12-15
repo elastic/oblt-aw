@@ -57,7 +57,7 @@ flowchart LR
 |------:|------------|--------------|-----------|-------------|
 | 1 | `elastic/catalog-info` | (a) Backstage TokenPolicy Resource for the consumer’s client `workflow_ref` (`trigger-*-aw-*.yml@*`). Derive `token-policy-<12-char sha256(workflow ref base)>` per step **2**. (b) Org-scoped allowlists per step **2e**: sync/distribute **and** `token-policy-observability-github-settings-<framework-suffix>.yaml` for the mapped control-plane / settings org (`obs` or `security`; `docs` still maps to `obs` until Backstage labels and `orgs.json` match). (c) Add `elastic/<repo>` to `token-policy-oblt-aw-onboard-repository-<onboard-suffix>.yaml` (per-org onboard agent lock; `docs`/`obs`/`security` 1:1) so Phase 2 can open consumer CODEOWNERS / Renovate PRs. (d) Catalog PR body must include `Related issue: https://github.com/elastic/oblt-aw/issues/<N>`. Do **not** install the `onboard-phase2-ready` poller TokenPolicy in Phase 1 — that is separate platform infrastructure. | **Always** | **Phase 1** |
 | 2 | `elastic/oblt-aw` | Add `{ "repository": "elastic/<repo>", "pin-class": "production", "workflow-token-policy": "token-policy-<12-char sha256(workflow ref base)>", "ai-assets-token-policy": "" }` to `config/<org-key>/active-repositories.json`. Copy **`spec.implementation.metadata.name`** from the merged catalog TokenPolicy (Vault role id). Do **not** use the Backstage Resource `metadata.name` (`token-policy-<repo>-oblt-aw`). `pin-class` is `development` only for guinea-pig repos; `elastic/oblt-aw` is always `development`. Keep JSON sorted and styled like neighboring entries. | **Always** | **Phase 2** |
-| 3 | `elastic/observability-github-settings` | Add [elastic-vault-github-plugin-prod](https://github.com/apps/elastic-vault-github-plugin-prod) to classic BP `pull_request_bypassers` for the default branch under `resources/<settings-org>/branch-protections/<repo>/`. When that stack also has a ruleset with `merge_queue`, add the same app as an Integration `bypass_actors` entry on that ruleset. **Add** to existing lists; do not remove other bypassers. | **Always** for classic BP; merge-queue ruleset bypass when `merge_queue` is present | **Phase 2** |
+| 3 | `elastic/observability-github-settings` | Add [elastic-vault-github-plugin-prod](https://github.com/apps/elastic-vault-github-plugin-prod) to classic BP `pull_request_bypassers` for the **default branch only** under `resources/<settings-org>/branch-protections/<repo>/`. When that stack already has a ruleset with `merge_queue`, add the same app as an Integration `bypass_actors` entry on that ruleset. **Add** to existing lists; do not remove other bypassers. **Do not** copy sibling stacks (other repos’ release/`staging`/tag rulesets or status checks). New stacks: minimum Vault-bypass classic BP only (step **8**). | **Always** for classic BP; merge-queue ruleset bypass when `merge_queue` is present | **Phase 2** |
 | 4 | `elastic/observability-github-secrets` | Provision consumer secrets discovered from org workflow docs (see [Consumer secrets discovery](#consumer-secrets-discovery)). | **When discovery returns a non-empty set**; otherwise skip and record “none” | **Phase 2** |
 | 5 | `elastic/<repo>` (consumer) | Add or update `.github/CODEOWNERS` so installed client triggers are owned by the org team: `/.github/workflows/trigger-obs-aw-* @elastic/observablt-ci` (obs), `/.github/workflows/trigger-docs-aw-* @elastic/obs-docs` (docs), or `/.github/workflows/trigger-security-aw-* @elastic/elastic-endpoint` (security). Prefer these narrow globs; do not use a broad `trigger-*` pattern when the repo has unrelated `trigger-*` workflows. The owning team must have write access so GitHub treats the rule as valid. | **Always** | **Phase 2** |
 | 6 | `elastic/<repo>` (consumer) | When Renovate is enabled: add a `packageRules` entry that sets `enabled: false` for `.github/workflows/trigger-*-aw-*.yml` (see [step 5b](#steps)). Skip when the repo has no Renovate config. | **When Renovate is enabled** | **Phase 2** |
@@ -206,23 +206,39 @@ Manual maintainers may still use draft PRs for early review; the agent path does
 
 8. **Add the Vault app as bypassers in `elastic/observability-github-settings` (mandatory)** — For every newly registered consumer repository, open a PR in **[`elastic/observability-github-settings`](https://github.com/elastic/observability-github-settings)** under **`resources/<settings-org>/branch-protections/<repo>/`** (for example `resources/obs/branch-protections/<repo>/main.tf`); follow that repo’s [CONTRIBUTING](https://github.com/elastic/observability-github-settings/blob/main/CONTRIBUTING.md) and apply process. Settings CODEOWNERS resolve per org from `orgs.json`, so a Security path should not require Obs as a required owner. Confirm step **2e** already listed the repo on `token-policy-observability-github-settings-<suffix>.yaml` before expecting settings CI to mint `administration`.
 
-   **8a. Classic branch-protection `pull_request_bypassers` (always)** — List [elastic-vault-github-plugin-prod](https://github.com/apps/elastic-vault-github-plugin-prod) in `required_pull_request_reviews.pull_request_bypassers`. GitHub Apps cannot be CODEOWNERS; automerge mints an ephemeral Vault-app token and merges as that app when `workflow-token-policy` / `shared-token-policy` is non-empty. Without this bypasser, CODEOWNERS blocks Dependabot/Renovate, Vault-authored, and other bot dependency merges after they receive an author-aware approve (usually `github-actions[bot]`; Vault when the PR author is `github-actions[bot]`). A non-empty `workflow-token-policy` is required for `github-actions[bot]`-authored automerge PRs. Typical HCL shape (grounded in existing consumer branch-protection modules; adjust to match the file already used for **`elastic/<repo>`**):
+   **Scope (non-negotiable):** onboard only ensures the Vault app can bypass required reviews for automerge. **Do not** copy another repository’s stack. **Do not** add release-branch patterns, `staging`, tag rulesets, status-check lists, or review settings taken from a sibling. Do not invent protections the consumer does not already manage in this settings tree.
+
+   **When the stack already exists** — Edit **`elastic/<repo>`** only: append [elastic-vault-github-plugin-prod](https://github.com/apps/elastic-vault-github-plugin-prod) to existing classic BP `pull_request_bypassers` on the default branch (and merge-queue Integration `bypass_actors` when step **8b** applies). Keep every other resource and every other bypasser unchanged.
+
+   **When the stack is missing** — Create only:
+
+   1. `terragrunt.hcl` with the usual `include "root"` block (same as neighboring stacks’ include path shape—not their `main.tf` contents).
+   2. `main.tf` with **one** `github_branch_protection` for the consumer’s **default branch** (`pattern` = that branch name) whose `required_pull_request_reviews` lists the Vault app in `pull_request_bypassers` (minimal reviews block below). Shared `data.github_repository.this` / `data.github_app.elastic-vault-github-plugin-prod` come from `root.hcl` generate blocks—do not redeclare them.
+
+   **8a. Classic branch-protection `pull_request_bypassers` (always)** — List [elastic-vault-github-plugin-prod](https://github.com/apps/elastic-vault-github-plugin-prod) in `required_pull_request_reviews.pull_request_bypassers`. GitHub Apps cannot be CODEOWNERS; automerge mints an ephemeral Vault-app token and merges as that app when `workflow-token-policy` / `shared-token-policy` is non-empty. Without this bypasser, CODEOWNERS blocks Dependabot/Renovate, Vault-authored, and other bot dependency merges after they receive an author-aware approve (usually `github-actions[bot]`; Vault when the PR author is `github-actions[bot]`). A non-empty `workflow-token-policy` is required for `github-actions[bot]`-authored automerge PRs.
+
+   Minimum new-stack `main.tf` shape (replace `main` with the consumer default branch when it differs):
 
    ```hcl
-   required_pull_request_reviews {
-     # Vault-app automerge merges with an ephemeral installation token. Apps cannot be
-     # CODEOWNERS, so allow this app to bypass required PR/CODEOWNERS reviews when it merges.
-     pull_request_bypassers = [
-       data.github_app.elastic-vault-github-plugin-prod.node_id,
-     ]
-     require_code_owner_reviews      = true
-     required_approving_review_count = 1
+   resource "github_branch_protection" "main" {
+     pattern       = "main"
+     repository_id = data.github_repository.this.node_id
+
+     required_pull_request_reviews {
+       # Vault-app automerge merges with an ephemeral installation token. Apps cannot be
+       # CODEOWNERS, so allow this app to bypass required PR/CODEOWNERS reviews when it merges.
+       pull_request_bypassers = [
+         data.github_app.elastic-vault-github-plugin-prod.node_id,
+       ]
+       require_code_owner_reviews      = true
+       required_approving_review_count = 1
+     }
    }
    ```
 
    If the repository already has other `pull_request_bypassers`, **add** the Vault app to the list—do not replace existing entries.
 
-   **8b. Ruleset `merge_queue` Integration bypass (when present)** — If `resources/<settings-org>/branch-protections/<repo>/` defines a `github_repository_ruleset` with a `merge_queue` rule, also add the Vault app as an Integration `bypass_actors` entry on **that** ruleset. Classic `pull_request_bypassers` do **not** skip ruleset merge-queue enforcement; without this bypasser, automerge’s direct REST merge fails with “Changes must be made through the merge queue”. Pattern (same as stacks under `resources/obs/branch-protections/`):
+   **8b. Ruleset `merge_queue` Integration bypass (when present)** — If **this** stack already defines a `github_repository_ruleset` with a `merge_queue` rule, also add the Vault app as an Integration `bypass_actors` entry on **that** ruleset. Classic `pull_request_bypassers` do **not** skip ruleset merge-queue enforcement; without this bypasser, automerge’s direct REST merge fails with “Changes must be made through the merge queue”. Pattern:
 
    ```hcl
    # Allow elastic-vault-github-plugin-prod app to bypass rules (merge queue + PR rules).
@@ -234,7 +250,7 @@ Manual maintainers may still use draft PRs for early review; the agent path does
    }
    ```
 
-   **Add** this block alongside any existing team/role bypass actors—do not remove them. Skip **8b** when the stack has no `merge_queue` ruleset.
+   **Add** this block alongside any existing team/role bypass actors—do not remove them. Skip **8b** when **this** stack has no `merge_queue` ruleset. Do **not** create a merge-queue ruleset just to add the bypass.
 
    Merge and apply the settings change before relying on [obs-aw-automerge](../workflows/obs-aw-automerge.md#codeowners-and-ephemeral-tokens) in production. Detail: [CODEOWNERS and ephemeral tokens](../workflows/obs-aw-automerge.md#codeowners-and-ephemeral-tokens).
 

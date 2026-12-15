@@ -111,6 +111,17 @@ When opening the `elastic/oblt-aw` registration PR (`temporary_id` `aw_obltaw`):
 2. Do **not** copy the Backstage Resource `metadata.name` (`token-policy-<repo>-oblt-aw`). That slug is not a Vault role and will break `create-token` / automerge.
 3. Read the value from the merged catalog file under `repos/catalog-info` (or recompute the hash). Neighboring rows in `config/<org-key>/active-repositories.json` show the expected shape.
 
+### Settings (branch protection / Vault bypass) — Phase 2
+
+Follow registering-resources step **8** in full. Open one settings PR (`temporary_id` `aw_settings`) under `repos/observability-github-settings` at `resources/<settings-org>/branch-protections/<repo>/`.
+
+**Hard rules:**
+
+1. **Goal** — ensure [elastic-vault-github-plugin-prod](https://github.com/apps/elastic-vault-github-plugin-prod) is on classic BP `pull_request_bypassers` for the consumer **default branch**, plus merge-queue Integration `bypass_actors` only when **this** stack already has a `merge_queue` ruleset (step **8b**).
+2. **Never copy a sibling stack** — do not clone another repo’s `main.tf` (no release/`[0-9].x` patterns, `staging`, tag create/delete rulesets, status-check lists, or review settings borrowed from neighbors). Layout path and `terragrunt.hcl` `include "root"` may match neighbors; resource contents must not.
+3. **Stack already exists** — only append the Vault app to existing bypasser lists on this repo’s default-branch classic BP (and existing merge-queue ruleset when present). Do not add, remove, or rewrite other resources.
+4. **Stack missing** — create only `terragrunt.hcl` + a minimal default-branch `github_branch_protection` with Vault in `pull_request_bypassers` (exact HCL in registering step **8** / **8a**). Do not invent extra protections or rulesets.
+
 ### Consumer secrets — Phase 2
 
 Before deciding whether to open a secrets PR (do **not** hardcode secret names):
