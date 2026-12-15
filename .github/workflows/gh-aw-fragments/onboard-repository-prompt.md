@@ -111,6 +111,17 @@ When opening the `elastic/oblt-aw` registration PR (`temporary_id` `aw_obltaw`):
 2. Do **not** copy the Backstage Resource `metadata.name` (`token-policy-<repo>-oblt-aw`). That slug is not a Vault role and will break `create-token` / automerge.
 3. Read the value from the merged catalog file under `repos/catalog-info` (or recompute the hash). Neighboring rows in `config/<org-key>/active-repositories.json` show the expected shape.
 
+### Settings (branch protection / Vault bypass) — Phase 2
+
+Follow registering-resources step **8** in full. Open one settings PR (`temporary_id` `aw_settings`) under `repos/observability-github-settings` at `resources/<settings-org>/branch-protections/<repo>/`.
+
+**Hard rules:**
+
+1. **Goal** — ensure [elastic-vault-github-plugin-prod](https://github.com/apps/elastic-vault-github-plugin-prod) is on classic BP `pull_request_bypassers` where needed, plus merge-queue Integration `bypass_actors` only when **this** stack already has a `merge_queue` ruleset (step **8b**).
+2. **Never copy a sibling stack** — do not clone another repo’s `main.tf` (no release/`[0-9].x` patterns, `staging`, tag create/delete rulesets, status checks, or review settings borrowed from neighbors). Layout path and `terragrunt.hcl` `include "root"` may match neighbors; resource contents must not.
+3. **Stack already exists** — **only** append the Vault app to `pull_request_bypassers` on **every** existing classic `github_branch_protection` that already has `required_pull_request_reviews` (default branch and any other patterns already in the stack). Also update existing merge-queue `bypass_actors` when present. Touch nothing else: no other attributes, no new BP resources/patterns, no new files. If Vault is already listed on all of those, skip (already satisfied).
+4. **Stack missing** — create only `terragrunt.hcl` + a default-branch `github_branch_protection` whose `required_pull_request_reviews` has **only** `pull_request_bypassers` (exact HCL in registering step **8** / **8a**). Do **not** set `require_code_owner_reviews`, `required_approving_review_count`, status checks, `enforce_admins`, or any other protection fields. Do not invent extra protections, patterns, or rulesets. Do not add `copilot.tf` or other sibling files.
+
 ### Consumer secrets — Phase 2
 
 Before deciding whether to open a secrets PR (do **not** hardcode secret names):
