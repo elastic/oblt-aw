@@ -253,7 +253,7 @@
         "label-actors": {
           "type": "object",
           "additionalProperties": false,
-          "description": "When set, only listed actors may apply a trigger label (timeline labeled event). elastic-vault-github-plugin-prod[bot] is always included. Omitted disables the provenance gate.",
+          "description": "Actors allowed to apply a trigger label (timeline labeled event). Default and omitted policy trust elastic-vault-github-plugin-prod[bot] only; listed allow entries are added. Unreadable timeline fails closed.",
           "properties": {
             "allow": {
               "type": "array",

@@ -206,6 +206,23 @@ def _install_fake_gh(
                 print(json.dumps({{"content": content}}))
                 raise SystemExit(0)
 
+            # Vault-only label-actors gate always reads the issue timeline.
+            m = re.search(r"issues/(\\d+)/timeline", joined)
+            if m:
+                pr = m.group(1)
+                labels = state["labels"].get(pr, [])
+                vault = "elastic-vault-github-plugin-prod[bot]"
+                events = [
+                    {{
+                        "event": "labeled",
+                        "label": {{"name": name}},
+                        "actor": {{"login": vault}},
+                    }}
+                    for name in labels
+                ]
+                print(json.dumps(events))
+                raise SystemExit(0)
+
             print(f"unexpected gh args: {{joined}}", file=sys.stderr)
             raise SystemExit(99)
             """

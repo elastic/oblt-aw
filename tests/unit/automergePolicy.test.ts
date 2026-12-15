@@ -49,8 +49,8 @@ test('normalizeAutomergePolicy always keeps merge-ready and defaults forks/autho
     logins: [],
     codeowners: { require: false, paths: [] },
   });
-  assert.deepEqual(policy.labelActors.allow, []);
-  assert.equal(isLabelActorGateEnabled(policy), false);
+  assert.deepEqual(policy.labelActors.allow, [DEFAULT_TRUSTED_LABEL_ACTOR]);
+  assert.equal(isLabelActorGateEnabled(policy), true);
   assert.deepEqual(policy.allowedDaysOfWeek, []);
   assert.deepEqual(policy.mergeMethod, { default: 'squash', rules: [] });
 });
@@ -73,8 +73,9 @@ test('normalizeAutomergePolicy empty label-actors.allow still trusts vault bot',
   assert.deepEqual(policy.labelActors.allow, [DEFAULT_TRUSTED_LABEL_ACTOR]);
 });
 
-test('parseAutomergePolicyJson without label-actors keeps gate off (Python wire)', () => {
-  // Python resolve_automerge_policy omits label-actors when unset.
+test('parseAutomergePolicyJson without label-actors defaults to Vault-only gate', () => {
+  // Omitted label-actors (legacy Python wire or sparse JSON) still enables
+  // Vault-only provenance.
   const policy = parseAutomergePolicyJson(
     JSON.stringify({
       'trigger-labels': [MERGE_READY_LABEL, 'nightshift:risk-low'],
@@ -86,8 +87,8 @@ test('parseAutomergePolicyJson without label-actors keeps gate off (Python wire)
       },
     })
   );
-  assert.deepEqual(policy.labelActors.allow, []);
-  assert.equal(isLabelActorGateEnabled(policy), false);
+  assert.deepEqual(policy.labelActors.allow, [DEFAULT_TRUSTED_LABEL_ACTOR]);
+  assert.equal(isLabelActorGateEnabled(policy), true);
 });
 
 test('hasTrustedTriggerLabel requires allowed applier when gate is on', () => {

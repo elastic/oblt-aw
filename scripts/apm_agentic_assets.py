@@ -720,9 +720,8 @@ _AUTOMERGE_WEEKDAYS = frozenset(
 def default_automerge_policy() -> dict[str, Any]:
     """Control-plane defaults when consumer policy is omitted.
 
-    ``label-actors`` is omitted so TypeScript ``normalizeAutomergePolicy`` keeps
-    the provenance gate off (an empty ``allow`` array under a present key would
-    enable Vault-only trust).
+    ``label-actors`` always includes the Vault app so the provenance gate is on
+    (Vault-only) until the consumer lists extras under ``allow``.
     """
     return {
         "trigger-labels": [MERGE_READY_LABEL],
@@ -734,6 +733,9 @@ def default_automerge_policy() -> dict[str, Any]:
             "mode": "allow-list",
             "allow-list": [],
             "author-associations": [],
+        },
+        "label-actors": {
+            "allow": [DEFAULT_TRUSTED_LABEL_ACTOR],
         },
         # Empty allow/deny means unrestricted for the ``all-files`` collection.
         "paths": {
@@ -1248,8 +1250,9 @@ def normalize_automerge_policy(raw: Any) -> dict[str, Any]:
     Normalize ``workflows.automerge.policy`` (kebab-case).
 
     ``oblt-aw/ai/merge-ready`` is always present in ``trigger-labels``.
-    ``label-actors`` is included only when present on the raw mapping; when set,
-    ``elastic-vault-github-plugin-prod[bot]`` is always in ``allow``.
+    ``label-actors.allow`` always includes
+    ``elastic-vault-github-plugin-prod[bot]`` (Vault-only when the consumer
+    omits the key or lists an empty allow list; extras are unioned when set).
     Invalid ``paths`` values raise (callers must fail closed).
     """
     base = default_automerge_policy()
@@ -1298,7 +1301,13 @@ def normalize_automerge_policy(raw: Any) -> dict[str, Any]:
         raw.get("required-approvals"), present="required-approvals" in raw
     )
 
-    result: dict[str, Any] = {
+    extras: list[str] = []
+    if "label-actors" in raw:
+        label_actors_raw = raw.get("label-actors")
+        if isinstance(label_actors_raw, dict):
+            extras = _as_string_list(label_actors_raw.get("allow"))
+
+    return {
         "trigger-labels": trigger_labels,
         "forks": {
             "mode": forks_mode,
@@ -1309,22 +1318,14 @@ def normalize_automerge_policy(raw: Any) -> dict[str, Any]:
             "allow-list": authors_allow_list,
             "author-associations": authors_associations,
         },
+        "label-actors": {
+            "allow": list(dict.fromkeys([DEFAULT_TRUSTED_LABEL_ACTOR, *extras])),
+        },
         "allowed-days-of-week": allowed_days,
         "paths": paths,
         "merge-method": merge_method,
         "required-approvals": required_approvals,
     }
-
-    if "label-actors" in raw:
-        label_actors_raw = raw.get("label-actors")
-        extras: list[str] = []
-        if isinstance(label_actors_raw, dict):
-            extras = _as_string_list(label_actors_raw.get("allow"))
-        result["label-actors"] = {
-            "allow": list(dict.fromkeys([DEFAULT_TRUSTED_LABEL_ACTOR, *extras])),
-        }
-
-    return result
 
 
 def extract_automerge_policy_raw(
@@ -1385,11 +1386,8 @@ def format_automerge_policy_instructions(policy: dict[str, Any]) -> str:
         ", ".join(f"`{name}`" for name in authors.get("allow-list") or [])
         or "_(none beyond control-plane bots)_"
     )
-    label_actor_allow = label_actors.get("allow") or []
-    if label_actor_allow:
-        label_actors_text = ", ".join(f"`{name}`" for name in label_actor_allow)
-    else:
-        label_actors_text = "_(not enforced)_"
+    label_actor_allow = label_actors.get("allow") or [DEFAULT_TRUSTED_LABEL_ACTOR]
+    label_actors_text = ", ".join(f"`{name}`" for name in label_actor_allow)
 
     allowed_days_raw = policy.get("allowed-days-of-week") or []
     allowed_days = (
@@ -1431,8 +1429,8 @@ def format_automerge_policy_instructions(policy: dict[str, Any]) -> str:
             "applied the same rules). Control-plane bots from",
             "`config/obs/allowed_pr_authors.json` are always allowed authors.",
             f"`{MERGE_READY_LABEL}` is always a valid trigger label.",
-            f"`{DEFAULT_TRUSTED_LABEL_ACTOR}` is always allowed when",
-            "`label-actors` is configured.",
+            f"`{DEFAULT_TRUSTED_LABEL_ACTOR}` is always an allowed label actor",
+            "(Vault-only by default; list extras under `label-actors.allow`).",
             "",
             f"- **Trigger labels**: {labels}",
             f"- **Label actors allow**: {label_actors_text}",

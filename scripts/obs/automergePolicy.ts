@@ -16,12 +16,12 @@
 /**
  * Consumer automerge policy from ``x-oblt-aw.<org>.workflows.automerge.policy``.
  *
- * Defaults match today's behavior: merge-ready only, forks disabled, authors
- * allow-list (control-plane bots only unless the repo adds names), and no
- * path restriction for ``all-files`` (empty allow/deny means unrestricted),
- * no weekday restriction (empty ``allowedDaysOfWeek`` means all UTC days),
- * no required external approvals, and no label-actor provenance gate until
- * ``label-actors`` is set.
+ * Defaults: merge-ready only, forks disabled, authors allow-list (control-plane
+ * bots only unless the repo adds names), no path restriction for ``all-files``
+ * (empty allow/deny means unrestricted), no weekday restriction (empty
+ * ``allowedDaysOfWeek`` means all UTC days), no required external approvals,
+ * and label-actor provenance always on with Vault-only trust until the
+ * consumer lists extras under ``label-actors.allow``.
  *
  * Path globs support only ``*`` and ``**`` (same as collection file-glob).
  */
@@ -70,8 +70,9 @@ const ALLOWED_MERGE_METHODS = new Set(['merge', 'rebase', 'squash']);
 const UNSUPPORTED_GLOB_CHARS = /[?[\]]/;
 
 /**
- * Always unioned into ``label-actors.allow`` when that policy object is present.
- * Matches the Vault app that applies merge-ready when using shared-token-policy.
+ * Always present in ``label-actors.allow`` (default and when the consumer sets
+ * the key). Matches the Vault app that applies merge-ready when using
+ * shared-token-policy.
  */
 const DEFAULT_TRUSTED_LABEL_ACTOR = 'elastic-vault-github-plugin-prod[bot]';
 
@@ -161,7 +162,7 @@ function defaultAutomergePolicy() {
       },
     },
     labelActors: {
-      allow: [],
+      allow: [DEFAULT_TRUSTED_LABEL_ACTOR],
     },
     allowedDaysOfWeek: [],
     mergeMethod: {
@@ -712,8 +713,9 @@ function normalizeActorLogin(login) {
 /**
  * Normalize a raw policy mapping (kebab-case from apm.yml or camelCase JSON).
  * Always includes ``oblt-aw/ai/merge-ready`` in trigger labels.
- * When ``label-actors`` is present, always includes
- * ``elastic-vault-github-plugin-prod[bot]`` in the allow list.
+ * Always includes ``elastic-vault-github-plugin-prod[bot]`` in
+ * ``label-actors.allow`` (Vault-only when the consumer omits the key or lists
+ * an empty allow list; extras are unioned when present).
  * Invalid ``paths`` or ``merge-method`` values throw (callers must fail closed).
  * @param {unknown} raw
  * @returns {AutomergePolicy}
@@ -784,13 +786,12 @@ function normalizeAutomergePolicy(raw) {
     requiredApprovalsPresent
   );
 
-  let labelActorsAllow = [];
+  let labelActorExtras = [];
   const hasLabelActors =
     Object.prototype.hasOwnProperty.call(obj, 'label-actors') ||
     Object.prototype.hasOwnProperty.call(obj, 'labelActors');
   if (hasLabelActors) {
     const labelActorsRaw = obj['label-actors'] ?? obj.labelActors;
-    let extras = [];
     if (
       labelActorsRaw &&
       typeof labelActorsRaw === 'object' &&
@@ -798,12 +799,12 @@ function normalizeAutomergePolicy(raw) {
     ) {
       /** @type {Record<string, unknown>} */
       const labelActors = /** @type {Record<string, unknown>} */ (labelActorsRaw);
-      extras = asStringList(labelActors.allow);
+      labelActorExtras = asStringList(labelActors.allow);
     }
-    labelActorsAllow = [
-      ...new Set([DEFAULT_TRUSTED_LABEL_ACTOR, ...extras]),
-    ];
   }
+  const labelActorsAllow = [
+    ...new Set([DEFAULT_TRUSTED_LABEL_ACTOR, ...labelActorExtras]),
+  ];
 
   const daysPresent =
     Object.prototype.hasOwnProperty.call(obj, 'allowed-days-of-week') ||
@@ -867,6 +868,7 @@ function hasTriggerLabel(policy, labelNames) {
 
 /**
  * Non-empty ``labelActors.allow`` enables the provenance gate.
+ * Defaults always include Vault, so the gate is on unless policy is malformed.
  * @param {AutomergePolicy} policy
  * @returns {boolean}
  */

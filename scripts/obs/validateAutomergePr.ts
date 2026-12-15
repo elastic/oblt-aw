@@ -55,7 +55,7 @@ function fallbackDefaultAutomergePolicy() {
       logins: [],
       codeowners: { require: false, paths: [] },
     },
-    labelActors: { allow: [] },
+    labelActors: { allow: [DEFAULT_TRUSTED_LABEL_ACTOR_FALLBACK] },
     allowedDaysOfWeek: [],
     mergeMethod: { default: 'squash', rules: [] },
   };
@@ -707,7 +707,7 @@ module.exports.run = async function run({
       {
         reason: `Automerge skipped this pull request because it is missing a trigger label (need one of: ${effectivePolicy.triggerLabels.map((n) => `\`${n}\``).join(', ')}).`,
         nextStep:
-          'Add an allowed trigger label (applied by an allowed actor when `label-actors` is set), or merge the pull request manually.',
+          'Add an allowed trigger label applied by an allowed label actor (default: Vault only; extend `label-actors.allow` on the PR base), or merge the pull request manually.',
       }
     );
   }

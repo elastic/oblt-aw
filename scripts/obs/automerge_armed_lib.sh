@@ -88,23 +88,27 @@ automerge_effective_trigger_labels_json() {
   printf '%s\n' "${parsed}"
 }
 
-# Effective trusted label appliers (empty array disables the provenance gate).
-# When AUTOMERGE_LABEL_ACTORS_JSON is a non-empty array, always include the Vault bot.
+# Effective trusted label appliers. Defaults to Vault-only when the env is
+# unset, empty, null, or []. Consumer extras in AUTOMERGE_LABEL_ACTORS_JSON are
+# unioned with the Vault bot (never drops Vault).
 automerge_effective_label_actors_json() {
   local raw="${AUTOMERGE_LABEL_ACTORS_JSON:-}"
+  local vault="${AUTOMERGE_DEFAULT_TRUSTED_LABEL_ACTOR}"
   local parsed=""
-  if [[ -n "${raw}" ]]; then
-    parsed="$(printf '%s' "${raw}" | jq -c \
-      --arg vault "${AUTOMERGE_DEFAULT_TRUSTED_LABEL_ACTOR}" \
-      'if type == "array" then
-         ([.[] | select(type == "string" and . != "")] + (if length > 0 then [$vault] else [] end))
-         | unique
-       else
-         []
-       end' 2>/dev/null)" || parsed=""
+  if [[ -z "${raw}" || "${raw}" == 'null' ]]; then
+    jq -cn --arg vault "${vault}" '[$vault]'
+    return 0
   fi
+  parsed="$(printf '%s' "${raw}" | jq -c \
+    --arg vault "${vault}" \
+    'if type == "array" then
+       ([.[] | select(type == "string" and . != "")] + [$vault]) | unique
+     else
+       [$vault]
+     end' 2>/dev/null)" || parsed=""
   if [[ -z "${parsed}" ]]; then
-    printf '[]\n'
+    # Fail closed to Vault-only when jq cannot parse the env payload.
+    jq -cn --arg vault "${vault}" '[$vault]'
     return 0
   fi
   printf '%s\n' "${parsed}"
@@ -144,10 +148,11 @@ automerge_utc_weekday_allowed() {
 }
 
 # Live trigger-label check (any effective policy trigger label).
-# When AUTOMERGE_LABEL_ACTORS_JSON is non-empty, also require that at least one
-# present trigger label was last applied by a trusted actor (issue timeline).
-# Exit 0 — at least one present (and trusted when gated); 2 — confirmed absent
-# or untrusted; 1 — API/parse error (not an opt-out).
+# Always require that at least one present trigger label was last applied by a
+# trusted actor (issue timeline). Default trust is Vault-only; see
+# automerge_effective_label_actors_json.
+# Exit 0 — at least one present and trusted; 2 — confirmed absent or untrusted;
+# 1 — API/parse error (not an opt-out).
 automerge_pr_has_merge_ready_label() {
   local repo="${1:?repo required}"
   local pr_number="${2:?pr number required}"
@@ -177,9 +182,6 @@ automerge_pr_has_merge_ready_label() {
   fi
 
   actors_json="$(automerge_effective_label_actors_json)"
-  if [[ "$(jq -rn --argjson a "${actors_json}" '$a | length')" -eq 0 ]]; then
-    return 0
-  fi
 
   local timeline_pages=""
   local timeline_rc=0

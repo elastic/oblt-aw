@@ -111,7 +111,7 @@ x-oblt-aw:
 | Key | Default when `policy` is omitted | What it does |
 |-----|----------------------------------|--------------|
 | `trigger-labels` | `oblt-aw/ai/merge-ready` only | Extra labels that make a PR eligible. Listed labels are **added**; omitting merge-ready does **not** remove it. |
-| `label-actors` | Off (presence-only labels) | When set, the latest `labeled` timeline event for a trigger label must come from an allowed actor. Exact REST logins (include `[bot]` for Apps). `elastic-vault-github-plugin-prod[bot]` is always included. Unreadable timeline fails closed. |
+| `label-actors` | Vault only (`elastic-vault-github-plugin-prod[bot]`) | Latest `labeled` timeline event for a trigger label must come from an allowed actor. Exact REST logins (include `[bot]` for Apps). Vault is always included; list humans, `github-actions[bot]`, or other bots under `allow` to opt in. Unreadable timeline fails closed. |
 | `authors` | `allow-list` with no extras | Control-plane bots in [`allowed_pr_authors.json`](https://github.com/elastic/oblt-aw/blob/main/config/obs/allowed_pr_authors.json) always pass. `allow-list` adds logins; `author-association` allows non-bot authors whose GitHub `author_association` matches. |
 | `forks` | `disabled` (same-repo only) | `author-association` soft-allows the fork gate when association matches (for example `MEMBER` / `OWNER`). Fork `pull_request` cannot mint Vault OIDC, so the PR path does not approve/merge forks; the frequent schedule completes policy-eligible MEMBER forks ([#2716](https://github.com/elastic/oblt-aw/issues/2716), [#2728](https://github.com/elastic/oblt-aw/issues/2728)). Same-repo branches stay the supported path for immediate approve/merge. |
 | `allowed-days-of-week` | All UTC days | Lowercase English weekday names. Evaluated in **UTC** at merge time (and again on the deferred path). On a blocked day, Automerge can still approve and arm; merge waits for an allowed UTC day. Unknown names fail resolve closed. |
@@ -122,7 +122,7 @@ x-oblt-aw:
 ### Defaults when you omit `policy`
 
 - Trigger label: `oblt-aw/ai/merge-ready` only
-- No label-actor gate
+- Label actors: Vault only (`elastic-vault-github-plugin-prod[bot]`)
 - Forks disabled
 - Authors: allow-list with control-plane bots and no consumer extras
 - No path restriction
