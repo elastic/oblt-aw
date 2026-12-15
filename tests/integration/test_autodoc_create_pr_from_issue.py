@@ -121,9 +121,38 @@ class TestAutodocCreatePrWrapperLockWiring:
         assert "inputs.e2e-autodoc-mode" in platform
         assert "E2E_AUTODOC_MODE=true" in platform
         assert "docs/testing/fixtures/e2e-autodoc-bait.md" in platform
+        assert "After one successful create_issue, stop" in platform
+        assert "report_incomplete" in platform
         assert "e2e-additional-instructions" not in wrapper.get("on", {}).get(
             "workflow_call", {}
         ).get("inputs", {})
+
+    def test_fix_path_runs_when_audit_created_issue_despite_audit_failure(
+        self,
+    ) -> None:
+        """Issue handoff must not require audit job success.
+
+        When docs-patrol conclusion fails after a successful create_issue
+        (for example report_incomplete on quota), fix must still run.
+        """
+        wrapper = _load_yaml(WRAPPER_PATH)
+        for job_id in (RESOLVE_JOB, FIX_JOB, "finalize-pr"):
+            if_expr = " ".join(str(wrapper["jobs"][job_id].get("if") or "").split())
+            assert "always()" in if_expr, f"{job_id} must use always()"
+            assert "!cancelled()" in if_expr, f"{job_id} must use !cancelled()"
+        for job_id in (RESOLVE_JOB, FIX_JOB):
+            if_expr = " ".join(str(wrapper["jobs"][job_id].get("if") or "").split())
+            assert "needs.audit.outputs.created_issue_number" in if_expr
+            assert "needs.audit.result" not in if_expr, (
+                f"{job_id} must not require needs.audit.result == success"
+            )
+        for job_id in ("notify-fix-failure", "notify-no-pr"):
+            if_expr = " ".join(str(wrapper["jobs"][job_id].get("if") or "").split())
+            assert "always()" in if_expr
+            assert "!cancelled()" in if_expr
+            assert "needs.audit.result" not in if_expr, (
+                f"{job_id} must notify from created_issue_number, not audit success"
+            )
 
     def test_fix_job_passes_minimal_inputs_to_in_repo_lock(self) -> None:
         wrapper = _load_yaml(WRAPPER_PATH)
