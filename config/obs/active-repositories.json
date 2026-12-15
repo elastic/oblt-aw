@@ -3,7 +3,7 @@
     {
       "repository": "elastic/android-agent-demo",
       "pin-class": "production",
-      "workflow-token-policy": "token-policy-android-agent-demo-oblt-aw",
+      "workflow-token-policy": "token-policy-f139b4cf86e7",
       "ai-assets-token-policy": ""
     },
     {
