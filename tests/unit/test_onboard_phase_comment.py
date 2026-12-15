@@ -82,12 +82,13 @@ def test_find_phase_update_comment_id_prefers_bot_over_human() -> None:
     assert find_phase_update_comment_id(comments, 2) == 21
 
 
-def test_find_phase_update_comment_id_falls_back_to_human_when_no_bot() -> None:
+def test_find_phase_update_comment_id_ignores_human_only_matches() -> None:
+    """Do not allowlist a human quote of the Phase heading for upsert."""
     comments = [
         _comment(30, "## Onboarding update (Phase 1)\na", bot=False),
         _comment(31, "## Onboarding update (Phase 1)\nb", bot=False),
     ]
-    assert find_phase_update_comment_id(comments, 1) == 31
+    assert find_phase_update_comment_id(comments, 1) is None
 
 
 def test_write_outputs_writes_file_and_github_output(

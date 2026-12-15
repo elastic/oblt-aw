@@ -55,14 +55,15 @@ def find_phase_update_comment_id(
     comments: list[dict[str, Any]],
     phase: int,
 ) -> int | None:
-    """Return the latest comment id for ``## Onboarding update (Phase N)``.
+    """Return the latest Bot comment id for ``## Onboarding update (Phase N)``.
 
-    Prefers bot authors when both bot and human comments match. Returns
-    ``None`` when no matching comment exists.
+    Human comments that quote the same heading are ignored so we never
+    allowlist a maintainer note for replacement. Returns ``None`` when no
+    Bot match exists (agent should create a new sticky).
     """
     wanted = parse_phase(phase)
-    matches: list[tuple[int, bool, int]] = []
-    for index, comment in enumerate(comments):
+    bot_ids: list[int] = []
+    for comment in comments:
         if not isinstance(comment, dict):
             continue
         raw_id = comment.get("id")
@@ -74,14 +75,13 @@ def find_phase_update_comment_id(
         if phase_from_onboarding_heading(body) != wanted:
             continue
         user = comment.get("user")
-        is_bot = isinstance(user, dict) and user.get("type") == "Bot"
-        matches.append((index, bool(is_bot), raw_id))
-    if not matches:
+        if not (isinstance(user, dict) and user.get("type") == "Bot"):
+            continue
+        bot_ids.append(raw_id)
+    if not bot_ids:
         return None
-    bots = [item for item in matches if item[1]]
-    pool = bots if bots else matches
-    # API order is chronological ascending; take the latest match.
-    return pool[-1][2]
+    # API order is chronological ascending; take the latest Bot match.
+    return bot_ids[-1]
 
 
 def list_issue_comments(
