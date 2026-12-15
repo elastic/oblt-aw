@@ -117,7 +117,11 @@ Control-plane bots remain allowed in both modes.
 
 ## Journey 4 — Customize forks (trusted contributor forks)
 
-Goal: allow fork PRs only when association matches (for example Elastic employee forks).
+Goal: allow fork PRs when association matches (for example Elastic employee forks).
+
+**Supported human path today for end-to-end approve/merge:** same-repository branches. Fork `pull_request` cannot mint Vault OIDC, so the PR path soft-skips verify mint and does **not** approve or merge forks ([#2716](https://github.com/elastic/oblt-aw/issues/2716), [#2717](https://github.com/elastic/oblt-aw/pull/2717)).
+
+**MEMBER fork completion** runs on the **frequent schedule** lane once policy allows forks: discover eligible labeled forks, mint Vault, re-validate (including private-org membership), approve as Vault, then squash-merge ([#2728](https://github.com/elastic/oblt-aw/issues/2728)). Both the `authors` and `forks` gates must pass.
 
 1. **Keep the default while you prove same-repo** — Default `forks.mode` is `disabled` (same-repository PRs only).
 2. **In root `apm.yml`, switch to author-association when needed** under `workflows.automerge.policy`:
@@ -131,15 +135,17 @@ policy:
       - OWNER
 ```
 
-3. **Expect fail-closed otherwise** — Forks with a non-matching association, or forks while mode is `disabled`, skip Automerge. Fork `pull_request` runs also cannot mint the Vault token used for private org `MEMBER` checks (no OIDC), so MEMBER-via-fork is not a live path yet; prefer same-repo branches (investigation: [#2716](https://github.com/elastic/oblt-aw/issues/2716)).
+3. **Expect fail-closed otherwise** — Forks with a non-matching association, or forks while mode is `disabled`, skip Automerge. On the PR path, policy-matching forks stay green without approve/merge. Apply an effective trigger label so the frequent schedule can pick the fork up.
 
-Fork PRs also need a token path that can approve and merge; see [Automerge routing](../routing/automerge-routing.md).
+See [Automerge routing](../routing/automerge-routing.md) and [Automerge deferred (schedule)](../workflows/obs-aw-automerge-deferred.md).
 
 ## Journey 5 — Prove a PR can Automerge
 
 Goal: end-to-end happy path after `all-files` is enabled (custom `apm.yml` policy only if you added it).
 
-1. Open a **non-draft** PR whose changed paths fall through to `all-files` (not a more specific enabled collection you did not intend).
+Use a **same-repository** branch for this journey. Policy-matching **forks** stay green on `pull_request` without approve/merge (no OIDC for Vault); the frequent schedule completes them after an effective trigger label (Journey 4).
+
+1. Open a **non-draft** same-repo PR whose changed paths fall through to `all-files` (not a more specific enabled collection you did not intend).
 2. Ensure the author and fork rules pass (defaults, or your `apm.yml` policy if you set one).
 3. Apply at least one **effective** trigger label (`oblt-aw/ai/merge-ready` and/or a label from `trigger-labels`).
 4. Let required checks run. Automerge may squash-merge immediately when GitHub’s merge API accepts the head, or **arm** the PR for deferred merge on the frequent schedule when checks are still pending.
@@ -156,6 +162,7 @@ Try one of these, then check Actions and PR comments:
 | No effective trigger label | Verify skips; no approve/merge |
 | Draft PR | Verify skips |
 | Untrusted fork (`forks.mode: disabled` or association mismatch) | Verify skips |
+| Policy-allowed fork on `pull_request` (no OIDC) | Verify soft-skips Vault mint and sets `proceed=false`; check stays green without approve/merge (schedule may complete later) |
 | Parent Automerge off, or `all-files` off for a non-dependency PR | Collection gate skip comment (`obs-aw-automerge:dependency-collection-gate`); downstream jobs do not run |
 | Stale head after new pushes | Merge path re-checks live head and labels; outdated armed markers do not merge the new head |
 
