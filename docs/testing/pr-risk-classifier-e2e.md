@@ -25,7 +25,7 @@ The event orchestrator skips Automerge for this label and branch prefix, so a st
 
 1. Require dashboard ids `obs:pr-risk-classifier`, `obs:automerge`, and `obs:automerge:all-files`.
 2. Create a temporary **base** branch and seed root `apm.yml` plus the risk-level fragment from
-   [`testdata/agentic/pr-risk-classifier/cases/low-risk-automerge-live/`](../../testdata/agentic/pr-risk-classifier/cases/low-risk-automerge-live/)
+   [`testdata/agentic/pr-risk-classifier/cases/low-risk-automerge-live/policy-apm.yml`](https://github.com/elastic/oblt-aw/blob/main/testdata/agentic/pr-risk-classifier/cases/low-risk-automerge-live/policy-apm.yml)
    (referenced by `policy_apm_path` in config). Resolve reads that policy at the PR **base** SHA.
 3. Open a **ready** Vault-authored PR into that base with label `e2e:pr-risk-classifier-low` and
    head prefix `e2e/pr-risk-classifier-low/` (does not match the empty-risk Automerge skip).
