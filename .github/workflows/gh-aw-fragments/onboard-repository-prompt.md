@@ -160,29 +160,75 @@ The checklist under a Phase *N* heading must list **only** inventory concerns fo
 | Phase 1 | `Phase 1 checklist` (or equivalent) | `catalog` (and `catalog-settings-selector` only when this Phase 1 run opens/gap-fills it) | registration, settings, secrets, CODEOWNERS, Renovate — any form |
 | Phase 2 | `Phase 2 checklist` (or equivalent) | registration, settings, secrets, CODEOWNERS, Renovate (plus catalog gap-fill only when opened this run) | Pre-staging unchecked Phase 2 rows that this run did not evaluate; dumping the full inventory “for later” |
 
-**Content to include** in the issue comment (wording may vary; structure must not mix phases):
+**Mandatory comment skeleton (same shape for Phase 1 and Phase 2):**
 
-- Parsed repository, organization key, and which **phase** ran
-- One phase-scoped checklist as above (opened, reused open PR, or skipped **for that phase only**)
-- **Phase 1 next steps:** merge the catalog-info PR. Host arming adds `oblt-aw/onboard/awaiting-catalog` after the catalog PR opens; `onboard-phase2-ready` then watches that issue and checks Phase 2 when selectors are on `main` (manual check remains a fallback; `oblt-aw/onboard/hold` pauses auto-start). Do **not** enumerate Phase 2 PR rows in the Phase 1 checklist or next-steps list.
-- **Phase 2 next steps:** merge order (catalog already merged; then `elastic/oblt-aw`; settings and secrets before relying on automerge / secret-backed workflows; consumer CODEOWNERS and Renovate ignore before or with distribute)
-- That merges are **manual**
-- Pointer to `docs/user-guide/onboard-a-repository.md` for post-merge dashboard enablement
+Every sticky update must use this section order. Do **not** post freeform prose-only updates (no heading, no checklist, numbered lists instead of checkboxes).
 
-**Phase 1 comment shape (example — follow the constraints, not the exact wording):**
+1. `## Onboarding update (Phase N)` — exact heading for the active phase
+2. `**Parsed inputs**` — then a bullet list:
+   - `Repository: \`elastic/<repo>\``
+   - `Organization key: \`<org-key>\``
+   - `Phase run: **Phase N — …**` (Phase 1 — Catalog, or Phase 2 — Remaining PRs)
+3. `### Phase N checklist` — one `- [x]` / `- [ ]` row per concern evaluated this run; each row starts with a **bold** label ending in `:` then the PR URL, `#aw_…` id, or skip reason
+4. `### Next steps` — numbered list; merges are **manual**
+5. Pointer to `docs/user-guide/onboard-a-repository.md` for post-merge dashboard enablement (after Next steps)
+
+**Phase 1 next steps content:** merge the catalog-info PR. Host arming adds `oblt-aw/onboard/awaiting-catalog` after the catalog PR opens; `onboard-phase2-ready` then watches that issue and checks Phase 2 when selectors are on `main` (manual check remains a fallback; `oblt-aw/onboard/hold` pauses auto-start). Do **not** enumerate Phase 2 PR rows in the Phase 1 checklist or next-steps list.
+
+**Phase 2 next steps content:** merge order (catalog already merged; then `elastic/oblt-aw`; settings and secrets before relying on automerge / secret-backed workflows; consumer CODEOWNERS and Renovate ignore before or with distribute).
+
+**Phase 1 comment shape (required structure):**
 
 ```markdown
 ## Onboarding update (Phase 1)
 
-**Parsed inputs:** …
-**Phase run:** Phase 1 — Catalog
+**Parsed inputs**
+
+- Repository: `elastic/<repo>`
+- Organization key: `<org-key>`
+- Phase run: **Phase 1 — Catalog**
 
 ### Phase 1 checklist
-- [x] **Catalog PR opened:** <exact PR URL>
+
+- [x] **Catalog PR opened:** <exact PR URL or #aw_catalog>
 
 ### Next steps
-1. Merge the catalog PR.
+
+1. Merge the catalog PR above (manual merge).
+2. After selectors are on `catalog-info` `main` and Vault realizes them, Phase 2 is normally checked by `onboard-phase2-ready` (manual Phase 2 check remains a fallback).
+3. Continue with the remaining onboarding PRs in Phase 2 after Phase 2 is checked.
+
+For post-merge dashboard enablement, see: `docs/user-guide/onboard-a-repository.md`.
 ```
+
+**Phase 2 comment shape (required structure):**
+
+```markdown
+## Onboarding update (Phase 2)
+
+**Parsed inputs**
+
+- Repository: `elastic/<repo>`
+- Organization key: `<org-key>`
+- Phase run: **Phase 2 — Remaining PRs**
+
+### Phase 2 checklist
+
+- [x] **Registration PR opened:** <exact PR URL or #aw_obltaw>
+- [x] **Settings PR opened:** <exact PR URL or #aw_settings>
+- [x] **Secrets PR opened:** <exact PR URL or #aw_secrets>
+- [x] **CODEOWNERS PR opened:** <exact PR URL or #aw_codeowners>
+- [ ] **Renovate:** none (no Renovate config)
+
+### Next steps
+
+1. Merge in order: registration, then settings, then secrets, then CODEOWNERS (and Renovate when present). Merges are manual.
+2. After these merge, Phase 2 for `elastic/<repo>` is complete.
+
+For post-merge dashboard enablement, see: `docs/user-guide/onboard-a-repository.md`.
+```
+
+Omit checklist rows only for concerns this Phase 2 run did not evaluate. Use `- [x]` when a PR was opened or an existing open onboard PR was reused; use `- [ ]` with a short reason when skipped (for example Renovate none).
 
 **Pull request bodies** must also follow [Markdown format](#markdown-format-comments-and-pr-bodies). Keep them short (summary of the concern-specific change); do not paste discovery essays or escaped newline sequences.
 

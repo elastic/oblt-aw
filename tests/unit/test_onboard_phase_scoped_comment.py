@@ -42,6 +42,22 @@ def test_issue_comment_forbids_mixing_phase2_rows_under_phase1_checklist() -> No
     assert "Forbidden in that checklist" in phase1_section
 
 
+def test_issue_comment_requires_consistent_phase_skeleton() -> None:
+    text = _PROMPT.read_text(encoding="utf-8")
+    assert "Mandatory comment skeleton (same shape for Phase 1 and Phase 2)" in text
+    assert "Do **not** post freeform prose-only updates" in text
+    assert "**Parsed inputs**" in text
+    assert "### Phase 1 checklist" in text
+    assert "### Phase 2 checklist" in text
+    assert "### Next steps" in text
+    assert "**Registration PR opened:**" in text
+    assert "**Settings PR opened:**" in text
+    assert "**Secrets PR opened:**" in text
+    assert "**CODEOWNERS PR opened:**" in text
+    assert "Phase 2 comment shape (required structure)" in text
+    assert "Phase 1 comment shape (required structure)" in text
+
+
 def test_issue_comment_requires_sticky_phase_upsert() -> None:
     text = _PROMPT.read_text(encoding="utf-8")
     assert "Sticky Phase 1 / Phase 2 comment (mandatory — upsert, do not stack)" in text
