@@ -64,7 +64,7 @@ For further details, see [Enable or disable an agentic workflow](user-guide/enab
 
 Browse by what you want to automate: [Agentic workflow catalog by outcome](knowledge-base/agentic-workflows/by-outcome.md).
 
-For Automerge dependency PRs: [Automerge dependency PRs](user-guide/automerge-dependency-prs.md). For condition-based Automerge: [Automerge any PR based on conditions](user-guide/automerge-user-journeys.md). Collection catalogue: [Choose Automerge dependency collections](user-guide/automerge-services.md).
+For Dependency Review on bot PRs: [Get Dependency Review on pull requests](user-guide/dependency-review.md). For a structured risk verdict (and optional Automerge trigger label): [Get a risk classification for any PR](user-guide/pr-risk-classifier.md). For Automerge dependency PRs: [Automerge dependency PRs](user-guide/automerge-dependency-prs.md). For condition-based Automerge: [Automerge any PR based on conditions](user-guide/automerge-user-journeys.md). Collection catalogue: [Choose Automerge dependency collections](user-guide/automerge-services.md).
 
 To customize agent instructions or setup: [Define local AI assets](user-guide/local-ai-assets.md). To configure Automerge or Dependency Review policy: [Configure Automerge](user-guide/configure-automerge.md) and [Configure Dependency Review](user-guide/configure-dependency-review.md). To run your own scheduled automations: [Customize in your repository (BYO)](user-guide/index.md#customize-in-your-repository-byo).
 
