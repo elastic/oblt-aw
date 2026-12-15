@@ -1,0 +1,21 @@
+{
+  "id": "low-risk-automerge-live",
+  "mode": "live",
+  "description": "Happy path: stacked base seeds pr-risk-classifier APM + risk defs. Vault-app fixture PR gets a low verdict from the model leaf, reconcile applies oblt-aw/ai/merge-ready, and Automerge merges into the temporary base.",
+  "workflow_id": "obs:pr-risk-classifier",
+  "trigger": {
+    "require_open_pr": true,
+    "force_stacked_policy_base": true,
+    "require_allowed_pr_author": true,
+    "wait_pr_risk_classifier": true,
+    "wait_automerge": true,
+    "expect_merge": true
+  },
+  "expectations": {
+    "dashboard_enabled": true,
+    "model_job_executed": true,
+    "low_risk_comment": true,
+    "trigger_label_applied": true,
+    "automerge_merged": true
+  }
+}

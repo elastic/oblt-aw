@@ -61,15 +61,15 @@ def _lock_workflow_call_inputs(lock: dict) -> dict:
 class TestPrRiskClassifierWrapperLockWiring:
     """Static contract: wrapper maps resolve outputs onto lock inputs."""
 
-    def test_resolve_job_omits_consumer_ref(self) -> None:
+    def test_resolve_job_uses_pull_request_base_sha(self) -> None:
         wrapper = _load_yaml(WRAPPER_PATH)
         resolve_job = wrapper["jobs"][RESOLVE_JOB]
         assert resolve_job["uses"].endswith("aw-resolve-agentic-assets.yml")
         with_block = resolve_job.get("with") or {}
         assert with_block["workflow-basename"] == WRAPPER_BASENAME
-        assert "consumer-ref" not in with_block, (
-            "pr-risk-classifier must leave consumer-ref empty (default branch tip)"
-        )
+        assert with_block.get("consumer-ref") == (
+            "${{ github.event.pull_request.base.sha }}"
+        ), "pr-risk-classifier must resolve APM from the PR base SHA (not head)"
         assert "platform-additional-instructions" not in with_block
 
     def test_agent_job_passes_resolve_outputs_to_lock_inputs(self) -> None:

@@ -149,7 +149,7 @@ Under `x-oblt-aw.<org-key>.workflows.pr-risk-classifier.policy`, set actuation k
 | `mode` | `comment-only` | `comment-only` or `apply-label` |
 | `max-risk-for-label` | `low` | Highest verdict that may receive a label (`low` / `medium` / `high`) |
 
-Define what each risk band means in Markdown via `additional-instructions` / `additional-instructions-fragments` (not YAML). Assets resolve from the default branch tip (empty `consumer-ref`). Workflow contract: [obs-aw-pr-risk-classifier](../workflows/obs-aw-pr-risk-classifier.md).
+Define what each risk band means in Markdown via `additional-instructions` / `additional-instructions-fragments` (not YAML). Assets resolve from the PR **base** SHA (`consumer-ref`), never the PR head. Workflow contract: [obs-aw-pr-risk-classifier](../workflows/obs-aw-pr-risk-classifier.md).
 
 ### Buildkite detective log depth
 

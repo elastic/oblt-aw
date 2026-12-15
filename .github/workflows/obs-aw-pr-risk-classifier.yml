@@ -29,7 +29,9 @@ jobs:
     with:
       workflow-basename: obs-aw-pr-risk-classifier.yml
       org-key: ${{ inputs.shared-org-key }}
-      # Empty consumer-ref → default branch tip (trusted AI assets; never PR head).
+      # Trusted base revision only — same trust model as automerge /
+      # dependency-review. Never resolve policy or risk Markdown from PR head.
+      consumer-ref: ${{ github.event.pull_request.base.sha }}
 
   decide:
     if: inputs.shared-proceed == 'true'
