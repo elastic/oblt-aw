@@ -38,6 +38,10 @@ jobs:
       # Trusted base revision only — same trust model as automerge /
       # dependency-review. Never resolve policy or risk Markdown from PR head.
       consumer-ref: ${{ github.event.pull_request.base.sha }}
+      # Fork pull_request runs cannot mint OIDC for ai-assets-token-policy.
+      # Skip APM package install/token mint so policy resolve stays token-free
+      # before decide soft-skips unauthorized forks (default forks.mode: disabled).
+      install-apm-packages: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
 
   decide:
     if: inputs.shared-proceed == 'true'

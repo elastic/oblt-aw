@@ -62,6 +62,8 @@ PR Risk Classifier runs when **all** of these are true:
 
 Author and fork checks run in the wrapper `decide` job (quiet soft-skip when they fail). Same-repo E2E fixture branches for other workflows (for example ESTC, PR Actions Detective, Dependency Review fixtures) skip this route by design.
 
+Nested agent activation is separate from wrapper `authz-ok`. The GH-AW lock only activates for repository write/maintainer/admin roles or the static control-plane `on.bots` list (synced from `allowed_pr_authors.json`). Putting a GitHub App in consumer `authors.allow-list` alone can pass decide and still soft-skip the agent — add that app to the control-plane allow list when it must run the classifier.
+
 Client chain: `trigger-obs-aw-pull-request.yml` → `obs-aw-event-pull-request.yml` → `obs-aw-pr-risk-classifier.yml`.
 
 Policy and risk-level Markdown resolve from the PR **base** SHA (same trust model as Automerge and Dependency Review), never from the PR head.
@@ -119,7 +121,7 @@ Under `x-oblt-aw.<org>.workflows.pr-risk-classifier` on the PR **base**:
 | `authors` | `allow-list` with no extras | Control-plane bots always pass; `allow-list` appends logins; `author-association` allows matching associations |
 | `forks` | `disabled` | Same-repo only. Set `mode: author-association` and list associations (for example `MEMBER`) to allow forks |
 
-Fork heads: leave `forks.mode` at `disabled` unless you have a trusted execution path. On a normal fork `pull_request` run, write jobs that need an OIDC ephemeral token (comments, labels) often cannot mint one, so classification can fail even when policy would allow the fork. A provenance-checked trusted path is out of scope for the default client trigger today.
+Fork heads: leave `forks.mode` at `disabled` unless you have a trusted execution path. On a normal fork `pull_request` run, write jobs that need an OIDC ephemeral token (comments, labels) often cannot mint one. Pre-authz asset resolve also skips APM package install / token mint on fork heads so denied forks soft-skip at decide instead of failing create-token. A provenance-checked trusted path is out of scope for the default client trigger today.
 
 Invalid values fail asset resolve (fail closed). Put labels, mode, max-risk, authors, and forks in YAML only — not in Markdown. Prefer classifier-only label names when you share Automerge with other publishers.
 

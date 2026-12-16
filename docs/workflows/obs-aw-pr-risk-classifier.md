@@ -40,7 +40,9 @@ Under `x-oblt-aw.<org>.workflows.pr-risk-classifier.policy` on the PR **base** r
 | `authors` | `allow-list` with no extras | Control-plane bots always pass. `allow-list` appends logins; `author-association` allows matching non-bot associations |
 | `forks` | `disabled` (same-repo only) | `mode: disabled` rejects fork heads. `mode: author-association` allows forks when `author_association` is listed (for example `MEMBER` / `OWNER`) |
 
-Keep `forks.mode: disabled` unless you have a trusted execution path. Eligible forks on plain `pull_request` usually cannot mint the OIDC token the wrapper write jobs need, so classification can fail instead of soft-skipping. Document that limit for operators; a provenance-checked trusted path is not part of the default client trigger yet.
+Wrapper `authors.allow-list` does not expand nested GH-AW `on.bots`. App actors that must run the agent belong in control-plane `allowed_pr_authors.json` (synced into the lock) or need a write/maintainer/admin role; otherwise decide may pass and the agent still soft-skips.
+
+Keep `forks.mode: disabled` unless you have a trusted execution path. Eligible forks on plain `pull_request` usually cannot mint the OIDC token the wrapper write jobs need. Resolve sets `install-apm-packages` only for same-repo heads so fork PRs do not fail create-token before decide. A provenance-checked trusted path is not part of the default client trigger yet.
 
 Invalid values fail resolve (fail closed). Empty `trigger-labels` means never label.
 

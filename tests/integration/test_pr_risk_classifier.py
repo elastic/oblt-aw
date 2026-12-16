@@ -138,6 +138,12 @@ class TestPrRiskClassifierWrapperLockWiring:
             "repository: elastic/oblt-aw" not in source.split("strip-stale-labels")[0]
         )
 
+    def test_resolve_skips_apm_install_on_fork_heads(self) -> None:
+        wrapper = _load_yaml(WRAPPER_PATH)
+        with_block = wrapper["jobs"]["resolve-apm-assets"].get("with") or {}
+        assert "install-apm-packages" in with_block
+        assert "head.repo.full_name" in str(with_block["install-apm-packages"])
+
     def test_highest_risk_uses_known_bot_not_get_user(self) -> None:
         source = WRAPPER_PATH.read_text(encoding="utf-8")
         assert "gh api user" not in source
