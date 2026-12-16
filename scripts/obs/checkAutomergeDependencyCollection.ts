@@ -20,6 +20,7 @@
  */
 const {
   GATE_COMMENT_MARKER,
+  applyFleetOverlays,
   buildGateCommentBody,
   classifyChangedFiles,
   enabledAutomergeCollectionIds,
@@ -30,7 +31,6 @@ const {
   parseAutomergePolicyJson,
   requiresCodeownersEnforcement,
 } = require('./automergePolicy.ts');
-const { evaluateContentDeny } = require('./automergeContentDeny.ts');
 
 /**
  * @param {import('@octokit/rest').Octokit} github
@@ -292,32 +292,9 @@ module.exports.run = async function run({
   );
 
   if (outcome.status === 'allowed') {
-    const matchedCollection = collections.find(
-      (c) => c && c.id === outcome.collectionId
-    );
-    const contentDenyRules = Array.isArray(
-      matchedCollection?.['content-deny-rules']
-    )
-      ? matchedCollection['content-deny-rules']
-      : [];
-    const contentResult = evaluateContentDeny(listedFiles, contentDenyRules);
-    if (contentResult.status === 'denied') {
-      outcome = {
-        status: 'content-denied',
-        collectionId: outcome.collectionId,
-        ruleId: contentResult.hit.ruleId,
-        reason: contentResult.hit.reason,
-        actionRef: contentResult.hit.actionRef,
-      };
-    } else if (contentResult.status === 'unavailable') {
-      outcome = {
-        status: 'content-denied',
-        collectionId: outcome.collectionId,
-        ruleId: '(content-unavailable)',
-        reason:
-          'fleet content-deny rules apply but changed-file content could not be evaluated',
-        detail: `${contentResult.filename}: ${contentResult.detail}`,
-      };
+    const overlay = applyFleetOverlays(listedFiles, collections);
+    if (overlay) {
+      outcome = overlay;
     }
   }
 
@@ -379,8 +356,6 @@ module.exports.run = async function run({
 
   return deny(collectionId);
 };
-
-module.exports.evaluateContentDeny = evaluateContentDeny;
 
 module.exports.listPullRequestFiles = listPullRequestFiles;
 module.exports.splitFileNamesForGates = splitFileNamesForGates;

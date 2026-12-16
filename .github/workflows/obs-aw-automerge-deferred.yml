@@ -167,7 +167,6 @@ jobs:
             scripts/apm_agentic_assets.py
             scripts/common.py
             scripts/obs/assert_automerge_approved_review.sh
-            scripts/obs/automergeContentDeny.ts
             scripts/obs/automergePolicy.ts
             scripts/obs/automerge_armed_lib.sh
             scripts/obs/checkAutomergeDependencyCollection.ts

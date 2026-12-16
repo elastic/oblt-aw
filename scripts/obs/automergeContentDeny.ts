@@ -14,158 +14,20 @@
 // under the License.
 
 /**
- * Fleet content-deny evaluation for Automerge dependency collections.
- * Scans PR file patches for ``uses:`` action refs and matches them against
- * glob patterns from per-collection ``content-deny-rules``.
+ * Thin re-export for unit tests. Runtime Automerge gates must import these
+ * helpers from ``classifyAutomergeDependencyCollection.ts`` so released ``@v0``
+ * sparse checkouts (which do not list this file) keep working with tip scripts.
  */
-const { pathMatchesAnyGlob } = require('./lib/matchPathGlob.ts');
-
-/** @typedef {object} ContentDenyRule
- * @property {string} id
- * @property {{ 'action-ref'?: string[] }} match
- * @property {string} reason
- * @property {string} [until] Documentary expiry hint; not enforced by the gate.
- */
-
-/** @typedef {object} PullRequestFileForContent
- * @property {string} filename
- * @property {string} [previous_filename]
- * @property {string} [patch]
- * @property {string} [status]
- */
-
-/** @typedef {object} ContentDenyHit
- * @property {string} ruleId
- * @property {string} reason
- * @property {string} actionRef
- */
-
-/** @typedef {object} ContentDenyUnavailable
- * @property {'unavailable'} status
- * @property {string} filename
- * @property {string} detail
- */
-
-/** @typedef {object} ContentDenyClear
- * @property {'clear'} status
- */
-
-/** @typedef {object} ContentDenyMatched
- * @property {'denied'} status
- * @property {ContentDenyHit} hit
- */
-
-/** @typedef {ContentDenyClear|ContentDenyMatched|ContentDenyUnavailable} ContentDenyResult
- */
-
-/**
- * Extract remote GitHub Action refs (owner/name[...]) from a unified diff patch.
- * Local paths (``./`` / ``../``) and ``docker://`` refs are ignored.
- * @param {string} patch
- * @returns {string[]}
- */
-function extractActionRefsFromPatch(patch) {
-  if (typeof patch !== 'string' || !patch) {
-    return [];
-  }
-  /** @type {string[]} */
-  const refs = [];
-  for (const line of patch.split('\n')) {
-    // Match added/context lines that declare uses:; ignore pure deletions.
-    if (line.startsWith('-') && !line.startsWith('---')) {
-      continue;
-    }
-    const body = line.startsWith('+') ? line.slice(1) : line;
-    const match = body.match(
-      /^\s*(?:-\s+)?uses:\s*['"]?([^'"\s#]+)/i
-    );
-    if (!match) {
-      continue;
-    }
-    const raw = match[1].trim();
-    if (
-      !raw ||
-      raw.startsWith('./') ||
-      raw.startsWith('../') ||
-      raw.startsWith('docker://')
-    ) {
-      continue;
-    }
-    // Strip @ref / pin suffix: owner/name[/path]@v1 → owner/name[/path]
-    const withoutRef = raw.split('@')[0];
-    if (!withoutRef.includes('/')) {
-      continue;
-    }
-    refs.push(withoutRef);
-  }
-  return [...new Set(refs)];
-}
-
-/**
- * Evaluate content deny rules for one matched collection against PR patches.
- * Fail closed when a rule applies and a changed file has no usable patch.
- * @param {PullRequestFileForContent[]} files
- * @param {ContentDenyRule[]} rules Rules already scoped to the matched collection.
- * @returns {ContentDenyResult}
- */
-function evaluateContentDeny(files, rules) {
-  const applicable = Array.isArray(rules) ? rules : [];
-  if (applicable.length === 0) {
-    return { status: 'clear' };
-  }
-
-  for (const file of files) {
-    const filename =
-      typeof file.filename === 'string' ? file.filename : '';
-    if (!filename) {
-      continue;
-    }
-    const status = typeof file.status === 'string' ? file.status : '';
-    // Removed files have no post-image content to scan; skip them.
-    if (status === 'removed') {
-      continue;
-    }
-    if (typeof file.patch !== 'string' || !file.patch) {
-      return {
-        status: 'unavailable',
-        filename,
-        detail:
-          'patch missing for content-deny evaluation (binary, truncated, or omitted by GitHub)',
-      };
-    }
-  }
-
-  for (const file of files) {
-    const status = typeof file.status === 'string' ? file.status : '';
-    if (status === 'removed') {
-      continue;
-    }
-    const patch = typeof file.patch === 'string' ? file.patch : '';
-    const actionRefs = extractActionRefsFromPatch(patch);
-    for (const rule of applicable) {
-      const patterns = rule.match?.['action-ref'] || [];
-      if (!Array.isArray(patterns) || patterns.length === 0) {
-        continue;
-      }
-      for (const actionRef of actionRefs) {
-        if (pathMatchesAnyGlob(actionRef, patterns)) {
-          return {
-            status: 'denied',
-            hit: {
-              ruleId: rule.id,
-              reason: rule.reason,
-              actionRef,
-            },
-          };
-        }
-      }
-    }
-  }
-
-  return { status: 'clear' };
-}
+const {
+  extractActionRefsFromPatch,
+  evaluateContentDeny,
+  applyFleetOverlays,
+  normalizeActionRefForMatch,
+} = require('./classifyAutomergeDependencyCollection.ts');
 
 module.exports = {
   extractActionRefsFromPatch,
   evaluateContentDeny,
+  applyFleetOverlays,
+  normalizeActionRefForMatch,
 };

@@ -17,7 +17,10 @@ const path = require('node:path');
 const fs = require('node:fs');
 
 const { pathMatchesAnyGlob } = require('./lib/matchPathGlob.ts');
-const { filesMatchAllFilesPathPolicy } = require('./automergePolicy.ts');
+const {
+  assertSupportedPathGlob,
+  filesMatchAllFilesPathPolicy,
+} = require('./automergePolicy.ts');
 
 const GATE_COMMENT_MARKER = '<!-- obs-aw-automerge:dependency-collection-gate -->';
 /** @deprecated Prefer ``enabledAutomergeCollectionIds`` with an explicit consuming org. */
@@ -235,6 +238,12 @@ function validateCollectionsConfig(raw) {
         if (!actionRef.every((p) => typeof p === 'string' && p.trim())) {
           throw new Error(
             `content-deny rule '${rule.id}' match.action-ref entries must be non-empty strings`
+          );
+        }
+        for (const pattern of actionRef) {
+          assertSupportedPathGlob(
+            pattern,
+            `content-deny rule '${rule.id}' match.action-ref`
           );
         }
         if (typeof rule.reason !== 'string' || !rule.reason.trim()) {
@@ -531,6 +540,226 @@ function buildGateCommentBody(outcome, changedFiles, enabledCollectionIds) {
   return lines.join('\n');
 }
 
+/**
+ * Lowercase owner/repository for matching; keep nested action path segments.
+ * @param {string} ref
+ * @returns {string}
+ */
+function normalizeActionRefForMatch(ref) {
+  const parts = String(ref).split('/');
+  if (parts.length < 2) {
+    return String(ref).toLowerCase();
+  }
+  return [parts[0].toLowerCase(), parts[1].toLowerCase(), ...parts.slice(2)].join(
+    '/'
+  );
+}
+
+/**
+ * @param {string} actionRef
+ * @param {string[]} patterns
+ * @returns {boolean}
+ */
+function actionRefMatchesAnyGlob(actionRef, patterns) {
+  const normalizedRef = normalizeActionRefForMatch(actionRef);
+  const normalizedPatterns = patterns.map((p) => normalizeActionRefForMatch(p));
+  return pathMatchesAnyGlob(normalizedRef, normalizedPatterns);
+}
+
+/**
+ * Extract remote GitHub Action refs from a unified diff patch.
+ * Local paths and ``docker://`` refs are ignored. Unsupported ``uses`` forms
+ * set ``unparseable`` so callers can fail closed when deny rules apply.
+ * @param {string} patch
+ * @returns {{ refs: string[], unparseable: null | { detail: string } }}
+ */
+function extractActionRefsFromPatch(patch) {
+  if (typeof patch !== 'string' || !patch) {
+    return { refs: [], unparseable: null };
+  }
+  /** @type {string[]} */
+  const refs = [];
+  for (const line of patch.split('\n')) {
+    if (line.startsWith('-') && !line.startsWith('---')) {
+      continue;
+    }
+    const body = line.startsWith('+') ? line.slice(1) : line;
+    const simple = body.match(
+      /^\s*(?:-\s+)?uses:\s*(?:['"]([^'"\n]+)['"]|([^'"\s#{|>][^'"\s#]*))\s*(?:#.*)?$/i
+    );
+    if (simple) {
+      const raw = (simple[1] || simple[2] || '').trim();
+      if (
+        !raw ||
+        raw.startsWith('./') ||
+        raw.startsWith('../') ||
+        raw.startsWith('docker://')
+      ) {
+        continue;
+      }
+      const withoutRef = raw.split('@')[0];
+      if (!withoutRef.includes('/')) {
+        continue;
+      }
+      refs.push(withoutRef);
+      continue;
+    }
+    // Likely a uses: declaration we do not understand (flow, folded, "uses":).
+    if (
+      /^\s*(?:-\s+)?(?:["']uses["']|uses)\s*:/i.test(body) ||
+      /^\s*-\s*\{[^}]*\buses\s*:/i.test(body)
+    ) {
+      return {
+        refs: [...new Set(refs)],
+        unparseable: {
+          detail: `unsupported uses form: ${body.trim().slice(0, 120)}`,
+        },
+      };
+    }
+  }
+  return { refs: [...new Set(refs)], unparseable: null };
+}
+
+/**
+ * Evaluate content deny rules for one matched collection against PR patches.
+ * Fail closed when a rule applies and a changed file has no usable patch, or
+ * when a ``uses`` line cannot be parsed.
+ * @param {{ filename: string, previous_filename?: string, patch?: string, status?: string }[]} files
+ * @param {{ id: string, match?: { 'action-ref'?: string[] }, reason: string }[]} rules
+ * @returns {{ status: 'clear' } | { status: 'denied', hit: { ruleId: string, reason: string, actionRef: string } } | { status: 'unavailable', filename: string, detail: string }}
+ */
+function evaluateContentDeny(files, rules) {
+  const applicable = Array.isArray(rules) ? rules : [];
+  if (applicable.length === 0) {
+    return { status: 'clear' };
+  }
+
+  for (const file of files) {
+    const filename =
+      typeof file.filename === 'string' ? file.filename : '';
+    if (!filename) {
+      continue;
+    }
+    const status = typeof file.status === 'string' ? file.status : '';
+    if (status === 'removed') {
+      continue;
+    }
+    if (typeof file.patch !== 'string' || !file.patch) {
+      return {
+        status: 'unavailable',
+        filename,
+        detail:
+          'patch missing for content-deny evaluation (binary, truncated, or omitted by GitHub)',
+      };
+    }
+  }
+
+  for (const file of files) {
+    const status = typeof file.status === 'string' ? file.status : '';
+    if (status === 'removed') {
+      continue;
+    }
+    const filename =
+      typeof file.filename === 'string' ? file.filename : '';
+    const patch = typeof file.patch === 'string' ? file.patch : '';
+    const { refs: actionRefs, unparseable } = extractActionRefsFromPatch(patch);
+    if (unparseable) {
+      return {
+        status: 'unavailable',
+        filename: filename || '(unknown)',
+        detail: unparseable.detail,
+      };
+    }
+    for (const rule of applicable) {
+      const patterns = rule.match?.['action-ref'] || [];
+      if (!Array.isArray(patterns) || patterns.length === 0) {
+        continue;
+      }
+      for (const actionRef of actionRefs) {
+        if (actionRefMatchesAnyGlob(actionRef, patterns)) {
+          return {
+            status: 'denied',
+            hit: {
+              ruleId: rule.id,
+              reason: rule.reason,
+              actionRef,
+            },
+          };
+        }
+      }
+    }
+  }
+
+  return { status: 'clear' };
+}
+
+/**
+ * Apply fleet suspend / content-deny using path subsets, so an ``all-files``
+ * classification cannot bypass overlays when a more specific collection also
+ * covers some of the changed paths.
+ * @param {{ filename: string, previous_filename?: string, patch?: string, status?: string }[]} listedFiles
+ * @param {DependencyCollection[]} collections
+ * @returns {ClassificationOutcomeSuspended|ClassificationOutcomeContentDenied|null}
+ */
+function applyFleetOverlays(listedFiles, collections) {
+  if (!Array.isArray(collections) || !Array.isArray(listedFiles)) {
+    return null;
+  }
+  for (const collection of collections) {
+    if (!collection || collection.id === GENERIC_COLLECTION_ID) {
+      continue;
+    }
+    const globs = collection['file-glob'] || [];
+    const matchingFiles = listedFiles.filter(
+      (file) =>
+        typeof file.filename === 'string' &&
+        file.filename &&
+        pathMatchesAnyGlob(file.filename, globs)
+    );
+    if (matchingFiles.length === 0) {
+      continue;
+    }
+    if (collection.suspended === true) {
+      const suspendReason =
+        typeof collection['suspend-reason'] === 'string'
+          ? collection['suspend-reason'].trim()
+          : '';
+      return {
+        status: 'suspended',
+        collectionId: collection.id,
+        ...(suspendReason ? { suspendReason } : {}),
+      };
+    }
+    const rules = Array.isArray(collection['content-deny-rules'])
+      ? collection['content-deny-rules']
+      : [];
+    if (rules.length === 0) {
+      continue;
+    }
+    const contentResult = evaluateContentDeny(matchingFiles, rules);
+    if (contentResult.status === 'denied') {
+      return {
+        status: 'content-denied',
+        collectionId: collection.id,
+        ruleId: contentResult.hit.ruleId,
+        reason: contentResult.hit.reason,
+        actionRef: contentResult.hit.actionRef,
+      };
+    }
+    if (contentResult.status === 'unavailable') {
+      return {
+        status: 'content-denied',
+        collectionId: collection.id,
+        ruleId: '(content-unavailable)',
+        reason:
+          'fleet content-deny rules apply but changed-file content could not be evaluated',
+        detail: `${contentResult.filename}: ${contentResult.detail}`,
+      };
+    }
+  }
+  return null;
+}
+
 module.exports = {
   GATE_COMMENT_MARKER,
   AUTOMERGE_PARENT_COMPOUND_ID,
@@ -542,4 +771,8 @@ module.exports = {
   classifyChangedFiles,
   preferSpecificOverGeneric,
   buildGateCommentBody,
+  extractActionRefsFromPatch,
+  evaluateContentDeny,
+  applyFleetOverlays,
+  normalizeActionRefForMatch,
 };

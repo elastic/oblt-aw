@@ -20,7 +20,9 @@ const assert = require('node:assert/strict');
 const {
   extractActionRefsFromPatch,
   evaluateContentDeny,
-} = require('../../scripts/obs/automergeContentDeny.ts');
+  applyFleetOverlays,
+  normalizeActionRefForMatch,
+} = require('../../scripts/obs/classifyAutomergeDependencyCollection.ts');
 
 const HASHICORP_RULE = {
   id: 'hcsec-2026-64-hashicorp-actions',
@@ -41,11 +43,35 @@ test('extractActionRefsFromPatch finds owner/name uses on added lines', () => {
     '+    uses: ./local-action',
     '+    uses: docker://alpine:3.20',
   ].join('\n');
-  assert.deepEqual(extractActionRefsFromPatch(patch).sort(), [
+  const { refs, unparseable } = extractActionRefsFromPatch(patch);
+  assert.equal(unparseable, null);
+  assert.deepEqual(refs.sort(), [
     'actions/checkout',
     'hashicorp/setup-terraform',
     'hashicorp/vault-action',
   ]);
+});
+
+test('extractActionRefsFromPatch marks unsupported uses forms unparseable', () => {
+  const patch = [
+    '@@ -1 +1 @@',
+    '+    uses: >-',
+    '+      hashicorp/setup-terraform@v3',
+  ].join('\n');
+  const { unparseable } = extractActionRefsFromPatch(patch);
+  assert.ok(unparseable);
+  assert.match(unparseable.detail, /unsupported uses form/);
+});
+
+test('normalizeActionRefForMatch lowercases owner and repository only', () => {
+  assert.equal(
+    normalizeActionRefForMatch('HashiCorp/Setup-Terraform'),
+    'hashicorp/setup-terraform'
+  );
+  assert.equal(
+    normalizeActionRefForMatch('Owner/Repo/NestedPath'),
+    'owner/repo/NestedPath'
+  );
 });
 
 test('evaluateContentDeny clears when no rules apply', () => {
@@ -79,6 +105,23 @@ test('evaluateContentDeny denies matching action-ref glob', () => {
   assert.equal(result.hit.actionRef, 'hashicorp/setup-terraform');
 });
 
+test('evaluateContentDeny matches action refs case-insensitively', () => {
+  const result = evaluateContentDeny(
+    [
+      {
+        filename: '.github/workflows/ci.yml',
+        patch: [
+          '@@ -1 +1 @@',
+          '+    uses: HashiCorp/setup-terraform@v3',
+        ].join('\n'),
+      },
+    ],
+    [HASHICORP_RULE]
+  );
+  assert.equal(result.status, 'denied');
+  assert.equal(result.hit.actionRef, 'HashiCorp/setup-terraform');
+});
+
 test('evaluateContentDeny misses non-matching action refs', () => {
   const result = evaluateContentDeny(
     [
@@ -104,6 +147,22 @@ test('evaluateContentDeny fails closed when patch is missing', () => {
   assert.equal(result.filename, '.github/workflows/ci.yml');
 });
 
+test('evaluateContentDeny fails closed on unsupported uses forms', () => {
+  const result = evaluateContentDeny(
+    [
+      {
+        filename: '.github/workflows/ci.yml',
+        patch: ['@@ -1 +1 @@', '+    "uses": hashicorp/setup-terraform@v3'].join(
+          '\n'
+        ),
+      },
+    ],
+    [HASHICORP_RULE]
+  );
+  assert.equal(result.status, 'unavailable');
+  assert.match(result.detail, /unsupported uses form/);
+});
+
 test('evaluateContentDeny skips removed files without patch', () => {
   const result = evaluateContentDeny(
     [
@@ -117,4 +176,56 @@ test('evaluateContentDeny skips removed files without patch', () => {
     [HASHICORP_RULE]
   );
   assert.deepEqual(result, { status: 'clear' });
+});
+
+test('applyFleetOverlays suspends terraform path subset under all-files PR', () => {
+  const overlay = applyFleetOverlays(
+    [
+      { filename: 'main.tf', patch: '+resource "null" "x" {}\n' },
+      { filename: 'README.md', patch: '+note\n' },
+    ],
+    [
+      {
+        id: 'all-files',
+        'file-glob': ['**/*'],
+      },
+      {
+        id: 'terraform',
+        'file-glob': ['**/*.tf'],
+        suspended: true,
+        'suspend-reason': 'HCSEC hold',
+      },
+    ]
+  );
+  assert.deepEqual(overlay, {
+    status: 'suspended',
+    collectionId: 'terraform',
+    suspendReason: 'HCSEC hold',
+  });
+});
+
+test('applyFleetOverlays denies hashicorp actions under mixed all-files PR', () => {
+  const overlay = applyFleetOverlays(
+    [
+      {
+        filename: '.github/workflows/ci.yml',
+        patch: '+    uses: hashicorp/setup-terraform@v3\n',
+      },
+      { filename: 'README.md', patch: '+note\n' },
+    ],
+    [
+      {
+        id: 'all-files',
+        'file-glob': ['**/*'],
+      },
+      {
+        id: 'github-actions',
+        'file-glob': ['.github/workflows/**'],
+        'content-deny-rules': [HASHICORP_RULE],
+      },
+    ]
+  );
+  assert.equal(overlay.status, 'content-denied');
+  assert.equal(overlay.collectionId, 'github-actions');
+  assert.equal(overlay.ruleId, HASHICORP_RULE.id);
 });
