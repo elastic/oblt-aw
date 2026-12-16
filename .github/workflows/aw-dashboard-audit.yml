@@ -2,6 +2,9 @@ name: Agentic Workflow — Control Plane Dashboard Audit
 
 # Shared (org-agnostic) reusable: audit dashboard checkbox enable/disable on the
 # dashboard issue itself. Not gated by aw-prelude / dashboard checkboxes.
+# On activation, evaluates activation_requirements (required repo secrets) and
+# auto-unchecks when unmet. Secret presence uses optional workflow_call secrets
+# exported as env vars (GITHUB_TOKEN cannot list Actions secrets).
 on:
   workflow_call:
     inputs:
@@ -10,6 +13,12 @@ on:
           checkbox-delta (issues edited) or record-reason (issue_comment created)
         required: true
         type: string
+    secrets:
+      BUILDKITE_LOGS_API_TOKEN:
+        description: >-
+          Optional consumer Buildkite logs token; presence-checked when enabling
+          estc-pr-buildkite-detective (activation_requirements).
+        required: false
 
 permissions:
   contents: read
@@ -32,7 +41,16 @@ jobs:
           token: ${{ github.token }}
           sparse-checkout: |
             scripts/dashboard_audit.py
+            scripts/evaluate_activation_requirements.py
+            scripts/workflow_registry.py
             scripts/common.py
+            config/common/services.json
+            config/obs/workflow-registry.json
+            config/obs/active-repositories.json
+            config/docs/workflow-registry.json
+            config/docs/active-repositories.json
+            config/security/workflow-registry.json
+            config/security/active-repositories.json
             requirements-runtime.txt
           sparse-checkout-cone-mode: false
 
@@ -45,6 +63,7 @@ jobs:
         if: inputs.mode == 'checkbox-delta'
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILDKITE_LOGS_API_TOKEN: ${{ secrets.BUILDKITE_LOGS_API_TOKEN }}
         run: |
           set -euo pipefail
           python _oblt-aw/scripts/dashboard_audit.py checkbox-delta \

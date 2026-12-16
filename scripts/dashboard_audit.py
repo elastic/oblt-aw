@@ -21,6 +21,10 @@ Posts issue comments on the dashboard issue (when / what / who). Deactivations
 ask for a reason and @mention @elastic/observablt-ci. Sync resets use a fixed
 automation reason.
 
+On activation, workflows with ``activation_requirements.required_secrets`` are
+checked for repository secret presence. Missing secrets fail closed: the
+checkbox is unchecked and a comment records the reason.
+
 Related issue: https://github.com/elastic/observability-robots/issues/4899
 """
 
@@ -41,6 +45,13 @@ from pathlib import Path
 from typing import Any, cast
 
 from common import parse_checkbox_states_from_dashboard_body
+from evaluate_activation_requirements import (
+    evaluate_required_secrets,
+    format_requirements_failure_comment,
+    present_secrets_from_environ,
+    uncheck_compound_id_in_body,
+)
+from workflow_registry import load_required_secrets_by_compound_id
 
 logger = logging.getLogger(__name__)
 
@@ -50,13 +61,14 @@ AWAITING_REASON_STATUS = "awaiting-reason"
 COMPLETE_STATUS = "complete"
 SYNC_SOURCE = "sync"
 USER_SOURCE = "user"
+REQUIREMENTS_SOURCE = "requirements"
 
 _MARKER_RE = re.compile(
     r"<!-- aw:dashboard-audit:"
     r"status=(?P<status>awaiting-reason|complete)\s+"
     r"entry-id=(?P<entry_id>[a-zA-Z0-9-]+)\s+"
     r"compound-id=(?P<compound_id>[a-z0-9:-]+)\s+"
-    r"source=(?P<source>user|sync)\s*"
+    r"source=(?P<source>user|sync|requirements)\s*"
     r"-->"
 )
 
@@ -201,8 +213,10 @@ def format_deactivation_comment(
     if not reason and source == USER_SOURCE:
         lines.extend(
             [
-                "Please reply to this issue with the **deactivation reason** for "
-                f"`{delta.compound_id}` (a short comment is enough).",
+                (
+                    "Please reply to this issue with the **deactivation reason** for "
+                    f"`{delta.compound_id}` (a short comment is enough)."
+                ),
                 "",
                 AUDIT_TEAM_MENTION,
                 "",
@@ -286,7 +300,9 @@ def gh_api(
             f.flush()
             cmd.extend(["--input", f.name])
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, env=env)
+            result = subprocess.run(
+                cmd, check=False, capture_output=True, text=True, env=env
+            )
             if result.returncode != 0:
                 logger.error("gh api failed: %s", result.stderr)
                 raise RuntimeError(f"gh api failed: {result.stderr}")
@@ -296,7 +312,7 @@ def gh_api(
             )
         finally:
             Path(f.name).unlink(missing_ok=True)
-    result = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    result = subprocess.run(cmd, check=False, capture_output=True, text=True, env=env)
     if result.returncode != 0:
         logger.error("gh api failed: %s", result.stderr)
         raise RuntimeError(f"gh api failed: {result.stderr}")
@@ -314,12 +330,25 @@ def create_issue_comment(
     return cast(dict[str, Any], gh_api("POST", path, token, data={"body": body}))
 
 
+def update_issue_body(
+    owner: str, repo: str, issue_number: int, token: str, body: str
+) -> dict[str, Any]:
+    """Replace an issue body (used to auto-uncheck failed activations)."""
+    path = f"/repos/{owner}/{repo}/issues/{issue_number}"
+    return cast(dict[str, Any], gh_api("PATCH", path, token, data={"body": body}))
+
+
 def update_issue_comment(
     owner: str, repo: str, comment_id: int, token: str, body: str
 ) -> dict[str, Any]:
     """Update an existing issue comment."""
     path = f"/repos/{owner}/{repo}/issues/comments/{comment_id}"
     return cast(dict[str, Any], gh_api("PATCH", path, token, data={"body": body}))
+
+
+def _default_config_dir() -> Path:
+    """Resolve ``config/`` next to ``scripts/`` (sparse checkout under ``_oblt-aw``)."""
+    return Path(__file__).resolve().parent.parent / "config"
 
 
 def list_issue_comments(
@@ -346,16 +375,61 @@ def post_user_checkbox_audits(
     after_body: str,
     actor: str,
     when: str,
+    config_dir: Path | None = None,
 ) -> int:
-    """Diff bodies and post per-delta audit comments. Returns number of comments."""
+    """
+    Diff bodies and post per-delta audit comments.
+
+    Activations with unmet ``required_secrets`` are auto-unchecked and get a
+    requirements-failure comment instead of an activation audit. Returns the
+    number of comments posted.
+    """
     deltas = diff_dashboard_bodies(before_body, after_body)
     if not deltas:
         logger.info("No checkbox deltas; skipping audit comments")
         return 0
+
+    requirements_map = load_required_secrets_by_compound_id(
+        config_dir if config_dir is not None else _default_config_dir()
+    )
+    working_body = after_body
+    body_dirty = False
     posted = 0
+
     for delta in deltas:
         entry_id = str(uuid.uuid4())
         if delta.is_activation:
+            required = requirements_map.get(delta.compound_id, ())
+            if required:
+                present_secrets = present_secrets_from_environ(required)
+                result = evaluate_required_secrets(
+                    compound_id=delta.compound_id,
+                    required_secrets=required,
+                    present_secrets=present_secrets,
+                )
+                if not result.ok:
+                    working_body = uncheck_compound_id_in_body(
+                        working_body, delta.compound_id
+                    )
+                    body_dirty = True
+                    body = format_requirements_failure_comment(
+                        when=when,
+                        who=actor,
+                        compound_id=delta.compound_id,
+                        missing_secrets=result.missing_secrets,
+                        entry_id=entry_id,
+                    )
+                    create_issue_comment(owner, repo, issue_number, token, body)
+                    posted += 1
+                    logger.info(
+                        "Blocked activation of %s (missing secrets %s) on %s/%s#%s",
+                        delta.compound_id,
+                        list(result.missing_secrets),
+                        owner,
+                        repo,
+                        issue_number,
+                    )
+                    continue
             body = format_activation_comment(
                 when=when, who=actor, delta=delta, entry_id=entry_id
             )
@@ -371,6 +445,15 @@ def post_user_checkbox_audits(
             "Posted audit for %s (%s) on %s/%s#%s",
             delta.compound_id,
             delta.direction,
+            owner,
+            repo,
+            issue_number,
+        )
+
+    if body_dirty and working_body != after_body:
+        update_issue_body(owner, repo, issue_number, token, working_body)
+        logger.info(
+            "Updated dashboard body to uncheck failed activations on %s/%s#%s",
             owner,
             repo,
             issue_number,
@@ -395,7 +478,7 @@ def post_sync_checkbox_audits(
     if not deltas:
         logger.info("Sync produced no checkbox deltas; skipping audit")
         return 0
-    stamp = when or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    stamp = when or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: UP017
     body = format_sync_batch_comment(
         when=stamp,
         who=actor,
@@ -474,7 +557,7 @@ def record_deactivation_reason(
     when_match = re.search(r"\|\s*\*\*When\*\*\s*\|\s*([^|]+)\|", old_body)
     who_match = re.search(r"\|\s*\*\*Who\*\*\s*\|\s*@?([^|]+)\|", old_body)
     when = (when_match.group(1).strip() if when_match else "") or datetime.now(
-        timezone.utc
+        timezone.utc  # noqa: UP017
     ).strftime("%Y-%m-%dT%H:%M:%SZ")
     who = who_match.group(1).strip() if who_match else "unknown"
 
@@ -606,7 +689,7 @@ def main() -> int:
                 "No previous body in event.changes; skipping (likely a non-body edit)"
             )
             return 0
-        when = when or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        when = when or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: UP017
         post_user_checkbox_audits(
             owner=owner,
             repo=repo_name,

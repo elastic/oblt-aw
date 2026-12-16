@@ -98,6 +98,7 @@ Job-level permissions on the client entrypoint job (for example `run-obs-aw-pull
 | Secret | Templates |
 |--------|-----------|
 | `BUILDKITE_LOGS_API_TOKEN` → `BUILDKITE_API_TOKEN` | `trigger-obs-aw-status.yml`; schedule daily/frequent/weekly (optional, for `obs:repo-scheduled` `buildkite-logs`) |
+| `BUILDKITE_LOGS_API_TOKEN` (optional, same name) | `trigger-obs-aw-issues.yml` → dashboard audit activation requirements for `estc-pr-buildkite-detective` |
 
 Consumer-facing names for onboarding come from each workflow doc’s **Prerequisites** (with **API / Interface** as wrapper-contract fallback), not this table. See [Consumer secrets discovery](../onboarding/registering-a-repository.md#consumer-secrets-discovery) and [obs-aw-estc-pr-buildkite-detective](obs-aw-estc-pr-buildkite-detective.md).
 

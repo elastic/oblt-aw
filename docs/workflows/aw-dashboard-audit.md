@@ -26,14 +26,18 @@ Related issue: [elastic/observability-robots#4899](https://github.com/elastic/ob
 
 | Mode | Trigger (via org event orchestrators) | Action |
 |------|----------------------------------------|--------|
-| `checkbox-delta` | `issues` `edited` on label `oblt-aw/dashboard` | Diff `changes.body.from` vs current body; post one audit comment per changed compound id |
+| `checkbox-delta` | `issues` `edited` on label `oblt-aw/dashboard` | Diff `changes.body.from` vs current body; post one audit comment per changed compound id; evaluate activation requirements on newly checked workflows |
 | `record-reason` | `issue_comment` `created` on the Control Plane dashboard issue | Attach the human reply as the deactivation reason on an awaiting audit comment |
 
 **Activation:** audit comment with when / what / who. No `@elastic/observablt-ci` mention.
 
-**Deactivation:** audit comment asks for a reason, records when / what / who, and `@mention`s `@elastic/observablt-ci`. Reply on the same issue to fill in the reason.
+**Activation requirements (secrets):** When a checkbox is newly checked, the audit job loads `activation_requirements.required_secrets` from the workflow registry (including `config/common/services.json`). Callers pass optional `workflow_call` secrets (today `BUILDKITE_LOGS_API_TOKEN` for ESTC); the job exports each as an env var. Empty means the repository does not have that secret. Missing required secrets uncheck the workflow and post a complete audit comment (`source=requirements`). Checking the box again re-runs the same gate. Org-only secrets are not visible unless also provisioned (or passed) at repository level for this check.
 
-**Automation:** Bot senders are skipped on the user path. Sync-driven checkbox resets are audited from [sync-control-plane-dashboard](sync-control-plane-dashboard.md) with a fixed reason (`force-sync-defaults` or `dashboard-sync`).
+**Deactivation:** audit comment asks for a reason, records when / what / who, and `@mention`s `@elastic/observablt-ci`. Reply on the same issue to fill in the reason. Auto-unchecks from unmet requirements already include a reason and do not ask for a follow-up.
+
+**Automation:** Bot senders are skipped on the user path (including the follow-up `issues.edited` from an auto-uncheck). Sync-driven checkbox resets are audited from [sync-control-plane-dashboard](sync-control-plane-dashboard.md) with a fixed reason (`force-sync-defaults` or `dashboard-sync`).
+
+**Permissions:** The audit job needs `issues: write` (comments and body updates).
 
 ### Marker
 

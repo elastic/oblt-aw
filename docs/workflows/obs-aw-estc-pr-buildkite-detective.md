@@ -12,6 +12,7 @@ Landing home for this primitive (pilot under [#1882](https://github.com/elastic/
 
 - Triggered via `workflow_call` from the status event orchestrator (`obs-aw-event-status.yml` ← client `trigger-obs-aw-status.yml`).
 - Required secret: `BUILDKITE_API_TOKEN` — a Buildkite API token with read access to build logs for the repository's Buildkite organization. In consumer repositories, provision **`BUILDKITE_LOGS_API_TOKEN`** (mapped by `trigger-obs-aw-status.yml`).
+- Control Plane activation: `activation_requirements.required_secrets` for this service lists `BUILDKITE_LOGS_API_TOKEN` (repository secret). Checking the dashboard checkbox without that repo secret unchecks the workflow and comments on the Control Plane dashboard issue. See [aw-dashboard-audit](aw-dashboard-audit.md).
 
 ## Usage
 

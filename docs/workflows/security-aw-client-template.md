@@ -41,6 +41,13 @@ Top-level permissions by client template:
 | `trigger-security-aw-status.yml` | `run-security-aw-status` | `actions: read`, `contents: read`, `copilot-requests: write`, `id-token: write`, `issues: write`, `pull-requests: write` |
 | `trigger-security-aw-pull-request.yml` | `run-security-aw-pull-request` | `actions: read`, `contents: read`, `copilot-requests: write`, `id-token: write`, `issues: write`, `pull-requests: write` |
 
+### Secrets
+
+| Secret | Used by |
+|--------|---------|
+| `BUILDKITE_LOGS_API_TOKEN` → `BUILDKITE_API_TOKEN` | `trigger-security-aw-status.yml` (ESTC runtime) |
+| `BUILDKITE_LOGS_API_TOKEN` (optional, same name) | `trigger-security-aw-issues.yml` → dashboard audit activation requirements for `estc-pr-buildkite-detective` |
+
 ## References
 
 - [Multi-org design](../architecture/multi-org-agentic-workflows.md)

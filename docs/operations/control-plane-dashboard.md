@@ -43,6 +43,8 @@ The Control Plane dashboard is a single GitHub Issue in your repository that lis
 2. Find the agentic workflow you want to enable
 3. **Check** the checkbox next to the agentic workflow (click it). GitHub saves the change immediately.
 
+Some workflows declare **activation requirements** (today: required repository secrets). When you check such a workflow, [aw-dashboard-audit](../workflows/aw-dashboard-audit.md) verifies those secrets exist on the repository. If any are missing, the checkbox is unchecked automatically and a comment on the same issue lists what to provision. Fix the secrets, then check the box again.
+
 There is no config file. When the client workflow runs, the ingress (`get-enabled-workflows`) reads the Control Plane dashboard issue at runtime and applies `enabled-workflows` gating. The agentic workflow runs on the next trigger (e.g. `schedule`, `workflow_dispatch`, `pull_request`).
 
 ### Disabling an agentic workflow
@@ -56,7 +58,7 @@ Ingress excludes the agentic workflow from `enabled-workflows` at runtime after 
 
 ### Audit trail
 
-Every enable or disable of an agentic workflow or sub-feature checkbox produces a comment on the Control Plane dashboard issue with **when**, **what** (compound id + enabled/disabled), and **who**. Activations are audit-only (no team mention). Deactivations require a reason (via follow-up comment) and mention `@elastic/observablt-ci`. Sync / `force-sync-defaults` resets are also audited (actor = automation, fixed reason string). See [aw-dashboard-audit](../workflows/aw-dashboard-audit.md).
+Every enable or disable of an agentic workflow or sub-feature checkbox produces a comment on the Control Plane dashboard issue with **when**, **what** (compound id + enabled/disabled), and **who**. Activations are audit-only (no team mention). Deactivations require a reason (via follow-up comment) and mention `@elastic/observablt-ci`. Failed activation-requirement checks post a complete comment with the missing secrets and uncheck the box. Sync / `force-sync-defaults` resets are also audited (actor = automation, fixed reason string). See [aw-dashboard-audit](../workflows/aw-dashboard-audit.md).
 
 ### Sub-features (composite agentic workflows)
 
