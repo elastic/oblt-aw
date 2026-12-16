@@ -187,6 +187,11 @@ function validateCollectionsConfig(raw) {
       );
     }
     if (collection['content-deny-rules'] !== undefined) {
+      if (collection.id === GENERIC_COLLECTION_ID) {
+        throw new Error(
+          `collection '${GENERIC_COLLECTION_ID}' must not set content-deny-rules; put them on specific collections`
+        );
+      }
       if (!Array.isArray(collection['content-deny-rules'])) {
         throw new Error(
           `collection '${collection.id}' content-deny-rules must be an array when set`
@@ -567,6 +572,41 @@ function actionRefMatchesAnyGlob(actionRef, patterns) {
 }
 
 /**
+ * Decode common YAML double-quoted escapes that appear in ``uses`` scalars.
+ * @param {string} value
+ * @returns {string}
+ */
+function decodeYamlQuotedScalarEscapes(value) {
+  return String(value).replace(/\\u([0-9a-fA-F]{4})|\\(.)/g, (match, hex, ch) => {
+    if (hex) {
+      return String.fromCharCode(Number.parseInt(hex, 16));
+    }
+    if (ch === 'n') {
+      return '\n';
+    }
+    if (ch === 't') {
+      return '\t';
+    }
+    if (ch === '"' || ch === "'" || ch === '\\' || ch === '/') {
+      return ch;
+    }
+    return match;
+  });
+}
+
+/**
+ * @param {string[]} refs
+ * @param {string} detail
+ * @returns {{ refs: string[], unparseable: { detail: string } }}
+ */
+function unparseableUses(refs, detail) {
+  return {
+    refs: [...new Set(refs)],
+    unparseable: { detail },
+  };
+}
+
+/**
  * Extract remote GitHub Action refs from a unified diff patch.
  * Local paths and ``docker://`` refs are ignored. Unsupported ``uses`` forms
  * set ``unparseable`` so callers can fail closed when deny rules apply.
@@ -585,10 +625,20 @@ function extractActionRefsFromPatch(patch) {
     }
     const body = line.startsWith('+') ? line.slice(1) : line;
     const simple = body.match(
-      /^\s*(?:-\s+)?uses:\s*(?:['"]([^'"\n]+)['"]|([^'"\s#{|>][^'"\s#]*))\s*(?:#.*)?$/i
+      /^\s*(?:-\s+)?uses:\s*(?:(['"])([^'"\n]*)\1|([^'"\s#{|>][^'"\s#]*))\s*(?:#.*)?$/i
     );
     if (simple) {
-      const raw = (simple[1] || simple[2] || '').trim();
+      const quoted = Boolean(simple[1]);
+      let raw = (quoted ? simple[2] : simple[3] || '').trim();
+      if (quoted) {
+        raw = decodeYamlQuotedScalarEscapes(raw).trim();
+      }
+      if (raw.startsWith('*')) {
+        return unparseableUses(
+          refs,
+          `unsupported uses form: ${body.trim().slice(0, 120)}`
+        );
+      }
       if (
         !raw ||
         raw.startsWith('./') ||
@@ -604,17 +654,13 @@ function extractActionRefsFromPatch(patch) {
       refs.push(withoutRef);
       continue;
     }
-    // Likely a uses: declaration we do not understand (flow, folded, "uses":).
-    if (
-      /^\s*(?:-\s+)?(?:["']uses["']|uses)\s*:/i.test(body) ||
-      /^\s*-\s*\{[^}]*\buses\s*:/i.test(body)
-    ) {
-      return {
-        refs: [...new Set(refs)],
-        unparseable: {
-          detail: `unsupported uses form: ${body.trim().slice(0, 120)}`,
-        },
-      };
+    // Likely a uses: declaration we do not understand (flow, folded, nested,
+    // "uses":, alias scalars already handled above).
+    if (/(?:^|[\s,{[])(?:["']uses["']|uses)\s*:/i.test(body)) {
+      return unparseableUses(
+        refs,
+        `unsupported uses form: ${body.trim().slice(0, 120)}`
+      );
     }
   }
   return { refs: [...new Set(refs)], unparseable: null };

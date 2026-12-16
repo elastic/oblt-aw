@@ -1434,6 +1434,28 @@ test('validateCollectionsConfig fails closed on invalid overlay', () => {
       validateCollectionsConfig({
         ...base,
         collections: base.collections.map((c) =>
+          c.id === 'all-files'
+            ? {
+                ...c,
+                'content-deny-rules': [
+                  {
+                    id: 'all-files-deny',
+                    match: { 'action-ref': ['hashicorp/*'] },
+                    reason: 'x',
+                  },
+                ],
+              }
+            : c
+        ),
+      }),
+    /all-files.*content-deny-rules/
+  );
+
+  assert.throws(
+    () =>
+      validateCollectionsConfig({
+        ...base,
+        collections: base.collections.map((c) =>
           c.id === 'github-actions'
             ? {
                 ...c,

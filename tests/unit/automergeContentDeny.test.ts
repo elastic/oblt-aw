@@ -63,6 +63,50 @@ test('extractActionRefsFromPatch marks unsupported uses forms unparseable', () =
   assert.match(unparseable.detail, /unsupported uses form/);
 });
 
+test('extractActionRefsFromPatch decodes quoted unicode escapes in uses', () => {
+  const patch = [
+    '@@ -1 +1 @@',
+    '+    uses: "hashicorp\\u002fsetup-terraform@v3"',
+  ].join('\n');
+  const { refs, unparseable } = extractActionRefsFromPatch(patch);
+  assert.equal(unparseable, null);
+  assert.deepEqual(refs, ['hashicorp/setup-terraform']);
+});
+
+test('extractActionRefsFromPatch fails closed on YAML aliases and nested flow uses', () => {
+  const alias = extractActionRefsFromPatch(
+    ['@@ -1 +1 @@', '+    uses: *terraform'].join('\n')
+  );
+  assert.ok(alias.unparseable);
+  assert.match(alias.unparseable.detail, /unsupported uses form/);
+
+  const nested = extractActionRefsFromPatch(
+    [
+      '@@ -1 +1 @@',
+      '+    steps: [{uses: hashicorp/setup-terraform@v3}]',
+    ].join('\n')
+  );
+  assert.ok(nested.unparseable);
+  assert.match(nested.unparseable.detail, /unsupported uses form/);
+});
+
+test('evaluateContentDeny denies after quoted unicode-escaped action ref', () => {
+  const result = evaluateContentDeny(
+    [
+      {
+        filename: '.github/workflows/ci.yml',
+        patch: [
+          '@@ -1 +1 @@',
+          '+    uses: "hashicorp\\u002fsetup-terraform@v3"',
+        ].join('\n'),
+      },
+    ],
+    [HASHICORP_RULE]
+  );
+  assert.equal(result.status, 'denied');
+  assert.equal(result.hit.actionRef, 'hashicorp/setup-terraform');
+});
+
 test('normalizeActionRefForMatch lowercases owner and repository only', () => {
   assert.equal(
     normalizeActionRefForMatch('HashiCorp/Setup-Terraform'),
