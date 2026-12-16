@@ -238,22 +238,26 @@ class TestPostUserCheckboxAuditsRequirements:
         after = "- [x] <!-- oblt-aw:obs:estc-pr-buildkite-detective --> ESTC\n"
         comments: list[str] = []
         bodies: list[str] = []
+        call_order: list[str] = []
 
         def fake_create(
             owner: str, repo: str, issue_number: int, token: str, body: str
         ) -> dict[str, Any]:
+            call_order.append("comment")
             comments.append(body)
             return {"id": 1}
 
         def fake_update(
             owner: str, repo: str, issue_number: int, token: str, body: str
         ) -> dict[str, Any]:
+            call_order.append("update")
             bodies.append(body)
             return {"id": 1}
 
         with (
             patch.object(da, "create_issue_comment", side_effect=fake_create),
             patch.object(da, "update_issue_body", side_effect=fake_update),
+            patch.object(da, "get_issue_body", return_value=after),
             patch.object(
                 da,
                 "present_secrets_from_environ",
@@ -278,6 +282,95 @@ class TestPostUserCheckboxAuditsRequirements:
         assert "`BUILDKITE_LOGS_API_TOKEN`" in comments[0]
         assert len(bodies) == 1
         assert "- [ ] <!-- oblt-aw:obs:estc-pr-buildkite-detective -->" in bodies[0]
+        assert call_order == ["update", "comment"]
+
+    def test_preserves_intervening_checkbox_edit(self, tmp_path: pathlib.Path) -> None:
+        config_dir = self._write_config(tmp_path)
+        before = (
+            "- [ ] <!-- oblt-aw:obs:estc-pr-buildkite-detective --> ESTC\n"
+            "- [x] <!-- oblt-aw:obs:automerge --> Automerge\n"
+        )
+        after = (
+            "- [x] <!-- oblt-aw:obs:estc-pr-buildkite-detective --> ESTC\n"
+            "- [x] <!-- oblt-aw:obs:automerge --> Automerge\n"
+        )
+        latest = (
+            "- [x] <!-- oblt-aw:obs:estc-pr-buildkite-detective --> ESTC\n"
+            "- [ ] <!-- oblt-aw:obs:automerge --> Automerge\n"
+        )
+        bodies: list[str] = []
+
+        def fake_update(
+            owner: str, repo: str, issue_number: int, token: str, body: str
+        ) -> dict[str, Any]:
+            bodies.append(body)
+            return {"id": 1}
+
+        with (
+            patch.object(da, "create_issue_comment", return_value={"id": 1}),
+            patch.object(da, "update_issue_body", side_effect=fake_update),
+            patch.object(da, "get_issue_body", return_value=latest),
+            patch.object(da, "present_secrets_from_environ", return_value=set()),
+        ):
+            da.post_user_checkbox_audits(
+                owner="o",
+                repo="r",
+                issue_number=7,
+                token="t",
+                before_body=before,
+                after_body=after,
+                actor="alice",
+                when="2026-07-28T12:00:00Z",
+                config_dir=config_dir,
+            )
+
+        assert len(bodies) == 1
+        assert "- [ ] <!-- oblt-aw:obs:estc-pr-buildkite-detective -->" in bodies[0]
+        assert "- [ ] <!-- oblt-aw:obs:automerge --> Automerge" in bodies[0]
+
+    def test_unchecks_even_when_comment_post_fails(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        config_dir = self._write_config(tmp_path)
+        before = "- [ ] <!-- oblt-aw:obs:estc-pr-buildkite-detective --> ESTC\n"
+        after = "- [x] <!-- oblt-aw:obs:estc-pr-buildkite-detective --> ESTC\n"
+        bodies: list[str] = []
+
+        def fake_update(
+            owner: str, repo: str, issue_number: int, token: str, body: str
+        ) -> dict[str, Any]:
+            bodies.append(body)
+            return {"id": 1}
+
+        with (
+            patch.object(
+                da,
+                "create_issue_comment",
+                side_effect=RuntimeError("comment failed"),
+            ),
+            patch.object(da, "update_issue_body", side_effect=fake_update),
+            patch.object(da, "get_issue_body", return_value=after),
+            patch.object(da, "present_secrets_from_environ", return_value=set()),
+        ):
+            try:
+                da.post_user_checkbox_audits(
+                    owner="o",
+                    repo="r",
+                    issue_number=7,
+                    token="t",
+                    before_body=before,
+                    after_body=after,
+                    actor="alice",
+                    when="2026-07-28T12:00:00Z",
+                    config_dir=config_dir,
+                )
+            except RuntimeError as exc:
+                assert "comment failed" in str(exc)
+            else:
+                raise AssertionError("expected comment failure")
+
+        assert len(bodies) == 1
+        assert "- [ ] <!-- oblt-aw:obs:estc-pr-buildkite-detective -->" in bodies[0]
 
     def test_allows_activation_when_secret_present(
         self, tmp_path: pathlib.Path
@@ -296,6 +389,7 @@ class TestPostUserCheckboxAuditsRequirements:
         with (
             patch.object(da, "create_issue_comment", side_effect=fake_create),
             patch.object(da, "update_issue_body", MagicMock()) as update_body,
+            patch.object(da, "get_issue_body", MagicMock()) as get_body,
             patch.object(
                 da,
                 "present_secrets_from_environ",
@@ -318,3 +412,4 @@ class TestPostUserCheckboxAuditsRequirements:
         assert "source=user" in comments[0]
         assert "enabled" in comments[0]
         update_body.assert_not_called()
+        get_body.assert_not_called()

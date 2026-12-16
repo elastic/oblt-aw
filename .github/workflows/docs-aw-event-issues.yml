@@ -3,6 +3,12 @@ name: Docs Agentic Workflow — Issues Event
 # Event-scoped orchestrator: one shared prelude chain for issues/workflow_dispatch routes.
 on:
   workflow_call:
+    secrets:
+      BUILDKITE_LOGS_API_TOKEN:
+        description: >-
+          Optional; forwarded to dashboard audit for ESTC activation requirements
+          when the Control Plane issue also lists obs/security shared services.
+        required: false
 permissions:
   contents: read
 
@@ -28,6 +34,8 @@ jobs:
     uses: ./.github/workflows/aw-dashboard-audit.yml
     with:
       mode: checkbox-delta
+    secrets:
+      BUILDKITE_LOGS_API_TOKEN: ${{ secrets.BUILDKITE_LOGS_API_TOKEN }}
 
   ai-menu:
     needs: run-aw-prelude

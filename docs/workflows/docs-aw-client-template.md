@@ -55,6 +55,12 @@ Job-level permissions on the client entrypoint job (for example `run-docs-aw-pul
 | `trigger-docs-aw-pull-request.yml` | `run-docs-aw-pull-request` | `actions: write`, `contents: read` |
 | `trigger-docs-aw-workflow-run.yml` | `run-docs-aw-workflow-run` | `actions: read`, `checks: read`, `contents: read`, `issues: write`, `pull-requests: write` |
 
+### Secrets
+
+| Secret | Used by |
+|--------|---------|
+| `BUILDKITE_LOGS_API_TOKEN` (optional) | `trigger-docs-aw-issues.yml` → dashboard audit activation requirements when the Control Plane issue also lists shared services such as ESTC |
+
 ## Migration from per-route client templates
 
 1. Merge distribution PRs that replace `trigger-docs-aw-ai-menu.yml`, `trigger-docs-aw-pr-ai-menu-collect.yml`, and `trigger-docs-aw-pr-ai-menu.yml` with the four event-scoped clients above.

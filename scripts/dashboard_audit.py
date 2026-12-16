@@ -338,6 +338,18 @@ def update_issue_body(
     return cast(dict[str, Any], gh_api("PATCH", path, token, data={"body": body}))
 
 
+def get_issue_body(owner: str, repo: str, issue_number: int, token: str) -> str:
+    """Fetch the current issue body (for concurrent-edit-safe unchecks)."""
+    path = f"/repos/{owner}/{repo}/issues/{issue_number}"
+    raw = gh_api("GET", path, token)
+    if not isinstance(raw, dict):
+        raise TypeError(
+            f"Unexpected issue response type for {owner}/{repo}#{issue_number}: "
+            f"{type(raw).__name__}"
+        )
+    return str(raw.get("body") or "")
+
+
 def update_issue_comment(
     owner: str, repo: str, comment_id: int, token: str, body: str
 ) -> dict[str, Any]:
@@ -380,9 +392,10 @@ def post_user_checkbox_audits(
     """
     Diff bodies and post per-delta audit comments.
 
-    Activations with unmet ``required_secrets`` are auto-unchecked and get a
-    requirements-failure comment instead of an activation audit. Returns the
-    number of comments posted.
+    Activations with unmet ``required_secrets`` are auto-unchecked on the
+    **latest** issue body (not the event snapshot alone) and persisted **before**
+    audit comments are posted, so a comment failure cannot leave the box checked.
+    Returns the number of comments posted.
     """
     deltas = diff_dashboard_bodies(before_body, after_body)
     if not deltas:
@@ -392,9 +405,8 @@ def post_user_checkbox_audits(
     requirements_map = load_required_secrets_by_compound_id(
         config_dir if config_dir is not None else _default_config_dir()
     )
-    working_body = after_body
-    body_dirty = False
-    posted = 0
+    rejected_compound_ids: list[str] = []
+    pending_comments: list[str] = []
 
     for delta in deltas:
         entry_id = str(uuid.uuid4())
@@ -408,19 +420,16 @@ def post_user_checkbox_audits(
                     present_secrets=present_secrets,
                 )
                 if not result.ok:
-                    working_body = uncheck_compound_id_in_body(
-                        working_body, delta.compound_id
+                    rejected_compound_ids.append(delta.compound_id)
+                    pending_comments.append(
+                        format_requirements_failure_comment(
+                            when=when,
+                            who=actor,
+                            compound_id=delta.compound_id,
+                            missing_secrets=result.missing_secrets,
+                            entry_id=entry_id,
+                        )
                     )
-                    body_dirty = True
-                    body = format_requirements_failure_comment(
-                        when=when,
-                        who=actor,
-                        compound_id=delta.compound_id,
-                        missing_secrets=result.missing_secrets,
-                        entry_id=entry_id,
-                    )
-                    create_issue_comment(owner, repo, issue_number, token, body)
-                    posted += 1
                     logger.info(
                         "Blocked activation of %s (missing secrets %s) on %s/%s#%s",
                         delta.compound_id,
@@ -430,34 +439,38 @@ def post_user_checkbox_audits(
                         issue_number,
                     )
                     continue
-            body = format_activation_comment(
-                when=when, who=actor, delta=delta, entry_id=entry_id
+            pending_comments.append(
+                format_activation_comment(
+                    when=when, who=actor, delta=delta, entry_id=entry_id
+                )
             )
         elif delta.is_deactivation:
-            body = format_deactivation_comment(
-                when=when, who=actor, delta=delta, entry_id=entry_id
+            pending_comments.append(
+                format_deactivation_comment(
+                    when=when, who=actor, delta=delta, entry_id=entry_id
+                )
             )
         else:
             continue
+
+    if rejected_compound_ids:
+        latest_body = get_issue_body(owner, repo, issue_number, token)
+        working_body = latest_body
+        for compound_id in rejected_compound_ids:
+            working_body = uncheck_compound_id_in_body(working_body, compound_id)
+        if working_body != latest_body:
+            update_issue_body(owner, repo, issue_number, token, working_body)
+            logger.info(
+                "Updated dashboard body to uncheck failed activations on %s/%s#%s",
+                owner,
+                repo,
+                issue_number,
+            )
+
+    posted = 0
+    for body in pending_comments:
         create_issue_comment(owner, repo, issue_number, token, body)
         posted += 1
-        logger.info(
-            "Posted audit for %s (%s) on %s/%s#%s",
-            delta.compound_id,
-            delta.direction,
-            owner,
-            repo,
-            issue_number,
-        )
-
-    if body_dirty and working_body != after_body:
-        update_issue_body(owner, repo, issue_number, token, working_body)
-        logger.info(
-            "Updated dashboard body to uncheck failed activations on %s/%s#%s",
-            owner,
-            repo,
-            issue_number,
-        )
     return posted
 
 
