@@ -130,6 +130,23 @@ class TestPrRiskClassifierWrapperLockWiring:
             agent_needs = [agent_needs]
         assert "strip-stale-labels" in agent_needs
 
+    def test_wrapper_authz_ok_gates_classify_highest_and_reconcile(self) -> None:
+        """Denied authors/forks must skip classify paths; same-repo strip stays open."""
+        wrapper = _load_yaml(WRAPPER_PATH)
+        authz_true = "needs.decide.outputs.authz-ok == 'true'"
+        for job_id in (HIGHEST_JOB, AGENT_JOB, "reconcile-labels"):
+            condition = wrapper["jobs"][job_id].get("if") or ""
+            assert authz_true in condition, f"{job_id} missing authz-ok gate"
+        strip_if = wrapper["jobs"]["strip-stale-labels"].get("if") or ""
+        assert authz_true in strip_if or "authz-ok" in strip_if
+        assert "head.repo.full_name" in strip_if
+        assert "github.repository" in strip_if
+        # Highest-risk and agent still distinguish defs present vs absent.
+        highest_if = wrapper["jobs"][HIGHEST_JOB].get("if") or ""
+        agent_if = wrapper["jobs"][AGENT_JOB].get("if") or ""
+        assert "risk-defs-present" in highest_if and "!= 'true'" in highest_if
+        assert "risk-defs-present" in agent_if and "== 'true'" in agent_if
+
     def test_decide_authz_helpers_pin_to_workflow_sha(self) -> None:
         source = WRAPPER_PATH.read_text(encoding="utf-8")
         assert "job.workflow_sha" in source
