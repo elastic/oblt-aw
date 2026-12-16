@@ -69,7 +69,7 @@ PR labels on install and remove PRs:
 Validation and normalization rules:
 
 - `repositories` must resolve to a JSON list.
-- Every entry is an object with required `repository` (`owner/repo`), `pin-class` (`development` or `production`), `workflow-token-policy` (string; use `""` only when callers should skip `create-token` and use the job `GITHUB_TOKEN`), and `ai-assets-token-policy` (string; use `""` when `apm install` can use the job `GITHUB_TOKEN`).
+- Every entry is an object with required `repository` (`owner/repo`), `pin-class` (`development` or `production`), `workflow-token-policy`, and `ai-assets-token-policy`. For both policy fields, allowed values are `""` or `token-policy-<12 lowercase hex chars>` (for example `token-policy-abc123def456`). Use `""` only when callers should skip `create-token` and use the job `GITHUB_TOKEN`; for AI assets, `""` means `apm install` can use the job `GITHUB_TOKEN`.
 - `pin-class: development` installs keep tip templates and `uses: elastic/oblt-aw/...@main`. For `pin-class: production`, installs stay on tip/`@main` while `pointers.current.sha` is empty. Once `pointers.current.sha` is set, installs use `tags.current` from [release-pointers.json](https://github.com/elastic/oblt-aw/blob/main/config/release-pointers.json) only when remote `tags.current` resolves to that same SHA. With a current SHA set, production template bodies are taken from that commit, and tip-only template redistributes are skipped until promote. If `tags.current` is missing on origin or points to a different SHA than `pointers.current.sha`, production installs are skipped (including `force`). First install of a newly registered production repo is allowed immediately (still at the current production pin). Previous-commit repo lists (BASE_REF) may omit `pin-class`; current files must include it.
 - `elastic/oblt-aw` must be `pin-class: development`. Parser/CI fail if it is missing, `production`, or any other value.
 - Optional `pr-actions-detective-workflows` (list of non-empty strings): GitHub Actions workflow **`name:`** values to monitor for [PR Actions Detective](../workflows/obs-aw-pr-actions-detective.md). When non-empty, distribute installs `trigger-obs-aw-workflow-run.yml` and renders those names into `on.workflow_run.workflows`. When omitted or empty, that trigger is **not** installed (and a previously installed copy is removed). Do not edit the list in the consumer repo — redistribute from this field instead.
@@ -80,7 +80,9 @@ Validation and normalization rules:
 Examples:
 
 - Valid: `{"repository": "elastic/oblt-aw", "pin-class": "development", "workflow-token-policy": "", "ai-assets-token-policy": "", "pr-actions-detective-workflows": ["CI", "E2E — intentional Actions failure (pr-actions-detective)"]}`
-- Valid (no detective): `{"repository": "elastic/oblt-cli", "pin-class": "production", "workflow-token-policy": "", "ai-assets-token-policy": ""}`
+- Valid (non-empty policies): `{"repository": "elastic/oblt-cli", "pin-class": "production", "workflow-token-policy": "token-policy-abc123def456", "ai-assets-token-policy": "token-policy-7890abcdef12"}`
+- Invalid (`workflow-token-policy`): `{"repository":"elastic/oblt-cli","pin-class":"production","workflow-token-policy":"token-policy-ABC123DEF456","ai-assets-token-policy":""}` (uppercase hex is rejected)
+- Invalid (`ai-assets-token-policy`): `{"repository":"elastic/oblt-cli","pin-class":"production","workflow-token-policy":"","ai-assets-token-policy":"token-policy-abc123def45"}` (must be exactly 12 lowercase hex chars)
 - Invalid: `"elastic/oblt-aw"` (bare string), `"elastic"` (missing slash in `repository`), `123` (non-object), `{"repo":"elastic/oblt-aw"}` (wrong key), `{"repository":"elastic/oblt-aw","pin-class":"production"}` (`elastic/oblt-aw` must be development)
 
 ## `build_target_operations.py` Contract
