@@ -668,6 +668,17 @@ function extractActionRefsFromPatch(patch) {
       refs.push(withoutRef);
       continue;
     }
+    // Escaped quoted mapping keys (e.g. "\u0075ses":) are not decoded here.
+    if (
+      /["'](?:\\u[0-9a-fA-F]{4}|\\U[0-9a-fA-F]{8}|\\x[0-9a-fA-F]{2})[^"']*["']\s*:/.test(
+        body
+      )
+    ) {
+      return unparseableUses(
+        refs,
+        `unsupported uses form: ${body.trim().slice(0, 120)}`
+      );
+    }
     // Likely a uses: declaration we do not understand (flow, folded, nested,
     // "uses":, alias scalars already handled above).
     if (/(?:^|[\s,{[])(?:["']uses["']|uses)\s*:/i.test(body)) {
@@ -675,6 +686,41 @@ function extractActionRefsFromPatch(patch) {
         refs,
         `unsupported uses form: ${body.trim().slice(0, 120)}`
       );
+    }
+    // YAML anchors that carry owner/repo[@ref] (alias may live outside the hunk).
+    const anchor = body.match(
+      /&[A-Za-z_][\w-]*\s+(?:(['"])([^'"\n]*)\1|(\S+))/
+    );
+    if (anchor) {
+      const quoted = Boolean(anchor[1]);
+      let raw = (quoted ? anchor[2] : anchor[3] || '').trim();
+      if (quoted) {
+        raw = decodeYamlQuotedScalarEscapes(raw).trim();
+      }
+      if (
+        raw.startsWith('*') ||
+        raw === '>-' ||
+        raw === '|-' ||
+        raw === '|' ||
+        raw === '>'
+      ) {
+        return unparseableUses(
+          refs,
+          `unsupported uses form: ${body.trim().slice(0, 120)}`
+        );
+      }
+      if (
+        !raw ||
+        raw.startsWith('./') ||
+        raw.startsWith('../') ||
+        raw.startsWith('docker://')
+      ) {
+        continue;
+      }
+      const withoutRef = raw.split('@')[0];
+      if (withoutRef.includes('/')) {
+        refs.push(withoutRef);
+      }
     }
   }
   return { refs: [...new Set(refs)], unparseable: null };
