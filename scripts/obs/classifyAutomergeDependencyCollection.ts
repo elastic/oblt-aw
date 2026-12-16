@@ -240,12 +240,17 @@ function validateCollectionsConfig(raw) {
             `content-deny rule '${rule.id}' match.action-ref must be a non-empty array`
           );
         }
-        if (!actionRef.every((p) => typeof p === 'string' && p.trim())) {
-          throw new Error(
-            `content-deny rule '${rule.id}' match.action-ref entries must be non-empty strings`
-          );
-        }
         for (const pattern of actionRef) {
+          if (typeof pattern !== 'string' || !pattern.trim()) {
+            throw new Error(
+              `content-deny rule '${rule.id}' match.action-ref entries must be non-empty strings`
+            );
+          }
+          if (pattern !== pattern.trim()) {
+            throw new Error(
+              `content-deny rule '${rule.id}' match.action-ref entries must not have leading or trailing whitespace`
+            );
+          }
           assertSupportedPathGlob(
             pattern,
             `content-deny rule '${rule.id}' match.action-ref`
@@ -577,21 +582,30 @@ function actionRefMatchesAnyGlob(actionRef, patterns) {
  * @returns {string}
  */
 function decodeYamlQuotedScalarEscapes(value) {
-  return String(value).replace(/\\u([0-9a-fA-F]{4})|\\(.)/g, (match, hex, ch) => {
-    if (hex) {
-      return String.fromCharCode(Number.parseInt(hex, 16));
+  return String(value).replace(
+    /\\u([0-9a-fA-F]{4})|\\U([0-9a-fA-F]{8})|\\x([0-9a-fA-F]{2})|\\(.)/g,
+    (match, u4, u8, x2, ch) => {
+      if (u4) {
+        return String.fromCharCode(Number.parseInt(u4, 16));
+      }
+      if (u8) {
+        return String.fromCodePoint(Number.parseInt(u8, 16));
+      }
+      if (x2) {
+        return String.fromCharCode(Number.parseInt(x2, 16));
+      }
+      if (ch === 'n') {
+        return '\n';
+      }
+      if (ch === 't') {
+        return '\t';
+      }
+      if (ch === '"' || ch === "'" || ch === '\\' || ch === '/') {
+        return ch;
+      }
+      return match;
     }
-    if (ch === 'n') {
-      return '\n';
-    }
-    if (ch === 't') {
-      return '\t';
-    }
-    if (ch === '"' || ch === "'" || ch === '\\' || ch === '/') {
-      return ch;
-    }
-    return match;
-  });
+  );
 }
 
 /**

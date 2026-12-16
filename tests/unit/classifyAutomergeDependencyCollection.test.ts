@@ -1495,6 +1495,28 @@ test('validateCollectionsConfig fails closed on invalid overlay', () => {
     /unsupported glob syntax/
   );
 
+  assert.throws(
+    () =>
+      validateCollectionsConfig({
+        ...base,
+        collections: base.collections.map((c) =>
+          c.id === 'github-actions'
+            ? {
+                ...c,
+                'content-deny-rules': [
+                  {
+                    id: 'padded-glob',
+                    match: { 'action-ref': [' hashicorp/** '] },
+                    reason: 'x',
+                  },
+                ],
+              }
+            : c
+        ),
+      }),
+    /leading or trailing whitespace/
+  );
+
   const valid = validateCollectionsConfig({
     ...base,
     collections: base.collections.map((c) => {

@@ -64,13 +64,16 @@ test('extractActionRefsFromPatch marks unsupported uses forms unparseable', () =
 });
 
 test('extractActionRefsFromPatch decodes quoted unicode escapes in uses', () => {
-  const patch = [
-    '@@ -1 +1 @@',
-    '+    uses: "hashicorp\\u002fsetup-terraform@v3"',
-  ].join('\n');
-  const { refs, unparseable } = extractActionRefsFromPatch(patch);
-  assert.equal(unparseable, null);
-  assert.deepEqual(refs, ['hashicorp/setup-terraform']);
+  for (const escaped of [
+    'hashicorp\\u002fsetup-terraform@v3',
+    'hashicorp\\x2fsetup-terraform@v3',
+    'hashicorp\\U0000002fsetup-terraform@v3',
+  ]) {
+    const patch = ['@@ -1 +1 @@', `+    uses: "${escaped}"`].join('\n');
+    const { refs, unparseable } = extractActionRefsFromPatch(patch);
+    assert.equal(unparseable, null, escaped);
+    assert.deepEqual(refs, ['hashicorp/setup-terraform'], escaped);
+  }
 });
 
 test('extractActionRefsFromPatch fails closed on YAML aliases and nested flow uses', () => {
@@ -91,20 +94,23 @@ test('extractActionRefsFromPatch fails closed on YAML aliases and nested flow us
 });
 
 test('evaluateContentDeny denies after quoted unicode-escaped action ref', () => {
-  const result = evaluateContentDeny(
-    [
-      {
-        filename: '.github/workflows/ci.yml',
-        patch: [
-          '@@ -1 +1 @@',
-          '+    uses: "hashicorp\\u002fsetup-terraform@v3"',
-        ].join('\n'),
-      },
-    ],
-    [HASHICORP_RULE]
-  );
-  assert.equal(result.status, 'denied');
-  assert.equal(result.hit.actionRef, 'hashicorp/setup-terraform');
+  for (const escaped of [
+    'hashicorp\\u002fsetup-terraform@v3',
+    'hashicorp\\x2fsetup-terraform@v3',
+    'hashicorp\\U0000002fsetup-terraform@v3',
+  ]) {
+    const result = evaluateContentDeny(
+      [
+        {
+          filename: '.github/workflows/ci.yml',
+          patch: ['@@ -1 +1 @@', `+    uses: "${escaped}"`].join('\n'),
+        },
+      ],
+      [HASHICORP_RULE]
+    );
+    assert.equal(result.status, 'denied', escaped);
+    assert.equal(result.hit.actionRef, 'hashicorp/setup-terraform', escaped);
+  }
 });
 
 test('normalizeActionRefForMatch lowercases owner and repository only', () => {
