@@ -17,6 +17,14 @@ Intentional incomplete documentation page used by the live `obs:autodoc` E2E har
 
 Do **not** complete this page in product docs on `main`; that would remove the gap the E2E asserts. Fix PRs from live E2E are closed without merge.
 
+## E2E autodoc contract checks
+
+When `E2E_AUTODOC_MODE=true`, treat these as required expectations:
+
+- docs-patrol evaluates **only** `docs/testing/fixtures/e2e-autodoc-bait.md`.
+- The finding cites the exact fixture path and literal marker `E2E_AUTODOC_BAIT_MARKER`.
+- Any fixture semantic change updates this page in lockstep so harness expectations stay accurate.
+
 ## Related
 
 - Harness docs: [autodoc-e2e](autodoc-e2e.md)

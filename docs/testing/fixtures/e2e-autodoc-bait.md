@@ -3,6 +3,7 @@
 <!-- E2E_AUTODOC_BAIT_MARKER -->
 
 This page is the **live E2E fixture** for `obs:autodoc`.
+In live E2E mode (`E2E_AUTODOC_MODE=true`), docs-patrol should report this exact path and the literal marker `E2E_AUTODOC_BAIT_MARKER`.
 
 ## Status
 
