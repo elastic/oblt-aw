@@ -119,6 +119,8 @@ Under `x-oblt-aw.<org>.workflows.pr-risk-classifier` on the PR **base**:
 | `authors` | `allow-list` with no extras | Control-plane bots always pass; `allow-list` appends logins; `author-association` allows matching associations |
 | `forks` | `disabled` | Same-repo only. Set `mode: author-association` and list associations (for example `MEMBER`) to allow forks |
 
+Fork heads: leave `forks.mode` at `disabled` unless you have a trusted execution path. On a normal fork `pull_request` run, write jobs that need an OIDC ephemeral token (comments, labels) often cannot mint one, so classification can fail even when policy would allow the fork. A provenance-checked trusted path is out of scope for the default client trigger today.
+
 Invalid values fail asset resolve (fail closed). Put labels, mode, max-risk, authors, and forks in YAML only — not in Markdown. Prefer classifier-only label names when you share Automerge with other publishers.
 
 ### Risk-level meanings (Markdown)

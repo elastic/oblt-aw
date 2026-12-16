@@ -118,6 +118,9 @@ class TestPrRiskClassifierWrapperLockWiring:
     def test_wrapper_strips_before_classify_and_reconciles_on_failure(self) -> None:
         wrapper = _load_yaml(WRAPPER_PATH)
         assert "strip-stale-labels" in wrapper["jobs"]
+        strip_if = wrapper["jobs"]["strip-stale-labels"].get("if") or ""
+        assert "authz-ok" in strip_if
+        assert "head.repo.full_name" in strip_if
         reconcile = wrapper["jobs"]["reconcile-labels"]
         condition = reconcile.get("if") or ""
         assert "always()" in condition
@@ -126,6 +129,14 @@ class TestPrRiskClassifierWrapperLockWiring:
         if isinstance(agent_needs, str):
             agent_needs = [agent_needs]
         assert "strip-stale-labels" in agent_needs
+
+    def test_decide_authz_helpers_pin_to_workflow_sha(self) -> None:
+        source = WRAPPER_PATH.read_text(encoding="utf-8")
+        assert "job.workflow_sha" in source
+        assert "job.workflow_repository" in source
+        assert (
+            "repository: elastic/oblt-aw" not in source.split("strip-stale-labels")[0]
+        )
 
     def test_highest_risk_uses_known_bot_not_get_user(self) -> None:
         source = WRAPPER_PATH.read_text(encoding="utf-8")

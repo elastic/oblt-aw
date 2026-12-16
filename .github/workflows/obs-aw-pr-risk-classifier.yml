@@ -56,8 +56,11 @@ jobs:
       - name: Checkout elastic/oblt-aw (authz helpers)
         uses: actions/checkout@v7
         with:
-          repository: elastic/oblt-aw
-          ref: main
+          # github.workflow_sha is the *caller* commit. job.workflow_sha is this
+          # reusable's commit (same pin as uses: …@v0 / @main / SHA) so authz
+          # helpers stay lockstep with promote/rollback (not tip-of-main skew).
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: _oblt-aw
           fetch-depth: 1
           sparse-checkout: |
@@ -181,8 +184,15 @@ jobs:
 
   # Drop allowlisted Automerge labels before re-classification so a stale
   # synchronize head cannot keep prior authorization while Automerge races.
+  # Same-repo PRs still strip when authz fails (e.g. author revoked) so a prior
+  # trigger label cannot linger for Automerge; classify/apply stay authz-gated.
   strip-stale-labels:
-    if: inputs.shared-proceed == 'true' && needs.decide.outputs.authz-ok == 'true'
+    if: >-
+      inputs.shared-proceed == 'true' &&
+      (
+        needs.decide.outputs.authz-ok == 'true' ||
+        github.event.pull_request.head.repo.full_name == github.repository
+      )
     needs: [decide]
     runs-on: ubuntu-latest
     permissions:
