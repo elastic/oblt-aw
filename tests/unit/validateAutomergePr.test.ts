@@ -153,6 +153,51 @@ test('validateAutomergePr returns not ok without merge-ready label', async () =>
     core,
   });
   assert.equal(r.ok, false);
+  assert.equal(r.skipReason, 'missing_trigger_label');
+});
+
+test('validateAutomergePr does not post verify-gate comment when trigger label missing', async () => {
+  const { core } = makeCore();
+  /** @type {{ id: number, body: string, user: { login: string } }[]} */
+  const comments = [
+    {
+      id: 77,
+      body: `${VERIFY_GATE_COMMENT_MARKER}\n\n### Automerge skipped\n\nstale`,
+      user: { login: 'github-actions[bot]' },
+    },
+  ];
+  const github = {
+    paginate: async () => comments.slice(),
+    rest: {
+      pulls: {
+        get: async () => ({ data: basePr({ labels: [] }) }),
+      },
+      issues: {
+        listComments: async () => ({ data: comments }),
+        createComment: async () => {
+          throw new Error('should not create verify-gate comment');
+        },
+        updateComment: async () => {
+          throw new Error('should not update verify-gate comment');
+        },
+        deleteComment: async ({ comment_id }) => {
+          const idx = comments.findIndex((c) => c.id === comment_id);
+          if (idx >= 0) {
+            comments.splice(idx, 1);
+          }
+        },
+      },
+    },
+  };
+  const r = await run({
+    github,
+    context: { repo: { owner: 'elastic', repo: 'r' } },
+    prNumber: 9,
+    core,
+  });
+  assert.equal(r.ok, false);
+  assert.equal(r.skipReason, 'missing_trigger_label');
+  assert.equal(comments.length, 0);
 });
 
 test('validateAutomergePr returns not ok for draft, fork, or same ref', async () => {

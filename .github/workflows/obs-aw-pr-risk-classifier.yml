@@ -14,6 +14,12 @@ on:
       shared-token-policy:
         required: true
         type: string
+      shared-allowed-pr-authors-json:
+        description: >-
+          Control-plane bot allow list from prelude (allowed_pr_authors.json).
+          Consumer authors.allow-list is appended at decide time.
+        required: true
+        type: string
 # Nested GH-AW jobs mint OIDC ephemeral tokens when github-token-policy is non-empty.
 permissions:
   contents: read
@@ -32,6 +38,10 @@ jobs:
       # Trusted base revision only — same trust model as automerge /
       # dependency-review. Never resolve policy or risk Markdown from PR head.
       consumer-ref: ${{ github.event.pull_request.base.sha }}
+      # Fork pull_request runs cannot mint OIDC for ai-assets-token-policy.
+      # Skip APM package install/token mint so policy resolve stays token-free
+      # before decide soft-skips unauthorized forks (default forks.mode: disabled).
+      install-apm-packages: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
 
   decide:
     if: inputs.shared-proceed == 'true'
@@ -40,24 +50,53 @@ jobs:
     permissions:
       contents: read
     outputs:
+      authz-ok: ${{ steps.decide.outputs.authz-ok }}
       risk-defs-present: ${{ steps.decide.outputs.risk-defs-present }}
       classification-labels: ${{ steps.decide.outputs.classification-labels }}
       trigger-labels-json: ${{ steps.decide.outputs.trigger-labels-json }}
       max-risk-for-label: ${{ steps.decide.outputs.max-risk-for-label }}
       mode: ${{ steps.decide.outputs.mode }}
     steps:
+      - name: Checkout elastic/oblt-aw (authz helpers)
+        uses: actions/checkout@v7
+        with:
+          # github.workflow_sha is the *caller* commit. job.workflow_sha is this
+          # reusable's commit (same pin as uses: …@v0 / @main / SHA) so authz
+          # helpers stay lockstep with promote/rollback (not tip-of-main skew).
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: _oblt-aw
+          fetch-depth: 1
+          sparse-checkout: |
+            scripts/obs/pr_risk_classifier_authz.py
+          sparse-checkout-cone-mode: false
+
       - name: Decide whether to run the agent
         id: decide
         env:
           LAYERS_JSON: ${{ needs.resolve-apm-assets.outputs.resolved-instruction-layers-json }}
           INPUTS_JSON: ${{ needs.resolve-apm-assets.outputs.resolved-inputs-json }}
           ASSET_SOURCE: ${{ needs.resolve-apm-assets.outputs.asset-source }}
+          ALLOWED_PR_AUTHORS_JSON: ${{ inputs.shared-allowed-pr-authors-json }}
+          PR_AUTHOR_LOGIN: ${{ github.event.pull_request.user.login }}
+          PR_AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
+          PR_HEAD_FULL: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_BASE_FULL: ${{ github.repository }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import json
           import os
+          import sys
           from pathlib import Path
+
+          sys.path.insert(
+              0, str(Path(os.environ["GITHUB_WORKSPACE"]) / "_oblt-aw" / "scripts" / "obs")
+          )
+          from pr_risk_classifier_authz import (
+              is_pr_risk_author_allowed,
+              is_pr_risk_fork_allowed,
+          )
 
           layers_doc = json.loads(os.environ.get("LAYERS_JSON") or "{}")
           layers = layers_doc.get("layers") if isinstance(layers_doc, dict) else []
@@ -94,24 +133,70 @@ jobs:
               if isinstance(mode_raw, str) and mode_raw.strip()
               else "comment-only"
           )
+          authors_raw = inputs.get("authors-json")
+          forks_raw = inputs.get("forks-json")
+          try:
+              authors_policy = json.loads(authors_raw) if isinstance(authors_raw, str) else {}
+          except json.JSONDecodeError:
+              authors_policy = {}
+          try:
+              forks_policy = json.loads(forks_raw) if isinstance(forks_raw, str) else {}
+          except json.JSONDecodeError:
+              forks_policy = {}
+          if not isinstance(authors_policy, dict):
+              authors_policy = {}
+          if not isinstance(forks_policy, dict):
+              forks_policy = {}
+          try:
+              control_plane = json.loads(os.environ.get("ALLOWED_PR_AUTHORS_JSON") or "[]")
+          except json.JSONDecodeError:
+              control_plane = []
+          if not isinstance(control_plane, list):
+              control_plane = []
+          login = (os.environ.get("PR_AUTHOR_LOGIN") or "").strip()
+          association = (os.environ.get("PR_AUTHOR_ASSOCIATION") or "").strip()
+          head_full = (os.environ.get("PR_HEAD_FULL") or "").strip()
+          base_full = (os.environ.get("PR_BASE_FULL") or "").strip()
+          same_repo = bool(head_full and base_full and head_full == base_full)
+          author_ok = is_pr_risk_author_allowed(
+              login=login,
+              author_association=association,
+              control_plane_authors=control_plane,
+              authors_policy=authors_policy,
+          )
+          fork_ok = is_pr_risk_fork_allowed(
+              same_repo=same_repo,
+              author_association=association,
+              forks_policy=forks_policy,
+          )
+          authz_ok = author_ok and fork_ok
           out = Path(os.environ["GITHUB_OUTPUT"])
           with out.open("a", encoding="utf-8") as fh:
+              fh.write(f"authz-ok={'true' if authz_ok else 'false'}\n")
               fh.write(f"risk-defs-present={'true' if present else 'false'}\n")
               fh.write(f"classification-labels={labels_str}\n")
               fh.write(f"trigger-labels-json={json.dumps(trigger, ensure_ascii=False)}\n")
               fh.write(f"max-risk-for-label={ceiling}\n")
               fh.write(f"mode={mode}\n")
           print(
-              f"asset-source={asset_source!r} risk-defs-present={present} "
-              f"classification-labels={labels_str!r} trigger-labels={trigger!r} "
-              f"max-risk-for-label={ceiling!r} mode={mode!r}"
+              f"asset-source={asset_source!r} authz-ok={authz_ok} "
+              f"author_ok={author_ok} fork_ok={fork_ok} login={login!r} "
+              f"risk-defs-present={present} classification-labels={labels_str!r} "
+              f"trigger-labels={trigger!r} max-risk-for-label={ceiling!r} mode={mode!r}"
           )
           PY
 
   # Drop allowlisted Automerge labels before re-classification so a stale
   # synchronize head cannot keep prior authorization while Automerge races.
+  # Same-repo PRs still strip when authz fails (e.g. author revoked) so a prior
+  # trigger label cannot linger for Automerge; classify/apply stay authz-gated.
   strip-stale-labels:
-    if: inputs.shared-proceed == 'true'
+    if: >-
+      inputs.shared-proceed == 'true' &&
+      (
+        needs.decide.outputs.authz-ok == 'true' ||
+        github.event.pull_request.head.repo.full_name == github.repository
+      )
     needs: [decide]
     runs-on: ubuntu-latest
     permissions:
@@ -195,6 +280,7 @@ jobs:
   highest-risk-comment:
     if: >-
       inputs.shared-proceed == 'true' &&
+      needs.decide.outputs.authz-ok == 'true' &&
       needs.decide.outputs.risk-defs-present != 'true'
     needs: [resolve-apm-assets, decide, strip-stale-labels]
     runs-on: ubuntu-latest
@@ -249,6 +335,7 @@ jobs:
   pr-risk-classifier:
     if: >-
       inputs.shared-proceed == 'true' &&
+      needs.decide.outputs.authz-ok == 'true' &&
       needs.decide.outputs.risk-defs-present == 'true'
     needs: [resolve-apm-assets, decide, strip-stale-labels]
     permissions:
@@ -273,6 +360,7 @@ jobs:
     if: >-
       always() &&
       inputs.shared-proceed == 'true' &&
+      needs.decide.outputs.authz-ok == 'true' &&
       needs.decide.result == 'success' &&
       needs.strip-stale-labels.result == 'success'
     needs: [decide, strip-stale-labels, highest-risk-comment, pr-risk-classifier]

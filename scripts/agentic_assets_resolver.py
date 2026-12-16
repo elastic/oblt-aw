@@ -25,6 +25,7 @@ Combines control-plane instruction fragments, APM manifest assets
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -187,6 +188,19 @@ def resolve_agentic_assets(
             policy.get("max-risk-for-label") or DEFAULT_MAX_RISK_FOR_LABEL
         )
         inputs["mode"] = str(policy.get("mode") or DEFAULT_PR_RISK_CLASSIFIER_MODE)
+        # Authz knobs for the wrapper decide job (not LLM-facing).
+        authors = policy.get("authors")
+        forks = policy.get("forks")
+        inputs["authors-json"] = json.dumps(
+            authors if isinstance(authors, dict) else {},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        inputs["forks-json"] = json.dumps(
+            forks if isinstance(forks, dict) else {},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
         resolved["inputs"] = inputs
         layers_meta = resolved.get("instruction_layers")
         layer_list: list[dict[str, Any]]

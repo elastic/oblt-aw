@@ -159,7 +159,7 @@ Try one of these, then check Actions and PR comments:
 
 | Situation | What you should see |
 |-----------|---------------------|
-| No effective trigger label | Verify skips; no approve/merge |
+| No effective trigger label | Verify soft-skips quietly (Actions log only; no PR comment); no approve/merge |
 | Draft PR | Verify skips |
 | Untrusted fork (`forks.mode: disabled` or association mismatch) | Verify skips |
 | Policy-allowed fork on `pull_request` (no OIDC) | Verify soft-skips Vault mint and sets `proceed=false`; check stays green without approve/merge (schedule may complete later) |

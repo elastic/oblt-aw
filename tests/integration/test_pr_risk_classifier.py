@@ -118,6 +118,9 @@ class TestPrRiskClassifierWrapperLockWiring:
     def test_wrapper_strips_before_classify_and_reconciles_on_failure(self) -> None:
         wrapper = _load_yaml(WRAPPER_PATH)
         assert "strip-stale-labels" in wrapper["jobs"]
+        strip_if = wrapper["jobs"]["strip-stale-labels"].get("if") or ""
+        assert "authz-ok" in strip_if
+        assert "head.repo.full_name" in strip_if
         reconcile = wrapper["jobs"]["reconcile-labels"]
         condition = reconcile.get("if") or ""
         assert "always()" in condition
@@ -126,6 +129,37 @@ class TestPrRiskClassifierWrapperLockWiring:
         if isinstance(agent_needs, str):
             agent_needs = [agent_needs]
         assert "strip-stale-labels" in agent_needs
+
+    def test_wrapper_authz_ok_gates_classify_highest_and_reconcile(self) -> None:
+        """Denied authors/forks must skip classify paths; same-repo strip stays open."""
+        wrapper = _load_yaml(WRAPPER_PATH)
+        authz_true = "needs.decide.outputs.authz-ok == 'true'"
+        for job_id in (HIGHEST_JOB, AGENT_JOB, "reconcile-labels"):
+            condition = wrapper["jobs"][job_id].get("if") or ""
+            assert authz_true in condition, f"{job_id} missing authz-ok gate"
+        strip_if = wrapper["jobs"]["strip-stale-labels"].get("if") or ""
+        assert authz_true in strip_if or "authz-ok" in strip_if
+        assert "head.repo.full_name" in strip_if
+        assert "github.repository" in strip_if
+        # Highest-risk and agent still distinguish defs present vs absent.
+        highest_if = wrapper["jobs"][HIGHEST_JOB].get("if") or ""
+        agent_if = wrapper["jobs"][AGENT_JOB].get("if") or ""
+        assert "risk-defs-present" in highest_if and "!= 'true'" in highest_if
+        assert "risk-defs-present" in agent_if and "== 'true'" in agent_if
+
+    def test_decide_authz_helpers_pin_to_workflow_sha(self) -> None:
+        source = WRAPPER_PATH.read_text(encoding="utf-8")
+        assert "job.workflow_sha" in source
+        assert "job.workflow_repository" in source
+        assert (
+            "repository: elastic/oblt-aw" not in source.split("strip-stale-labels")[0]
+        )
+
+    def test_resolve_skips_apm_install_on_fork_heads(self) -> None:
+        wrapper = _load_yaml(WRAPPER_PATH)
+        with_block = wrapper["jobs"]["resolve-apm-assets"].get("with") or {}
+        assert "install-apm-packages" in with_block
+        assert "head.repo.full_name" in str(with_block["install-apm-packages"])
 
     def test_highest_risk_uses_known_bot_not_get_user(self) -> None:
         source = WRAPPER_PATH.read_text(encoding="utf-8")
@@ -147,6 +181,7 @@ class TestPrRiskClassifierWrapperLockWiring:
             _workflow_on_block(wrapper).get("workflow_call", {}).get("inputs") or {}
         )
         assert set(inputs) == {
+            "shared-allowed-pr-authors-json",
             "shared-org-key",
             "shared-proceed",
             "shared-token-policy",
@@ -159,6 +194,16 @@ class TestPrRiskClassifierWrapperLockWiring:
         control_plane = with_block.get("control-plane-workflows") or ""
         assert "obs-aw-pr-risk-classifier.yml" in control_plane
         assert "pr-risk-classifier" in event["jobs"]
+        prc = event["jobs"]["pr-risk-classifier"]
+        cond = prc.get("if") or ""
+        assert "allowed-pr-authors-json" not in cond
+        assert (
+            prc.get("with", {}).get("shared-allowed-pr-authors-json")
+            == "${{ needs.run-aw-prelude.outputs.allowed-pr-authors-json }}"
+        )
+        assert "authz-ok" in (
+            _load_yaml(WRAPPER_PATH)["jobs"]["decide"].get("outputs") or {}
+        )
 
 
 class TestPrRiskClassifierResolveFixtures:
@@ -184,6 +229,8 @@ class TestPrRiskClassifierResolveFixtures:
         assert resolved["inputs"]["trigger-labels"] == "nightshift:risk-low"
         assert resolved["inputs"]["max-risk-for-label"] == "low"
         assert resolved["inputs"]["mode"] == "apply-label"
+        assert "authors-json" in resolved["inputs"]
+        assert "forks-json" in resolved["inputs"]
 
         text = resolved["additional_instructions"]
         assert "PRC_CONSUMER_FRAGMENT_MARKER" in text
@@ -197,6 +244,15 @@ class TestPrRiskClassifierResolveFixtures:
             "trigger-labels": ["nightshift:risk-low"],
             "mode": "apply-label",
             "max-risk-for-label": "low",
+            "authors": {
+                "mode": "allow-list",
+                "allow-list": [],
+                "author-associations": [],
+            },
+            "forks": {
+                "mode": "disabled",
+                "author-associations": [],
+            },
         }
 
         layers = resolved["instruction_layers"]
