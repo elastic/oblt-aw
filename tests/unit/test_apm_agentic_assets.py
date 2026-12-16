@@ -1163,6 +1163,9 @@ class TestPrRiskClassifierPolicy:
         assert policy["mode"] == "comment-only"
         assert policy["max-risk-for-label"] == "low"
         assert policy["trigger-labels"] == []
+        assert policy["authors"]["mode"] == "allow-list"
+        assert policy["authors"]["allow-list"] == []
+        assert policy["forks"]["mode"] == "disabled"
 
     def test_resolve_policy_from_apm(self, repo: pathlib.Path) -> None:
         (repo / "apm.yml").write_text(
@@ -1178,6 +1181,10 @@ x-oblt-aw:
           max-risk-for-label: medium
           trigger-labels:
             - nightshift:risk-low
+          authors:
+            mode: allow-list
+            allow-list:
+              - rockdaboot
 """,
             encoding="utf-8",
         )
@@ -1185,11 +1192,13 @@ x-oblt-aw:
         assert policy["mode"] == "apply-label"
         assert policy["max-risk-for-label"] == "medium"
         assert policy["trigger-labels"] == ["nightshift:risk-low"]
+        assert policy["authors"]["allow-list"] == ["rockdaboot"]
         text = aaa.format_pr_risk_classifier_policy_instructions(policy)
         assert "Effective Pr-Risk-Classifier Policy" in text
         assert "**mode**: `apply-label`" in text
         assert "**max-risk-for-label**: `medium`" in text
         assert "`nightshift:risk-low`" in text
+        assert "`rockdaboot`" in text
         assert aaa.classification_labels_for_pr_risk_policy(policy) == (
             "nightshift:risk-low"
         )
@@ -1203,6 +1212,22 @@ x-oblt-aw:
         )
         assert aaa.classification_labels_for_pr_risk_policy(policy) == ""
 
+    def test_normalize_forks_author_association(self) -> None:
+        policy = aaa.normalize_pr_risk_classifier_policy(
+            {
+                "forks": {
+                    "mode": "author-association",
+                    "author-associations": ["MEMBER", "OWNER"],
+                }
+            }
+        )
+        assert policy["forks"]["mode"] == "author-association"
+        assert policy["forks"]["author-associations"] == ["MEMBER", "OWNER"]
+        text = aaa.format_pr_risk_classifier_policy_instructions(policy)
+        assert "**forks.mode**: `author-association`" in text
+        assert "`MEMBER`" in text
+        assert "`OWNER`" in text
+
     def test_normalize_rejects_invalid_mode_and_ceiling(self) -> None:
         with pytest.raises(ValueError, match="mode must be one of"):
             aaa.normalize_pr_risk_classifier_policy({"mode": "shadow"})
@@ -1210,6 +1235,8 @@ x-oblt-aw:
             aaa.normalize_pr_risk_classifier_policy({"max-risk-for-label": "critical"})
         with pytest.raises(ValueError, match="unknown keys"):
             aaa.normalize_pr_risk_classifier_policy({"labels": ["x"]})
+        with pytest.raises(ValueError, match="forks.mode must be"):
+            aaa.normalize_pr_risk_classifier_policy({"forks": {"mode": "allow-all"}})
 
     def test_normalize_rejects_commas_in_trigger_labels(self) -> None:
         with pytest.raises(ValueError, match="must not contain commas"):

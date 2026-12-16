@@ -19,10 +19,12 @@ PR Risk Classifier does **not** approve or merge. Automerge is a separate enable
 
 ```mermaid
 flowchart TD
-  A[Enable obs:pr-risk-classifier on Control Plane dashboard] --> B[Allow-listed author opens or updates a PR]
+  A[Enable obs:pr-risk-classifier on Control Plane dashboard] --> B[Author opens or updates a PR]
   B --> C{Prelude allows pr-risk-classifier?}
   C -->|no| Z[Skip]
-  C -->|yes| D{Risk-level Markdown on PR base?}
+  C -->|yes| AA{Author and fork policy ok?}
+  AA -->|no| Z
+  AA -->|yes| D{Risk-level Markdown on PR base?}
   D -->|no| E[Skip model; comment risk high; no label]
   D -->|yes| F[Agent classifies against your definitions]
   F --> G[Verdict comment on the PR]
@@ -54,10 +56,11 @@ PR Risk Classifier runs when **all** of these are true:
 | Condition | Detail |
 |-----------|--------|
 | Event | `pull_request` with action `opened`, `synchronize`, or `reopened` |
-| Author | PR author login is in [`config/obs/allowed_pr_authors.json`](https://github.com/elastic/oblt-aw/blob/main/config/obs/allowed_pr_authors.json) (for example `dependabot[bot]`, `renovate[bot]`, Elastic Renovate / Vault bots, `github-actions[bot]`, `mergify[bot]`) |
 | Gate | Control Plane dashboard has `obs:pr-risk-classifier` enabled (`enabled-workflows` includes that id) |
+| Author | Control-plane bots in [`allowed_pr_authors.json`](https://github.com/elastic/oblt-aw/blob/main/config/obs/allowed_pr_authors.json) always pass. Consumer `policy.authors.allow-list` appends human (or other) logins. `author-association` mode is also supported |
+| Fork | Default `policy.forks.mode: disabled` (same-repo only). Optional `author-association` for forks |
 
-Authors outside that list are not routed today. Same-repo E2E fixture branches for other workflows (for example ESTC, PR Actions Detective, Dependency Review fixtures) skip this route by design.
+Author and fork checks run in the wrapper `decide` job (quiet soft-skip when they fail). Same-repo E2E fixture branches for other workflows (for example ESTC, PR Actions Detective, Dependency Review fixtures) skip this route by design.
 
 Client chain: `trigger-obs-aw-pull-request.yml` → `obs-aw-event-pull-request.yml` → `obs-aw-pr-risk-classifier.yml`.
 
@@ -113,8 +116,10 @@ Under `x-oblt-aw.<org>.workflows.pr-risk-classifier` on the PR **base**:
 | `trigger-labels` | `[]` | Allowlisted Automerge trigger labels this workflow may apply. Non-empty lists are also stripped before each classify run |
 | `mode` | `comment-only` | `comment-only` never labels; `apply-label` may label when eligible |
 | `max-risk-for-label` | `low` | Highest verdict (`low` / `medium` / `high`) that may receive a label |
+| `authors` | `allow-list` with no extras | Control-plane bots always pass; `allow-list` appends logins; `author-association` allows matching associations |
+| `forks` | `disabled` | Same-repo only. Set `mode: author-association` and list associations (for example `MEMBER`) to allow forks |
 
-Invalid values fail asset resolve (fail closed). Put labels, mode, and max-risk in YAML only — not in Markdown. Prefer classifier-only label names when you share Automerge with other publishers.
+Invalid values fail asset resolve (fail closed). Put labels, mode, max-risk, authors, and forks in YAML only — not in Markdown. Prefer classifier-only label names when you share Automerge with other publishers.
 
 ### Risk-level meanings (Markdown)
 
@@ -138,6 +143,17 @@ x-oblt-aw:
           max-risk-for-label: low
           # Leave trigger-labels empty (or omit) for a comments-only pilot.
           # When switching to apply-label, list dedicated classifier labels only.
+          authors:
+            mode: allow-list
+            allow-list:
+              - your-github-login
+          forks:
+            mode: disabled
+            # Or allow member forks:
+            # mode: author-association
+            # author-associations:
+            #   - MEMBER
+            #   - OWNER
 ```
 
 Example fragment content (meanings only):

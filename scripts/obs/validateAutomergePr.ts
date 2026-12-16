@@ -573,7 +573,9 @@ module.exports.run = async function run({
           prNumber,
           buildVerifyGateCommentBody(gateComment.reason, gateComment.nextStep)
         );
-      } else if (result.ok) {
+      } else {
+        // Validation passed, or a quiet soft-skip (missing trigger label): drop
+        // any prior verify-gate comment so unlabeled PRs stay silent.
         await removeVerifyGateCommentIfPresent(github, owner, repo, prNumber);
       }
     } catch (err) {
@@ -699,16 +701,14 @@ module.exports.run = async function run({
 
   const labelNames = (pr.labels || []).map((l) => l.name);
   if (!hasTriggerLabel(effectivePolicy, labelNames)) {
+    // Quiet soft-skip: no PR comment. Most PRs never opt into Automerge; posting
+    // on every unlabeled PR is noise. Logs still record the skip reason.
     core.info(
       `PR #${prNumber}: missing trigger label (need one of: ${effectivePolicy.triggerLabels.join(', ')})`
     );
     return settle(
       { ...failResult, skipReason: 'missing_trigger_label', ...membershipMeta },
-      {
-        reason: `Automerge skipped this pull request because it is missing a trigger label (need one of: ${effectivePolicy.triggerLabels.map((n) => `\`${n}\``).join(', ')}).`,
-        nextStep:
-          'Add an allowed trigger label applied by an allowed label actor (default: Vault only; extend `label-actors.allow` on the PR base), or merge the pull request manually.',
-      }
+      null
     );
   }
 

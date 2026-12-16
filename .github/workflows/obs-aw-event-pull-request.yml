@@ -108,6 +108,8 @@ jobs:
       shared-proceed: ${{ fromJSON(needs.run-aw-prelude.outputs.proceed-by-workflow)['obs-aw-dependency-review.yml'] }}
       shared-token-policy: ${{ needs.run-aw-prelude.outputs.token-policy }}
 
+  # Author / fork gates live in obs-aw-pr-risk-classifier decide (apm.yml policy
+  # authors allow-list appended to control-plane allowed_pr_authors.json).
   pr-risk-classifier:
     needs: run-aw-prelude
     if: >-
@@ -130,8 +132,7 @@ jobs:
       ) &&
       fromJSON(needs.run-aw-prelude.outputs.proceed-by-workflow)['obs-aw-pr-risk-classifier.yml'] == 'true' &&
       github.event_name == 'pull_request' &&
-      contains(fromJSON('["opened","synchronize","reopened"]'), github.event.action) &&
-      contains(fromJSON(needs.run-aw-prelude.outputs.allowed-pr-authors-json), github.event.pull_request.user.login)
+      contains(fromJSON('["opened","synchronize","reopened"]'), github.event.action)
     permissions:
       actions: read
       contents: read
@@ -144,3 +145,4 @@ jobs:
       shared-org-key: obs
       shared-proceed: ${{ fromJSON(needs.run-aw-prelude.outputs.proceed-by-workflow)['obs-aw-pr-risk-classifier.yml'] }}
       shared-token-policy: ${{ needs.run-aw-prelude.outputs.token-policy }}
+      shared-allowed-pr-authors-json: ${{ needs.run-aw-prelude.outputs.allowed-pr-authors-json }}

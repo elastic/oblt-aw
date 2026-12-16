@@ -1615,6 +1615,8 @@ PR_RISK_CLASSIFIER_MODES = ("comment-only", "apply-label")
 DEFAULT_PR_RISK_CLASSIFIER_MODE = "comment-only"
 _PR_RISK_CLASSIFIER_POLICY_KNOWN_KEYS = frozenset(
     {
+        "authors",
+        "forks",
         "max-risk-for-label",
         "mode",
         "trigger-labels",
@@ -1628,6 +1630,94 @@ def default_pr_risk_classifier_policy() -> dict[str, Any]:
         "trigger-labels": [],
         "mode": DEFAULT_PR_RISK_CLASSIFIER_MODE,
         "max-risk-for-label": DEFAULT_MAX_RISK_FOR_LABEL,
+        "authors": {
+            "mode": "allow-list",
+            "allow-list": [],
+            "author-associations": [],
+        },
+        "forks": {
+            "mode": "disabled",
+            "author-associations": [],
+        },
+    }
+
+
+def _normalize_pr_risk_authors_policy(raw: Any, *, present: bool) -> dict[str, Any]:
+    """Normalize authors sub-policy (fail closed on invalid shapes)."""
+    defaults = default_pr_risk_classifier_policy()["authors"]
+    if not present:
+        return {
+            "mode": defaults["mode"],
+            "allow-list": list(defaults["allow-list"]),
+            "author-associations": list(defaults["author-associations"]),
+        }
+    if not isinstance(raw, dict):
+        raise TypeError("workflows.pr-risk-classifier.policy.authors must be a mapping")
+    unknown = sorted(set(raw) - {"allow-list", "author-associations", "mode"})
+    if unknown:
+        raise ValueError(
+            "workflows.pr-risk-classifier.policy.authors has unknown keys: "
+            + ", ".join(unknown)
+        )
+    mode = defaults["mode"]
+    if "mode" in raw:
+        mode_raw = raw["mode"]
+        if mode_raw not in ("allow-list", "author-association"):
+            raise ValueError(
+                "workflows.pr-risk-classifier.policy.authors.mode must be "
+                f"allow-list or author-association; got {mode_raw!r}"
+            )
+        mode = mode_raw
+    allow_list = (
+        _as_string_list(raw.get("allow-list"))
+        if "allow-list" in raw
+        else list(defaults["allow-list"])
+    )
+    associations = (
+        _as_string_list(raw.get("author-associations"))
+        if "author-associations" in raw
+        else list(defaults["author-associations"])
+    )
+    return {
+        "mode": mode,
+        "allow-list": allow_list,
+        "author-associations": associations,
+    }
+
+
+def _normalize_pr_risk_forks_policy(raw: Any, *, present: bool) -> dict[str, Any]:
+    """Normalize forks sub-policy (fail closed on invalid shapes)."""
+    defaults = default_pr_risk_classifier_policy()["forks"]
+    if not present:
+        return {
+            "mode": defaults["mode"],
+            "author-associations": list(defaults["author-associations"]),
+        }
+    if not isinstance(raw, dict):
+        raise TypeError("workflows.pr-risk-classifier.policy.forks must be a mapping")
+    unknown = sorted(set(raw) - {"author-associations", "mode"})
+    if unknown:
+        raise ValueError(
+            "workflows.pr-risk-classifier.policy.forks has unknown keys: "
+            + ", ".join(unknown)
+        )
+    mode = defaults["mode"]
+    if "mode" in raw:
+        mode_raw = raw["mode"]
+        if mode_raw not in ("disabled", "author-association"):
+            raise ValueError(
+                "workflows.pr-risk-classifier.policy.forks.mode must be "
+                f"disabled or author-association; got {mode_raw!r}"
+            )
+        mode = mode_raw
+    associations = (
+        _as_string_list(raw.get("author-associations"))
+        if "author-associations" in raw
+        else list(defaults["author-associations"])
+    )
+    return {
+        "mode": mode,
+        "author-associations": associations,
     }
 
 
@@ -1644,7 +1734,8 @@ def normalize_pr_risk_classifier_policy(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise TypeError(
             "workflows.pr-risk-classifier.policy must be a mapping with "
-            "optional trigger-labels, mode, and max-risk-for-label"
+            "optional trigger-labels, mode, max-risk-for-label, authors, "
+            "and forks"
         )
     unknown = sorted(set(raw) - _PR_RISK_CLASSIFIER_POLICY_KNOWN_KEYS)
     if unknown:
@@ -1705,10 +1796,17 @@ def normalize_pr_risk_classifier_policy(raw: Any) -> dict[str, Any]:
     else:
         ceiling = defaults["max-risk-for-label"]
 
+    authors = _normalize_pr_risk_authors_policy(
+        raw.get("authors"), present="authors" in raw
+    )
+    forks = _normalize_pr_risk_forks_policy(raw.get("forks"), present="forks" in raw)
+
     return {
         "trigger-labels": trigger_labels,
         "mode": mode,
         "max-risk-for-label": ceiling,
+        "authors": authors,
+        "forks": forks,
     }
 
 
@@ -1836,6 +1934,33 @@ def format_pr_risk_classifier_policy_instructions(policy: dict[str, Any]) -> str
         labels_text = "(none — labeling disabled)"
     allowed = ", ".join(f"`{name}`" for name in PR_RISK_LEVELS)
     modes = ", ".join(f"`{name}`" for name in PR_RISK_CLASSIFIER_MODES)
+    authors_raw = policy.get("authors")
+    authors: dict[str, Any] = authors_raw if isinstance(authors_raw, dict) else {}
+    authors_mode = authors.get("mode") or "allow-list"
+    allow_list = authors.get("allow-list") or []
+    if isinstance(allow_list, list) and allow_list:
+        authors_extras = ", ".join(
+            f"`{name}`" for name in allow_list if isinstance(name, str)
+        )
+    else:
+        authors_extras = "(none — control-plane bots only)"
+    associations = authors.get("author-associations") or []
+    if isinstance(associations, list) and associations:
+        authors_assoc = ", ".join(
+            f"`{name}`" for name in associations if isinstance(name, str)
+        )
+    else:
+        authors_assoc = "(none)"
+    forks_raw = policy.get("forks")
+    forks: dict[str, Any] = forks_raw if isinstance(forks_raw, dict) else {}
+    forks_mode = forks.get("mode") or "disabled"
+    forks_associations = forks.get("author-associations") or []
+    if isinstance(forks_associations, list) and forks_associations:
+        forks_assoc = ", ".join(
+            f"`{name}`" for name in forks_associations if isinstance(name, str)
+        )
+    else:
+        forks_assoc = "(none)"
 
     return "\n".join(
         [
@@ -1849,6 +1974,11 @@ def format_pr_risk_classifier_policy_instructions(policy: dict[str, Any]) -> str
             f"- **mode**: `{mode}` (APM; allowed: {modes})",
             f"- **max-risk-for-label**: `{ceiling}` (default `{DEFAULT_MAX_RISK_FOR_LABEL}` when unset)",
             f"- **trigger-labels allowlist**: {labels_text}",
+            f"- **authors.mode**: `{authors_mode}` (control-plane bots always allowed; allow-list appends extras)",
+            f"- **authors.allow-list extras**: {authors_extras}",
+            f"- **authors.author-associations**: {authors_assoc}",
+            f"- **forks.mode**: `{forks_mode}` (default `disabled` = same-repo only)",
+            f"- **forks.author-associations**: {forks_assoc}",
             f"- **Closed risk enum**: {allowed} (unknown → `high`)",
             "",
             "Set `label_eligible: true` only when **all** of these hold:",

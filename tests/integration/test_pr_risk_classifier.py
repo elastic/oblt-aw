@@ -147,6 +147,7 @@ class TestPrRiskClassifierWrapperLockWiring:
             _workflow_on_block(wrapper).get("workflow_call", {}).get("inputs") or {}
         )
         assert set(inputs) == {
+            "shared-allowed-pr-authors-json",
             "shared-org-key",
             "shared-proceed",
             "shared-token-policy",
@@ -159,6 +160,16 @@ class TestPrRiskClassifierWrapperLockWiring:
         control_plane = with_block.get("control-plane-workflows") or ""
         assert "obs-aw-pr-risk-classifier.yml" in control_plane
         assert "pr-risk-classifier" in event["jobs"]
+        prc = event["jobs"]["pr-risk-classifier"]
+        cond = prc.get("if") or ""
+        assert "allowed-pr-authors-json" not in cond
+        assert (
+            prc.get("with", {}).get("shared-allowed-pr-authors-json")
+            == "${{ needs.run-aw-prelude.outputs.allowed-pr-authors-json }}"
+        )
+        assert "authz-ok" in (
+            _load_yaml(WRAPPER_PATH)["jobs"]["decide"].get("outputs") or {}
+        )
 
 
 class TestPrRiskClassifierResolveFixtures:
@@ -184,6 +195,8 @@ class TestPrRiskClassifierResolveFixtures:
         assert resolved["inputs"]["trigger-labels"] == "nightshift:risk-low"
         assert resolved["inputs"]["max-risk-for-label"] == "low"
         assert resolved["inputs"]["mode"] == "apply-label"
+        assert "authors-json" in resolved["inputs"]
+        assert "forks-json" in resolved["inputs"]
 
         text = resolved["additional_instructions"]
         assert "PRC_CONSUMER_FRAGMENT_MARKER" in text
@@ -197,6 +210,15 @@ class TestPrRiskClassifierResolveFixtures:
             "trigger-labels": ["nightshift:risk-low"],
             "mode": "apply-label",
             "max-risk-for-label": "low",
+            "authors": {
+                "mode": "allow-list",
+                "allow-list": [],
+                "author-associations": [],
+            },
+            "forks": {
+                "mode": "disabled",
+                "author-associations": [],
+            },
         }
 
         layers = resolved["instruction_layers"]

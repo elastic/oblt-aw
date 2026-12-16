@@ -147,7 +147,7 @@
               "$ref": "#/$defs/prRiskClassifierPolicy"
             }
           ],
-          "description": "Workflow-specific consumer policy. Under workflows.automerge use automergePolicy (trigger labels, label actors, authors, forks; oblt-aw/ai/merge-ready is always an effective trigger label). Under workflows.dependency-review use dependencyReviewPolicy (max-merge-ready-risk, require-ready-for-review). Under workflows.pr-risk-classifier use prRiskClassifierPolicy (trigger-labels, mode, max-risk-for-label). Ignored for other workflow ids. anyOf (not oneOf): automergePolicy and prRiskClassifierPolicy both allow trigger-labels-only / empty objects, so oneOf would reject those valid shapes."
+          "description": "Workflow-specific consumer policy. Under workflows.automerge use automergePolicy (trigger labels, label actors, authors, forks; oblt-aw/ai/merge-ready is always an effective trigger label). Under workflows.dependency-review use dependencyReviewPolicy (max-merge-ready-risk, require-ready-for-review). Under workflows.pr-risk-classifier use prRiskClassifierPolicy (trigger-labels, mode, max-risk-for-label, authors, forks). Ignored for other workflow ids. anyOf (not oneOf): automergePolicy and prRiskClassifierPolicy both allow trigger-labels-only / empty objects, so oneOf would reject those valid shapes."
         },
         "inner-workflows": {
           "type": "object",
@@ -475,7 +475,7 @@
     "prRiskClassifierPolicy": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Optional pr-risk-classifier gates under workflows.pr-risk-classifier.policy. When the policy block is omitted, mode defaults to comment-only, max-risk-for-label defaults to low, and trigger-labels defaults to []. Risk-level meanings stay in Markdown instructions only.",
+      "description": "Optional pr-risk-classifier gates under workflows.pr-risk-classifier.policy. When the policy block is omitted, mode defaults to comment-only, max-risk-for-label defaults to low, trigger-labels defaults to [], authors default to allow-list with no consumer extras (control-plane bots from allowed_pr_authors.json always pass), and forks default to disabled. Risk-level meanings stay in Markdown instructions only.",
       "properties": {
         "trigger-labels": {
           "type": "array",
@@ -494,6 +494,54 @@
           "type": "string",
           "enum": ["low", "medium", "high"],
           "description": "Highest verdict risk that may receive a trigger label. Default low when unset."
+        },
+        "authors": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Who may receive classification. Control-plane bots in allowed_pr_authors.json always pass; allow-list appends consumer logins.",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": ["allow-list", "author-association"],
+              "description": "allow-list: control-plane bots plus repo allow-list. author-association: control-plane bots or matching association."
+            },
+            "allow-list": {
+              "type": "array",
+              "description": "Extra author logins when mode is allow-list (control-plane bots are always allowed).",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "author-associations": {
+              "type": "array",
+              "description": "GitHub author_association values when mode is author-association.",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "forks": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Fork eligibility. Default disabled (same-repo only).",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": ["disabled", "author-association"],
+              "description": "disabled: same-repo only. author-association: allow forks when author_association is listed."
+            },
+            "author-associations": {
+              "type": "array",
+              "description": "GitHub author_association values when mode is author-association.",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
         }
       }
     }

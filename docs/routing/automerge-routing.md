@@ -32,7 +32,7 @@ Both workflows require prelude to allow registry id `obs:automerge` (see `docs/w
 
 - `github.event.action` is one of `opened`, `synchronize`, `reopened`, `labeled`
 - Ingress stays wide (prelude + action + E2E skips only). Author, fork, and trigger-label gates run in verify against consumer `apm.yml` policy
-- Verify fail-closes on that policy (defaults = bot allow-list + merge-ready + same-repo) and reads `apm.yml` from the PR base SHA
+- Verify fail-closes on that policy (defaults = bot allow-list + merge-ready + same-repo) and reads `apm.yml` from the PR base SHA. Missing a trigger label is a quiet soft-skip (no verify-gate PR comment); other skip reasons still post the comment
 
 ### `schedule` / `workflow_dispatch` (deferred / trusted completion)
 
