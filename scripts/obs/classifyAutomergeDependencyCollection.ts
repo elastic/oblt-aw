@@ -30,27 +30,26 @@ const AUTOMERGE_SERVICES_GUIDE_URL =
 const OPT_IN_OPT_OUT_GUIDE_URL =
   'https://codex.elastic.dev/r/oblt-aw/user-guide/opt-in-opt-out';
 
+/** @typedef {object} ContentDenyRule
+ * @property {string} id
+ * @property {{ 'action-ref'?: string[] }} match
+ * @property {string} reason
+ * @property {string} [until] Documentary only; the gate does not auto-expire rules.
+ */
+
 /** @typedef {object} DependencyCollection
  * @property {string} id
  * @property {string} [description]
  * @property {string[]} file-glob
  * @property {boolean} [suspended] Fleet-wide suspend; blocks even when dashboard-enabled.
  * @property {string} [suspend-reason] Operator-facing reason for a fleet suspend.
- */
-
-/** @typedef {object} ContentDenyRule
- * @property {string} id
- * @property {string[]} collections
- * @property {{ 'action-ref'?: string[] }} match
- * @property {string} reason
- * @property {string} [until] Documentary only; the gate does not auto-expire rules.
+ * @property {ContentDenyRule[]} [content-deny-rules] Per-collection content deny overlay.
  */
 
 /** @typedef {object} CollectionsConfig
  * @property {number} version
  * @property {string} policy
  * @property {DependencyCollection[]} collections
- * @property {ContentDenyRule[]} [content-deny-rules]
  */
 
 /** @typedef {object} ClassificationOutcomeAllowed
@@ -125,9 +124,16 @@ function validateCollectionsConfig(raw) {
   if (!Array.isArray(config.collections) || config.collections.length === 0) {
     throw new Error('collections config.collections must be a non-empty array');
   }
+  if (config['content-deny-rules'] !== undefined) {
+    throw new Error(
+      'top-level content-deny-rules is not supported; put content-deny-rules on each collection'
+    );
+  }
 
   /** @type {Set<string>} */
   const collectionIds = new Set();
+  /** @type {Set<string>} */
+  const ruleIds = new Set();
   for (const entry of config.collections) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
       throw new Error('each collection entry must be an object');
@@ -177,74 +183,73 @@ function validateCollectionsConfig(raw) {
         `collection '${collection.id}' suspended requires suspend-reason`
       );
     }
-  }
-
-  if (config['content-deny-rules'] !== undefined) {
-    if (!Array.isArray(config['content-deny-rules'])) {
-      throw new Error('content-deny-rules must be an array when set');
-    }
-    /** @type {Set<string>} */
-    const ruleIds = new Set();
-    for (const entry of config['content-deny-rules']) {
-      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-        throw new Error('each content-deny-rules entry must be an object');
-      }
-      /** @type {Record<string, unknown>} */
-      const rule = /** @type {Record<string, unknown>} */ (entry);
-      if (typeof rule.id !== 'string' || !rule.id.trim()) {
-        throw new Error('content-deny rule id must be a non-empty string');
-      }
-      if (ruleIds.has(rule.id)) {
-        throw new Error(`duplicate content-deny rule id '${rule.id}'`);
-      }
-      ruleIds.add(rule.id);
-      if (!Array.isArray(rule.collections) || rule.collections.length === 0) {
+    if (collection['content-deny-rules'] !== undefined) {
+      if (!Array.isArray(collection['content-deny-rules'])) {
         throw new Error(
-          `content-deny rule '${rule.id}' collections must be a non-empty array`
+          `collection '${collection.id}' content-deny-rules must be an array when set`
         );
       }
-      for (const collectionId of rule.collections) {
-        if (typeof collectionId !== 'string' || !collectionId.trim()) {
+      for (const ruleEntry of collection['content-deny-rules']) {
+        if (
+          !ruleEntry ||
+          typeof ruleEntry !== 'object' ||
+          Array.isArray(ruleEntry)
+        ) {
           throw new Error(
-            `content-deny rule '${rule.id}' collections entries must be non-empty strings`
+            `collection '${collection.id}' content-deny-rules entries must be objects`
           );
         }
-        if (!collectionIds.has(collectionId)) {
+        /** @type {Record<string, unknown>} */
+        const rule = /** @type {Record<string, unknown>} */ (ruleEntry);
+        if (typeof rule.id !== 'string' || !rule.id.trim()) {
           throw new Error(
-            `content-deny rule '${rule.id}' references unknown collection '${collectionId}'`
+            `collection '${collection.id}' content-deny rule id must be a non-empty string`
           );
         }
-      }
-      if (!rule.match || typeof rule.match !== 'object' || Array.isArray(rule.match)) {
-        throw new Error(
-          `content-deny rule '${rule.id}' match must be an object`
-        );
-      }
-      /** @type {Record<string, unknown>} */
-      const match = /** @type {Record<string, unknown>} */ (rule.match);
-      const actionRef = match['action-ref'];
-      if (!Array.isArray(actionRef) || actionRef.length === 0) {
-        throw new Error(
-          `content-deny rule '${rule.id}' match.action-ref must be a non-empty array`
-        );
-      }
-      if (!actionRef.every((p) => typeof p === 'string' && p.trim())) {
-        throw new Error(
-          `content-deny rule '${rule.id}' match.action-ref entries must be non-empty strings`
-        );
-      }
-      if (typeof rule.reason !== 'string' || !rule.reason.trim()) {
-        throw new Error(
-          `content-deny rule '${rule.id}' reason must be a non-empty string`
-        );
-      }
-      if (
-        rule.until !== undefined &&
-        (typeof rule.until !== 'string' || !rule.until.trim())
-      ) {
-        throw new Error(
-          `content-deny rule '${rule.id}' until must be a non-empty string when set`
-        );
+        if (ruleIds.has(rule.id)) {
+          throw new Error(`duplicate content-deny rule id '${rule.id}'`);
+        }
+        ruleIds.add(rule.id);
+        if (rule.collections !== undefined) {
+          throw new Error(
+            `content-deny rule '${rule.id}' must not set collections; scope is the parent collection '${collection.id}'`
+          );
+        }
+        if (
+          !rule.match ||
+          typeof rule.match !== 'object' ||
+          Array.isArray(rule.match)
+        ) {
+          throw new Error(
+            `content-deny rule '${rule.id}' match must be an object`
+          );
+        }
+        /** @type {Record<string, unknown>} */
+        const match = /** @type {Record<string, unknown>} */ (rule.match);
+        const actionRef = match['action-ref'];
+        if (!Array.isArray(actionRef) || actionRef.length === 0) {
+          throw new Error(
+            `content-deny rule '${rule.id}' match.action-ref must be a non-empty array`
+          );
+        }
+        if (!actionRef.every((p) => typeof p === 'string' && p.trim())) {
+          throw new Error(
+            `content-deny rule '${rule.id}' match.action-ref entries must be non-empty strings`
+          );
+        }
+        if (typeof rule.reason !== 'string' || !rule.reason.trim()) {
+          throw new Error(
+            `content-deny rule '${rule.id}' reason must be a non-empty string`
+          );
+        }
+        if (
+          rule.until !== undefined &&
+          (typeof rule.until !== 'string' || !rule.until.trim())
+        ) {
+          throw new Error(
+            `content-deny rule '${rule.id}' until must be a non-empty string when set`
+          );
+        }
       }
     }
   }

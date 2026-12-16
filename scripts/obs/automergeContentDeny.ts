@@ -16,13 +16,12 @@
 /**
  * Fleet content-deny evaluation for Automerge dependency collections.
  * Scans PR file patches for ``uses:`` action refs and matches them against
- * glob patterns from ``content-deny-rules`` in the collections catalogue.
+ * glob patterns from per-collection ``content-deny-rules``.
  */
 const { pathMatchesAnyGlob } = require('./lib/matchPathGlob.ts');
 
 /** @typedef {object} ContentDenyRule
  * @property {string} id
- * @property {string[]} collections
  * @property {{ 'action-ref'?: string[] }} match
  * @property {string} reason
  * @property {string} [until] Documentary expiry hint; not enforced by the gate.
@@ -103,32 +102,14 @@ function extractActionRefsFromPatch(patch) {
 }
 
 /**
- * Rules that apply to the given collection id.
- * @param {ContentDenyRule[]} rules
- * @param {string} collectionId
- * @returns {ContentDenyRule[]}
- */
-function rulesForCollection(rules, collectionId) {
-  if (!Array.isArray(rules) || !collectionId) {
-    return [];
-  }
-  return rules.filter(
-    (rule) =>
-      Array.isArray(rule.collections) &&
-      rule.collections.includes(collectionId)
-  );
-}
-
-/**
- * Evaluate content deny rules against PR file patches.
+ * Evaluate content deny rules for one matched collection against PR patches.
  * Fail closed when a rule applies and a changed file has no usable patch.
  * @param {PullRequestFileForContent[]} files
- * @param {ContentDenyRule[]} rules
- * @param {string} collectionId
+ * @param {ContentDenyRule[]} rules Rules already scoped to the matched collection.
  * @returns {ContentDenyResult}
  */
-function evaluateContentDeny(files, rules, collectionId) {
-  const applicable = rulesForCollection(rules, collectionId);
+function evaluateContentDeny(files, rules) {
+  const applicable = Array.isArray(rules) ? rules : [];
   if (applicable.length === 0) {
     return { status: 'clear' };
   }
@@ -186,6 +167,5 @@ function evaluateContentDeny(files, rules, collectionId) {
 
 module.exports = {
   extractActionRefsFromPatch,
-  rulesForCollection,
   evaluateContentDeny,
 };

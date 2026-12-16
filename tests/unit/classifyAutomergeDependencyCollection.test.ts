@@ -1403,11 +1403,13 @@ test('validateCollectionsConfig fails closed on invalid overlay', () => {
     () =>
       validateCollectionsConfig({
         ...base,
-        collections: base.collections.map((c) =>
-          c.id === 'terraform'
-            ? { ...c, suspended: true }
-            : c
-        ),
+        collections: base.collections.map((c) => {
+          if (c.id !== 'terraform') {
+            return c;
+          }
+          const { 'suspend-reason': _omit, ...rest } = c;
+          return { ...rest, suspended: true };
+        }),
       }),
     /suspend-reason/
   );
@@ -1418,56 +1420,71 @@ test('validateCollectionsConfig fails closed on invalid overlay', () => {
         ...base,
         'content-deny-rules': [
           {
-            id: 'bad',
-            collections: ['not-a-real-collection'],
+            id: 'legacy-top-level',
             match: { 'action-ref': ['hashicorp/*'] },
             reason: 'x',
           },
         ],
       }),
-    /unknown collection/
+    /top-level content-deny-rules/
   );
 
   assert.throws(
     () =>
       validateCollectionsConfig({
         ...base,
-        'content-deny-rules': [
-          {
-            id: 'bad-match',
-            collections: ['github-actions'],
-            match: {},
-            reason: 'x',
-          },
-        ],
+        collections: base.collections.map((c) =>
+          c.id === 'github-actions'
+            ? {
+                ...c,
+                'content-deny-rules': [
+                  {
+                    id: 'bad-match',
+                    match: {},
+                    reason: 'x',
+                  },
+                ],
+              }
+            : c
+        ),
       }),
     /action-ref/
   );
 
   const valid = validateCollectionsConfig({
     ...base,
-    collections: base.collections.map((c) =>
-      c.id === 'terraform'
-        ? {
-            ...c,
-            suspended: true,
-            'suspend-reason': 'freeze',
-          }
-        : c
-    ),
-    'content-deny-rules': [
-      {
-        id: 'hcsec-hashicorp',
-        collections: ['github-actions'],
-        match: { 'action-ref': ['hashicorp/*'] },
-        reason: 'advisory',
-        until: '2026-12-31',
-      },
-    ],
+    collections: base.collections.map((c) => {
+      if (c.id === 'terraform') {
+        return {
+          ...c,
+          suspended: true,
+          'suspend-reason': 'freeze',
+        };
+      }
+      if (c.id === 'github-actions') {
+        return {
+          ...c,
+          'content-deny-rules': [
+            {
+              id: 'hcsec-hashicorp',
+              match: { 'action-ref': ['hashicorp/*'] },
+              reason: 'advisory',
+              until: '2026-12-31',
+            },
+          ],
+        };
+      }
+      return c;
+    }),
   });
   assert.equal(
     valid.collections.find((c) => c.id === 'terraform')?.suspended,
     true
   );
-  assert.equal(valid['content-deny-rules']?.length, 1);
+  assert.equal(
+    valid.collections.find((c) => c.id === 'github-actions')?.[
+      'content-deny-rules'
+    ]?.length,
+    1
+  );
 });

@@ -184,9 +184,6 @@ module.exports.run = async function run({
     return deny();
   }
   const collections = config.collections || [];
-  const contentDenyRules = Array.isArray(config['content-deny-rules'])
-    ? config['content-deny-rules']
-    : [];
   const enabledWorkflows = parseEnabledWorkflowsJson(enabledWorkflowsJson);
   // Tip callers pass shared-org-key. Released @v0 paths omit it; the helper
   // defaults blank/omitted keys to obs (same scope as main before multi-org).
@@ -295,11 +292,15 @@ module.exports.run = async function run({
   );
 
   if (outcome.status === 'allowed') {
-    const contentResult = evaluateContentDeny(
-      listedFiles,
-      contentDenyRules,
-      outcome.collectionId
+    const matchedCollection = collections.find(
+      (c) => c && c.id === outcome.collectionId
     );
+    const contentDenyRules = Array.isArray(
+      matchedCollection?.['content-deny-rules']
+    )
+      ? matchedCollection['content-deny-rules']
+      : [];
+    const contentResult = evaluateContentDeny(listedFiles, contentDenyRules);
     if (contentResult.status === 'denied') {
       outcome = {
         status: 'content-denied',

@@ -99,14 +99,21 @@ Use these fields in [`config/obs/automerge-dependency-collections.json`](https:/
 
 While `suspended` is true, Automerge blocks that collection for every consumer even when the dashboard checkbox is on. The gate comment names the fleet suspend and reason (it does not tell people to enable the checkbox).
 
-**Deny a subset inside a collection** — add top-level `content-deny-rules` (optional). Phase 1 matching is `match.action-ref` globs (`*` / `**`, same as collection `file-glob`) against remote `uses:` action refs in the PR diff (for example `hashicorp/*`). Local `./` and `docker://` refs are ignored. Optional `until` is documentary only; remove or empty the rule when the hold ends.
+**Deny a subset inside a collection** — add optional `content-deny-rules` on that collection entry. Phase 1 matching is `match.action-ref` globs (`*` / `**`, same as collection `file-glob`) against remote `uses:` action refs in the PR diff (for example `hashicorp/*`). Local `./` and `docker://` refs are ignored. Optional `until` is documentary only; remove or empty the rule when the hold ends.
 
 ```json
 {
+  "id": "github-actions",
+  "description": "GitHub Actions and composite action version bumps",
+  "file-glob": [
+    ".github/workflows/**",
+    ".github/actions/**",
+    "**/action.yml",
+    "**/action.yaml"
+  ],
   "content-deny-rules": [
     {
       "id": "hcsec-2026-64-hashicorp-actions",
-      "collections": ["github-actions"],
       "match": {
         "action-ref": ["hashicorp/*"]
       },
@@ -123,7 +130,7 @@ Effective allow rule:
 allow = dashboard-enabled ∩ not fleet-suspended ∩ not content-denied
 ```
 
-Invalid overlay config (bad types, unknown collection ids, suspended without `suspend-reason`, empty `action-ref`) fails closed. Omit the overlay fields (or clear them) to restore dashboard-only behavior. Content deny fails closed when a rule applies and GitHub omits a usable patch for a changed file (binary, truncated, or too large).
+Invalid overlay config (bad types, suspended without `suspend-reason`, empty `action-ref`, top-level `content-deny-rules`) fails closed. Omit the overlay fields (or clear them) to restore dashboard-only behavior. Content deny fails closed when a rule applies and GitHub omits a usable patch for a changed file (binary, truncated, or too large).
 
 ## Consumer policy (`apm.yml`) [consumer-policy-apmyml]
 

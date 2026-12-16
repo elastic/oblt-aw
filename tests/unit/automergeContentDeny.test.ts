@@ -24,7 +24,6 @@ const {
 
 const HASHICORP_RULE = {
   id: 'hcsec-2026-64-hashicorp-actions',
-  collections: ['github-actions'],
   match: { 'action-ref': ['hashicorp/*'] },
   reason: 'HCSEC-2026-64 temporary hold',
   until: '2026-12-31',
@@ -57,8 +56,7 @@ test('evaluateContentDeny clears when no rules apply', () => {
         patch: '+    uses: actions/checkout@v4\n',
       },
     ],
-    [HASHICORP_RULE],
-    'python-dependencies'
+    []
   );
   assert.deepEqual(result, { status: 'clear' });
 });
@@ -74,8 +72,7 @@ test('evaluateContentDeny denies matching action-ref glob', () => {
         ].join('\n'),
       },
     ],
-    [HASHICORP_RULE],
-    'github-actions'
+    [HASHICORP_RULE]
   );
   assert.equal(result.status, 'denied');
   assert.equal(result.hit.ruleId, HASHICORP_RULE.id);
@@ -93,8 +90,7 @@ test('evaluateContentDeny misses non-matching action refs', () => {
         ].join('\n'),
       },
     ],
-    [HASHICORP_RULE],
-    'github-actions'
+    [HASHICORP_RULE]
   );
   assert.deepEqual(result, { status: 'clear' });
 });
@@ -102,8 +98,7 @@ test('evaluateContentDeny misses non-matching action refs', () => {
 test('evaluateContentDeny fails closed when patch is missing', () => {
   const result = evaluateContentDeny(
     [{ filename: '.github/workflows/ci.yml', status: 'modified' }],
-    [HASHICORP_RULE],
-    'github-actions'
+    [HASHICORP_RULE]
   );
   assert.equal(result.status, 'unavailable');
   assert.equal(result.filename, '.github/workflows/ci.yml');
@@ -119,8 +114,7 @@ test('evaluateContentDeny skips removed files without patch', () => {
         patch: '+    uses: actions/checkout@v4\n',
       },
     ],
-    [HASHICORP_RULE],
-    'github-actions'
+    [HASHICORP_RULE]
   );
   assert.deepEqual(result, { status: 'clear' });
 });

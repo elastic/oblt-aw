@@ -1,21 +1,6 @@
 {
   "version": 1,
   "policy": "deny-unclassified",
-  "content-deny-rules": [
-    {
-      "id": "hcsec-2026-64-hashicorp-actions",
-      "collections": ["github-actions"],
-      "match": {
-        "action-ref": [
-          "hashicorp/**",
-          "hashicorp/setup-terraform",
-          "hashicorp/vault-action"
-        ]
-      },
-      "reason": "HCSEC-2026-64 temporary hold",
-      "until": "2026-12-31"
-    }
-  ],
   "collections": [
     {
       "id": "all-files",
@@ -49,6 +34,20 @@
         ".github/actions/**",
         "**/action.yml",
         "**/action.yaml"
+      ],
+      "content-deny-rules": [
+        {
+          "id": "hcsec-2026-64-hashicorp-actions",
+          "match": {
+            "action-ref": [
+              "hashicorp/**",
+              "hashicorp/setup-terraform",
+              "hashicorp/vault-action"
+            ]
+          },
+          "reason": "HCSEC-2026-64 temporary hold",
+          "until": "2026-12-31"
+        }
       ]
     },
     {
