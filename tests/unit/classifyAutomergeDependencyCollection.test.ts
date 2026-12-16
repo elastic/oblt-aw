@@ -1304,3 +1304,170 @@ test('buildGateCommentBody explains paths-ineligible', () => {
   assert.match(body, /paths\.allow/);
   assert.match(body, /paths\.deny/);
 });
+
+test('classifyChangedFiles returns suspended when collection is fleet-suspended', () => {
+  const collections = [
+    {
+      id: 'terraform',
+      'file-glob': ['**/*.tf'],
+      suspended: true,
+      'suspend-reason': 'HCSEC hold',
+    },
+  ];
+  const enabled = ['obs:automerge', 'obs:automerge:terraform'];
+  const outcome = classifyChangedFiles(
+    ['main.tf'],
+    collections,
+    enabledAutomergeCollectionIds(enabled)
+  );
+  assert.deepEqual(outcome, {
+    status: 'suspended',
+    collectionId: 'terraform',
+    suspendReason: 'HCSEC hold',
+  });
+});
+
+test('classifyChangedFiles prefers disabled over suspended when dashboard off', () => {
+  const collections = [
+    {
+      id: 'terraform',
+      'file-glob': ['**/*.tf'],
+      suspended: true,
+      'suspend-reason': 'HCSEC hold',
+    },
+  ];
+  const outcome = classifyChangedFiles(
+    ['main.tf'],
+    collections,
+    enabledAutomergeCollectionIds(['obs:automerge'])
+  );
+  assert.deepEqual(outcome, {
+    status: 'disabled',
+    collectionId: 'terraform',
+  });
+});
+
+test('buildGateCommentBody explains fleet suspend without checkbox guidance', () => {
+  const body = buildGateCommentBody(
+    {
+      status: 'suspended',
+      collectionId: 'terraform',
+      suspendReason: 'temporary freeze',
+    },
+    ['main.tf'],
+    ['terraform']
+  );
+  assert.match(body, /fleet-suspended/);
+  assert.match(body, /temporary freeze/);
+  assert.match(body, /Dashboard checkboxes do not override/);
+  assert.doesNotMatch(body, /Opt in or opt out/);
+});
+
+test('buildGateCommentBody explains content-denied', () => {
+  const body = buildGateCommentBody(
+    {
+      status: 'content-denied',
+      collectionId: 'github-actions',
+      ruleId: 'hcsec-hashicorp',
+      reason: 'advisory hold',
+      actionRef: 'hashicorp/setup-terraform',
+    },
+    ['.github/workflows/ci.yml'],
+    ['github-actions']
+  );
+  assert.match(body, /content-deny rule/);
+  assert.match(body, /hcsec-hashicorp/);
+  assert.match(body, /hashicorp\/setup-terraform/);
+  assert.match(body, /advisory hold/);
+  assert.doesNotMatch(body, /Opt in or opt out/);
+});
+
+test('loadCollectionsConfig accepts tip catalogue without overlay fields', () => {
+  const {
+    loadCollectionsConfig,
+  } = require('../../scripts/obs/classifyAutomergeDependencyCollection.ts');
+  const config = loadCollectionsConfig();
+  assert.equal(config.version, 1);
+  assert.ok(Array.isArray(config.collections));
+  assert.ok(config.collections.length > 0);
+});
+
+test('validateCollectionsConfig fails closed on invalid overlay', () => {
+  const {
+    validateCollectionsConfig,
+    loadCollectionsConfig,
+  } = require('../../scripts/obs/classifyAutomergeDependencyCollection.ts');
+  const base = loadCollectionsConfig();
+
+  assert.throws(
+    () =>
+      validateCollectionsConfig({
+        ...base,
+        collections: base.collections.map((c) =>
+          c.id === 'terraform'
+            ? { ...c, suspended: true }
+            : c
+        ),
+      }),
+    /suspend-reason/
+  );
+
+  assert.throws(
+    () =>
+      validateCollectionsConfig({
+        ...base,
+        'content-deny-rules': [
+          {
+            id: 'bad',
+            collections: ['not-a-real-collection'],
+            match: { 'action-ref': ['hashicorp/*'] },
+            reason: 'x',
+          },
+        ],
+      }),
+    /unknown collection/
+  );
+
+  assert.throws(
+    () =>
+      validateCollectionsConfig({
+        ...base,
+        'content-deny-rules': [
+          {
+            id: 'bad-match',
+            collections: ['github-actions'],
+            match: {},
+            reason: 'x',
+          },
+        ],
+      }),
+    /action-ref/
+  );
+
+  const valid = validateCollectionsConfig({
+    ...base,
+    collections: base.collections.map((c) =>
+      c.id === 'terraform'
+        ? {
+            ...c,
+            suspended: true,
+            'suspend-reason': 'freeze',
+          }
+        : c
+    ),
+    'content-deny-rules': [
+      {
+        id: 'hcsec-hashicorp',
+        collections: ['github-actions'],
+        match: { 'action-ref': ['hashicorp/*'] },
+        reason: 'advisory',
+        until: '2026-12-31',
+      },
+    ],
+  });
+  assert.equal(
+    valid.collections.find((c) => c.id === 'terraform')?.suspended,
+    true
+  );
+  assert.equal(valid['content-deny-rules']?.length, 1);
+});

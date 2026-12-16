@@ -248,6 +248,7 @@ jobs:
           token: ${{ github.token }}
           sparse-checkout: |
             config/obs/automerge-dependency-collections.json
+            scripts/obs/automergeContentDeny.ts
             scripts/obs/automergePolicy.ts
             scripts/obs/checkAutomergeDependencyCollection.ts
             scripts/obs/classifyAutomergeDependencyCollection.ts
