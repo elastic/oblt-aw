@@ -3,19 +3,19 @@
   "notes": "Empty SHAs mean uninitialized. First promote on main creates v0.0.0 after embedded E2E. Stay on v0 until the promote train is proven; graduate to v1 with a major bump + template redistribute. Pointer names follow Unified Release semantics: current / next / previous.",
   "pointers": {
     "current": {
-      "semver": "v0.7.1",
-      "sha": "47308daf0e8f58620e06d8a4c3d6f44f62133423",
-      "updated_at": "2026-12-16T20:50:21+00:00"
+      "semver": "v0.7.2",
+      "sha": "8d2d7610cd75c2a00ea77533f6fae8f7abf0c3cd",
+      "updated_at": "2026-12-18T12:44:31+00:00"
     },
     "next": {
-      "semver": "v0.7.1",
-      "sha": "47308daf0e8f58620e06d8a4c3d6f44f62133423",
-      "updated_at": "2026-12-16T20:50:21+00:00"
+      "semver": "v0.7.2",
+      "sha": "8d2d7610cd75c2a00ea77533f6fae8f7abf0c3cd",
+      "updated_at": "2026-12-18T12:44:31+00:00"
     },
     "previous": {
-      "semver": "v0.7.0",
-      "sha": "08b8cd25a5f952eae23f681f3b73d6f5c7836837",
-      "updated_at": "2026-12-16T20:50:21+00:00"
+      "semver": "v0.7.1",
+      "sha": "47308daf0e8f58620e06d8a4c3d6f44f62133423",
+      "updated_at": "2026-12-18T12:44:31+00:00"
     }
   },
   "schema_version": 1,
