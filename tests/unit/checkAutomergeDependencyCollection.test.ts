@@ -193,3 +193,144 @@ test('checkAutomergeDependencyCollection returns validatedHeadSha when allowed',
   assert.equal(result.allowed, true);
   assert.equal(result.validatedHeadSha, head);
 });
+
+const GITHUB_ACTIONS_ENABLED_JSON = JSON.stringify([
+  'obs:automerge',
+  'obs:automerge:github-actions',
+]);
+
+const ALL_FILES_AND_ACTIONS_JSON = JSON.stringify([
+  'obs:automerge',
+  'obs:automerge:all-files',
+  'obs:automerge:github-actions',
+]);
+
+test('run denies github-actions PR when hashicorp action-ref matches', async () => {
+  const head = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  /** @type {any[]} */
+  const created = [];
+  const files = [
+    {
+      filename: '.github/workflows/ci.yml',
+      patch: '+    uses: hashicorp/setup-terraform@v3\n',
+      status: 'modified',
+    },
+  ];
+  const github = makeGithub({ headSha: head, files, changedFiles: 1 });
+  github.rest.issues.createComment = async ({ body }) => {
+    created.push(body);
+    return { data: {} };
+  };
+  const core = makeCore();
+  const result = await run({
+    github,
+    context: { repo: { owner: 'elastic', repo: 'demo' } },
+    prNumber: 10,
+    core,
+    enabledWorkflowsJson: GITHUB_ACTIONS_ENABLED_JSON,
+    orgKey: 'obs',
+    policyJson,
+    expectedHeadSha: head,
+  });
+  assert.equal(result.allowed, false);
+  assert.equal(result.validatedHeadSha, '');
+  assert.equal(result.collectionId, 'github-actions');
+  assert.match(created.join('\n'), /content-deny rule/);
+  assert.match(created.join('\n'), /hashicorp\/setup-terraform/);
+});
+
+test('run allows github-actions PR when action-ref does not match deny rules', async () => {
+  const head = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  const files = [
+    {
+      filename: '.github/workflows/ci.yml',
+      patch: '+    uses: actions/checkout@v4\n',
+      status: 'modified',
+    },
+  ];
+  const github = makeGithub({ headSha: head, files, changedFiles: 1 });
+  const core = makeCore();
+  const result = await run({
+    github,
+    context: { repo: { owner: 'elastic', repo: 'demo' } },
+    prNumber: 11,
+    core,
+    enabledWorkflowsJson: GITHUB_ACTIONS_ENABLED_JSON,
+    orgKey: 'obs',
+    policyJson,
+    expectedHeadSha: head,
+  });
+  assert.equal(result.allowed, true);
+  assert.equal(result.validatedHeadSha, head);
+  assert.equal(result.collectionId, 'github-actions');
+});
+
+test('run denies when content-deny rules apply but patch is missing', async () => {
+  const head = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  /** @type {any[]} */
+  const created = [];
+  const files = [
+    {
+      filename: '.github/workflows/ci.yml',
+      status: 'modified',
+    },
+  ];
+  const github = makeGithub({ headSha: head, files, changedFiles: 1 });
+  github.rest.issues.createComment = async ({ body }) => {
+    created.push(body);
+    return { data: {} };
+  };
+  const core = makeCore();
+  const result = await run({
+    github,
+    context: { repo: { owner: 'elastic', repo: 'demo' } },
+    prNumber: 12,
+    core,
+    enabledWorkflowsJson: GITHUB_ACTIONS_ENABLED_JSON,
+    orgKey: 'obs',
+    policyJson,
+    expectedHeadSha: head,
+  });
+  assert.equal(result.allowed, false);
+  assert.equal(result.validatedHeadSha, '');
+  assert.match(created.join('\n'), /content-deny/);
+  assert.match(created.join('\n'), /could not be evaluated|patch missing|content-unavailable/);
+});
+
+test('run applies content deny under all-files when workflow subset matches', async () => {
+  const head = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  /** @type {any[]} */
+  const created = [];
+  const files = [
+    {
+      filename: '.github/workflows/ci.yml',
+      patch: '+    uses: hashicorp/vault-action@v2\n',
+      status: 'modified',
+    },
+    {
+      filename: 'README.md',
+      patch: '+docs\n',
+      status: 'modified',
+    },
+  ];
+  const github = makeGithub({ headSha: head, files, changedFiles: 2 });
+  github.rest.issues.createComment = async ({ body }) => {
+    created.push(body);
+    return { data: {} };
+  };
+  const core = makeCore();
+  const result = await run({
+    github,
+    context: { repo: { owner: 'elastic', repo: 'demo' } },
+    prNumber: 13,
+    core,
+    enabledWorkflowsJson: ALL_FILES_AND_ACTIONS_JSON,
+    orgKey: 'obs',
+    policyJson,
+    expectedHeadSha: head,
+  });
+  assert.equal(result.allowed, false);
+  assert.equal(result.validatedHeadSha, '');
+  assert.equal(result.collectionId, 'github-actions');
+  assert.match(created.join('\n'), /content-deny rule/);
+});
