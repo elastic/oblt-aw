@@ -26,6 +26,8 @@ Ingress routes here when:
 
 When consumer APM sets `require-ready-for-review: true`, the wrapper also skips the agent while `github.event.pull_request.draft` is true (policy is read from the PR base SHA).
 
+On shared allow-listed bot PRs, this route takes preference over PR Risk Classifier: the pull-request event orchestrator skips the classifier job when Dependency Review is enabled for that author, so only Dependency Review posts the risk / merge-ready story.
+
 The job `dependency-review` calls:
 
 ```yaml

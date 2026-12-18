@@ -51,6 +51,8 @@ Dependency Review runs when **all** of these are true:
 
 Human-authored PRs are out of scope for this route. Dedicated same-repo E2E fixture PRs for other workflows may skip Dependency Review by design.
 
+When both **Dependency Review** and **PR Risk Classifier** are enabled, Dependency Review wins on allow-listed bot authors: the event orchestrator skips PR Risk Classifier so you get one risk comment path (and merge-ready labeling from Dependency Review) instead of two competing verdicts.
+
 Client chain: `trigger-obs-aw-pull-request.yml` → `obs-aw-event-pull-request.yml` → `obs-aw-dependency-review.yml`.
 
 ## What you see on the PR

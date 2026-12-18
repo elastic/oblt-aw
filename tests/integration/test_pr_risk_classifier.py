@@ -195,8 +195,6 @@ class TestPrRiskClassifierWrapperLockWiring:
         assert "obs-aw-pr-risk-classifier.yml" in control_plane
         assert "pr-risk-classifier" in event["jobs"]
         prc = event["jobs"]["pr-risk-classifier"]
-        cond = prc.get("if") or ""
-        assert "allowed-pr-authors-json" not in cond
         assert (
             prc.get("with", {}).get("shared-allowed-pr-authors-json")
             == "${{ needs.run-aw-prelude.outputs.allowed-pr-authors-json }}"
@@ -204,6 +202,22 @@ class TestPrRiskClassifierWrapperLockWiring:
         assert "authz-ok" in (
             _load_yaml(WRAPPER_PATH)["jobs"]["decide"].get("outputs") or {}
         )
+
+    def test_event_orchestrator_skips_when_dependency_review_owns_author(
+        self,
+    ) -> None:
+        """DR-enabled allow-listed authors skip classifier; PRC E2E stays eligible."""
+        event = _load_yaml(EVENT_PATH)
+        cond = event["jobs"]["pr-risk-classifier"]["if"]
+        assert "obs-aw-dependency-review.yml" in cond
+        assert "allowed-pr-authors-json" in cond
+        assert "e2e:pr-risk-classifier" in cond
+        assert "e2e/pr-risk-classifier/" in cond
+        assert "e2e:pr-risk-classifier-low" in cond
+        assert "e2e/pr-risk-classifier-low/" in cond
+        # Sibling E2E fixture skip for dependency-review remains.
+        assert "e2e:dependency-review" in cond
+        assert "e2e/dependency-review/" in cond
 
 
 class TestPrRiskClassifierResolveFixtures:
