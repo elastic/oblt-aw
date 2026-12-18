@@ -213,6 +213,8 @@ class TestPrRiskClassifierWrapperLockWiring:
         assert "allowed-pr-authors-json" in cond
         assert "e2e:pr-risk-classifier" in cond
         assert "e2e/pr-risk-classifier/" in cond
+        assert "e2e:pr-risk-classifier-low" in cond
+        assert "e2e/pr-risk-classifier-low/" in cond
         # Sibling E2E fixture skip for dependency-review remains.
         assert "e2e:dependency-review" in cond
         assert "e2e/dependency-review/" in cond

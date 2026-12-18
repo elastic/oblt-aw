@@ -8,8 +8,9 @@ name: Observability Agentic Workflow — Pull Request Event
 # - PR Actions Detective: skip automerge + dependency-review + pr-risk-classifier.
 # - pr-risk-classifier: skip automerge so a fixture trigger label cannot arm merge.
 # Production precedence: when dependency-review is enabled and the PR author is on
-# the control-plane allow list, skip pr-risk-classifier (DR owns those PRs). The
-# same-repo e2e:pr-risk-classifier fixture is exempt so classifier E2E still runs.
+# the control-plane allow list, skip pr-risk-classifier (DR owns those PRs). Same-repo
+# e2e:pr-risk-classifier and e2e:pr-risk-classifier-low fixtures are exempt so
+# classifier E2E still runs.
 on:
   workflow_call:
 permissions:
@@ -139,9 +140,16 @@ jobs:
         fromJSON(needs.run-aw-prelude.outputs.proceed-by-workflow)['obs-aw-dependency-review.yml'] == 'true' &&
         contains(fromJSON(needs.run-aw-prelude.outputs.allowed-pr-authors-json), github.event.pull_request.user.login) &&
         !(
-          contains(github.event.pull_request.labels.*.name, 'e2e:pr-risk-classifier') &&
-          startsWith(github.event.pull_request.head.ref, 'e2e/pr-risk-classifier/') &&
-          github.event.pull_request.head.repo.full_name == github.repository
+          (
+            contains(github.event.pull_request.labels.*.name, 'e2e:pr-risk-classifier') &&
+            startsWith(github.event.pull_request.head.ref, 'e2e/pr-risk-classifier/') &&
+            github.event.pull_request.head.repo.full_name == github.repository
+          ) ||
+          (
+            contains(github.event.pull_request.labels.*.name, 'e2e:pr-risk-classifier-low') &&
+            startsWith(github.event.pull_request.head.ref, 'e2e/pr-risk-classifier-low/') &&
+            github.event.pull_request.head.repo.full_name == github.repository
+          )
         )
       ) &&
       fromJSON(needs.run-aw-prelude.outputs.proceed-by-workflow)['obs-aw-pr-risk-classifier.yml'] == 'true' &&

@@ -22,7 +22,7 @@ Ingress routes here when:
 - action is `opened` / `synchronize` / `reopened`, and
 - Control Plane dashboard gate passes for `obs:pr-risk-classifier`.
 
-The event orchestrator skips this job when Dependency Review is enabled and the PR author is on the control-plane allow list ([`allowed_pr_authors.json`](https://github.com/elastic/oblt-aw/blob/main/config/obs/allowed_pr_authors.json)). Dependency Review owns risk comments and `oblt-aw/ai/merge-ready` on those PRs. When Dependency Review is off, this route still runs for eligible authors. Same-repo `e2e:pr-risk-classifier` fixtures stay eligible so classifier E2E is not blocked by a Dependency Review dashboard gate.
+The event orchestrator skips this job when Dependency Review is enabled and the PR author is on the control-plane allow list ([`allowed_pr_authors.json`](https://github.com/elastic/oblt-aw/blob/main/config/obs/allowed_pr_authors.json)). Dependency Review owns risk comments and `oblt-aw/ai/merge-ready` on those PRs. When Dependency Review is off, this route still runs for eligible authors. Same-repo `e2e:pr-risk-classifier` and `e2e:pr-risk-classifier-low` fixtures stay eligible so classifier E2E is not blocked by a Dependency Review dashboard gate.
 
 Author / fork eligibility is evaluated in `decide` (not in the orchestrator `if:`). Unmatched authors soft-skip quietly (`authz-ok=false`).
 
