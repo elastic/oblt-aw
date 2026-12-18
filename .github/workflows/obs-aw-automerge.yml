@@ -65,6 +65,7 @@ jobs:
       verified-org-member: ${{ steps.validate.outputs.verified-org-member }}
       merge-method: ${{ steps.validate.outputs.merge-method }}
       required-approval-logins-json: ${{ steps.validate.outputs.required-approval-logins-json }}
+      wait-for-enabled-automerge: ${{ steps.validate.outputs.wait-for-enabled-automerge }}
     steps:
       - name: Checkout consumer repository (apm.yml for automerge policy)
         uses: actions/checkout@v7
@@ -166,6 +167,7 @@ jobs:
               verifiedOrgMember,
               mergeMethod,
               requiredApprovalLogins,
+              waitForEnabledAutomerge,
             } = await run({
               github,
               context,
@@ -222,6 +224,10 @@ jobs:
               JSON.stringify(
                 Array.isArray(requiredApprovalLogins) ? requiredApprovalLogins : []
               )
+            );
+            core.setOutput(
+              'wait-for-enabled-automerge',
+              waitForEnabledAutomerge ? 'true' : 'false'
             );
 
   # Classify dependency updates by changed file paths (no extra labels in consumer repos).
@@ -516,6 +522,7 @@ jobs:
           AUTOMERGE_MERGE_METHOD: ${{ needs.verify.outputs.merge-method }}
           AUTOMERGE_POLICY_JSON: ${{ needs.verify.outputs.automerge-policy-json }}
           AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON: ${{ needs.verify.outputs.required-approval-logins-json }}
+          AUTOMERGE_WAIT_FOR_ENABLED_AUTOMERGE: ${{ needs.verify.outputs.wait-for-enabled-automerge }}
           CODEOWNERS_ENFORCEMENT: ${{ needs.check-dependency-collection.outputs.codeowners-enforcement }}
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
@@ -649,6 +656,7 @@ jobs:
           AUTOMERGE_MERGE_METHOD: ${{ needs.verify.outputs.merge-method }}
           AUTOMERGE_POLICY_JSON: ${{ needs.verify.outputs.automerge-policy-json }}
           AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON: ${{ needs.verify.outputs.required-approval-logins-json }}
+          AUTOMERGE_WAIT_FOR_ENABLED_AUTOMERGE: ${{ needs.verify.outputs.wait-for-enabled-automerge }}
           CODEOWNERS_ENFORCEMENT: ${{ needs.check-dependency-collection.outputs.codeowners-enforcement }}
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |

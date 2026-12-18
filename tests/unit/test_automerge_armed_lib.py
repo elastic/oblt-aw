@@ -329,6 +329,8 @@ def _fake_gh_squash_script(
     allow_merge: bool = True,
     merge_body: str = "",
     merge_exit: int = 0,
+    auto_merge_json: str = "null",
+    auto_merge_exit: int = 0,
 ) -> str:
     """Stub gh for head SHA, labels, reviews, timeline, and optional merge PUT."""
     if reviews_json is None:
@@ -390,6 +392,16 @@ def _fake_gh_squash_script(
           exit 0
         fi
         """
+    auto_merge_block = f"""\
+        if [[ "$*" == *"--jq"* && "$*" == *".auto_merge"* ]]; then
+          if [[ {auto_merge_exit} -ne 0 ]]; then
+            echo "auto_merge api boom" >&2
+            exit {auto_merge_exit}
+          fi
+          printf '%s\\n' {shlex.quote(auto_merge_json)}
+          exit 0
+        fi
+        """
     pr_view_json = (
         "{"
         '"title":"Sync main into staging",'
@@ -406,6 +418,7 @@ def _fake_gh_squash_script(
           printf '%s\\n' {head_sha}
           exit 0
         fi
+        {auto_merge_block}
         if [[ "${{1:-}}" == "pr" && "${{2:-}}" == "view" && "$*" == *"--json"* ]]; then
           printf '%s\\n' {shlex.quote(pr_view_json)}
           exit 0
@@ -990,6 +1003,60 @@ def test_squash_merge_at_sha_weekday_policy_is_not_ready(
     assert result.returncode == 0, result.stderr
     assert "MERGE_RESULT=not_ready" in result.stdout
     assert "weekday" in result.stderr.lower() or "allowed-days" in result.stderr
+
+
+def test_squash_merge_wait_for_enabled_automerge_off_is_not_ready(
+    tmp_path: pathlib.Path,
+) -> None:
+    """GitHub auto_merge null soft-defers when wait-for-enabled-automerge is on."""
+    env = _install_fake_gh(
+        tmp_path,
+        _fake_gh_squash_script(
+            head_sha=_VALID_SHA,
+            allow_merge=False,
+            auto_merge_json="null",
+        ),
+    )
+    env["AUTOMERGE_WAIT_FOR_ENABLED_AUTOMERGE"] = "true"
+    result = _bash_merge(_squash(), env=env)
+    assert result.returncode == 0, result.stderr
+    assert "MERGE_RESULT=not_ready" in result.stdout
+    assert "auto-merge" in result.stderr.lower() or "wait-for-enabled" in result.stderr
+
+
+def test_squash_merge_wait_for_enabled_automerge_on_merges(
+    tmp_path: pathlib.Path,
+) -> None:
+    env = _install_fake_gh(
+        tmp_path,
+        _fake_gh_squash_script(
+            head_sha=_VALID_SHA,
+            merge_body="",
+            merge_exit=0,
+            auto_merge_json='{"enabled_by":{"login":"human"}}',
+        ),
+    )
+    env["AUTOMERGE_WAIT_FOR_ENABLED_AUTOMERGE"] = "true"
+    result = _bash_merge(_squash(), env=env)
+    assert result.returncode == 0, result.stderr
+    assert "MERGE_RESULT=merged" in result.stdout
+
+
+def test_squash_merge_wait_for_enabled_automerge_unreadable_fails_closed(
+    tmp_path: pathlib.Path,
+) -> None:
+    env = _install_fake_gh(
+        tmp_path,
+        _fake_gh_squash_script(
+            head_sha=_VALID_SHA,
+            allow_merge=False,
+            auto_merge_exit=1,
+        ),
+    )
+    env["AUTOMERGE_WAIT_FOR_ENABLED_AUTOMERGE"] = "true"
+    result = _bash_merge(_squash(), env=env)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "MERGE_RESULT=merge_failed" in result.stdout
 
 
 def test_squash_merge_at_sha_accepts_vault_label_actor(

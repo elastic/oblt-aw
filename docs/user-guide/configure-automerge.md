@@ -5,7 +5,7 @@
 Automerge configuration has two layers:
 
 1. **Control Plane dashboard** — turn Automerge on and choose which file collections may merge.
-2. **Consumer policy in root `apm.yml`** — optional rules for trigger labels, who may apply those labels, authors, forks, UTC weekdays, and (for `all-files` only) path allow/deny.
+2. **Consumer policy in root `apm.yml`** — optional rules for trigger labels, who may apply those labels, authors, forks, UTC weekdays, wait-for-enabled-automerge, and (for `all-files` only) path allow/deny.
 
 The **control plane** only enables and gates. The **framework** owns approve, merge, deferred retry, and how policy is enforced. You do not need `apm.yml` for routine Dependabot-style collections with the default merge-ready label path.
 
@@ -83,6 +83,7 @@ x-oblt-aw:
             - tuesday
             - wednesday
             - thursday
+          wait-for-enabled-automerge: true  # optional; default false
           paths:                       # optional; only applies to all-files
             allow:
               - docs/**
@@ -115,6 +116,7 @@ x-oblt-aw:
 | `authors` | `allow-list` with no extras | Control-plane bots in [`allowed_pr_authors.json`](https://github.com/elastic/oblt-aw/blob/main/config/obs/allowed_pr_authors.json) always pass. `allow-list` adds logins; `author-association` allows non-bot authors whose GitHub `author_association` matches. |
 | `forks` | `disabled` (same-repo only) | `author-association` soft-allows the fork gate when association matches (for example `MEMBER` / `OWNER`). Fork `pull_request` cannot mint Vault OIDC, so the PR path does not approve/merge forks; the frequent schedule completes policy-eligible MEMBER forks ([#2716](https://github.com/elastic/oblt-aw/issues/2716), [#2728](https://github.com/elastic/oblt-aw/issues/2728)). Same-repo branches stay the supported path for immediate approve/merge. |
 | `allowed-days-of-week` | All UTC days | Lowercase English weekday names. Evaluated in **UTC** at merge time (and again on the deferred path). On a blocked day, Automerge can still approve and arm; merge waits for an allowed UTC day. Unknown names fail resolve closed. |
+| `wait-for-enabled-automerge` | `false` | When `true`, merge waits until GitHub **Enable auto-merge** is on for that PR (UI or `gh pr merge --auto`). Automerge can still approve and arm while it is off. Unreadable `auto_merge` state fails closed. After it is on, the framework still merges over REST (it does not switch to native GitHub auto-merge). Non-boolean values fail resolve closed. |
 | `paths` | Unrestricted | `allow` / `deny` globs for the **`all-files`** collection only (`deny` wins). Supports `*` and `**` only. Specific dependency collections ignore this block. Invalid `paths` fails closed. |
 | `merge-method` | `squash` (default method) | Optional REST merge method selection. `default` can be `squash`, `merge`, or `rebase`. Ordered rules choose a method from PR fields (first match wins); unmatched PRs use `default`. Invalid config or GitHub rejecting the resolved method fails closed (no fallback). |
 | `required-approvals` | Off (no extra external gates) | Optional merge-time external approvals. `logins` requires latest decisive `APPROVED` reviews from exact `user.login` values (missing approvals soft-defer; `CHANGES_REQUESTED` / `DISMISSED` fails closed). `codeowners.require: true` skips Vault bypass so classic CODEOWNERS / required reviews apply; optional `codeowners.paths` globs scope that requirement. |
@@ -127,8 +129,17 @@ x-oblt-aw:
 - Authors: allow-list with control-plane bots and no consumer extras
 - No path restriction
 - All UTC weekdays allowed
+- Wait-for-enabled-automerge off
 - Merge method: squash
 - No required external approvals
+
+### Per-PR hold with Enable auto-merge
+
+When `wait-for-enabled-automerge: true` is set for the repo:
+
+1. **Hold** — leave GitHub auto-merge off on the PR (default for new PRs). Automerge may still approve and arm; merge waits.
+2. **Allow merge** — turn on **Enable auto-merge** in the PR UI, or run `gh pr merge --auto` (choose the same merge method your policy uses). Automerge then merges over REST on the next eligible path (PR event or frequent schedule).
+3. **Scripts / agents** — keep auto-merge disabled while testing (for example a `--disable-automerge` flag that never enables it). Clear the hold the same way a human would: enable auto-merge when ready.
 
 ### CODEOWNERS / merge queue
 

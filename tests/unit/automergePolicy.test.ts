@@ -53,6 +53,32 @@ test('normalizeAutomergePolicy always keeps merge-ready and defaults forks/autho
   assert.equal(isLabelActorGateEnabled(policy), true);
   assert.deepEqual(policy.allowedDaysOfWeek, []);
   assert.deepEqual(policy.mergeMethod, { default: 'squash', rules: [] });
+  assert.equal(policy.waitForEnabledAutomerge, false);
+});
+
+test('normalizeAutomergePolicy accepts wait-for-enabled-automerge boolean', () => {
+  const on = normalizeAutomergePolicy({
+    'wait-for-enabled-automerge': true,
+  });
+  assert.equal(on.waitForEnabledAutomerge, true);
+  const camel = normalizeAutomergePolicy({
+    waitForEnabledAutomerge: true,
+  });
+  assert.equal(camel.waitForEnabledAutomerge, true);
+  const off = normalizeAutomergePolicy({
+    'wait-for-enabled-automerge': false,
+  });
+  assert.equal(off.waitForEnabledAutomerge, false);
+});
+
+test('normalizeAutomergePolicy rejects non-boolean wait-for-enabled-automerge', () => {
+  assert.throws(
+    () =>
+      normalizeAutomergePolicy({
+        'wait-for-enabled-automerge': 'true',
+      }),
+    /wait-for-enabled-automerge must be a boolean/
+  );
 });
 
 test('normalizeAutomergePolicy always adds vault bot when label-actors is set', () => {
