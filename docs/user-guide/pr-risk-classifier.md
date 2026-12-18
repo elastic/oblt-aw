@@ -59,8 +59,9 @@ PR Risk Classifier runs when **all** of these are true:
 | Gate | Control Plane dashboard has `obs:pr-risk-classifier` enabled (`enabled-workflows` includes that id) |
 | Author | Control-plane bots in [`allowed_pr_authors.json`](https://github.com/elastic/oblt-aw/blob/main/config/obs/allowed_pr_authors.json) always pass. Consumer `policy.authors.allow-list` appends human (or other) logins. `author-association` mode is also supported |
 | Fork | Default `policy.forks.mode: disabled` (same-repo only). Optional `author-association` for forks |
+| Precedence with Dependency Review | If `obs:dependency-review` is enabled and the PR author is in the control-plane allow list, the pull-request event orchestrator skips PR Risk Classifier so Dependency Review is the single risk-comment path. Same-repo `e2e:pr-risk-classifier` and `e2e:pr-risk-classifier-low` fixtures are exempt. |
 
-Author and fork checks run in the wrapper `decide` job (quiet soft-skip when they fail). Same-repo E2E fixture branches for other workflows (for example ESTC, PR Actions Detective, Dependency Review fixtures) skip this route by design.
+Author and fork checks run in the wrapper `decide` job (quiet soft-skip when they fail). Same-repo E2E fixture branches for other workflows (for example ESTC, PR Actions Detective, Dependency Review fixtures) skip this route by design. For the matching Dependency Review-side explanation, see [Get Dependency Review on pull requests](dependency-review.md#when-it-runs).
 
 Nested agent activation is separate from wrapper `authz-ok`. The GH-AW lock only activates for repository write/maintainer/admin roles or the static control-plane `on.bots` list (synced from `allowed_pr_authors.json`). Putting a GitHub App in consumer `authors.allow-list` alone can pass decide and still soft-skip the agent — add that app to the control-plane allow list when it must run the classifier.
 
