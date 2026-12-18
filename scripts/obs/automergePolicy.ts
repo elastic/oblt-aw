@@ -20,8 +20,8 @@
  * bots only unless the repo adds names), no path restriction for ``all-files``
  * (empty allow/deny means unrestricted), no weekday restriction (empty
  * ``allowedDaysOfWeek`` means all UTC days), no required external approvals,
- * and label-actor provenance always on with Vault-only trust until the
- * consumer lists extras under ``label-actors.allow``.
+ * wait-for-enabled-automerge off, and label-actor provenance always on with
+ * Vault-only trust until the consumer lists extras under ``label-actors.allow``.
  *
  * Path globs support only ``*`` and ``**`` (same as collection file-glob).
  */
@@ -43,6 +43,8 @@ const KNOWN_POLICY_KEYS = new Set([
   'requiredApprovals',
   'trigger-labels',
   'triggerLabels',
+  'wait-for-enabled-automerge',
+  'waitForEnabledAutomerge',
 ]);
 
 const KNOWN_PATH_KEYS = new Set(['allow', 'deny']);
@@ -133,6 +135,7 @@ const ALLOWED_WEEKDAY_SET = new Set(UTC_WEEKDAY_NAMES);
  * @property {AutomergeRequiredApprovals} requiredApprovals
  * @property {{ allow: string[] }} labelActors
  * @property {AutomergeMergeMethodPolicy} mergeMethod
+ * @property {boolean} waitForEnabledAutomerge When true, merge waits until GitHub auto-merge is enabled on the PR.
  */
 
 /**
@@ -169,7 +172,27 @@ function defaultAutomergePolicy() {
       default: 'squash',
       rules: [],
     },
+    waitForEnabledAutomerge: false,
   };
+}
+
+/**
+ * Normalize a top-level boolean policy key. Omitted ⇒ defaultFalse.
+ * Present but non-boolean fails closed.
+ * @param {unknown} value
+ * @param {string} fieldName
+ * @param {boolean} present
+ * @param {boolean} defaultFalse
+ * @returns {boolean}
+ */
+function asPolicyBoolean(value, fieldName, present, defaultFalse) {
+  if (!present) {
+    return defaultFalse;
+  }
+  if (typeof value !== 'boolean') {
+    throw new Error(`${fieldName} must be a boolean`);
+  }
+  return value;
 }
 
 /**
@@ -822,6 +845,16 @@ function normalizeAutomergePolicy(raw) {
     mergeMethodPresent
   );
 
+  const waitPresent =
+    Object.prototype.hasOwnProperty.call(obj, 'wait-for-enabled-automerge') ||
+    Object.prototype.hasOwnProperty.call(obj, 'waitForEnabledAutomerge');
+  const waitForEnabledAutomerge = asPolicyBoolean(
+    obj['wait-for-enabled-automerge'] ?? obj.waitForEnabledAutomerge,
+    'wait-for-enabled-automerge',
+    waitPresent,
+    false
+  );
+
   return {
     triggerLabels,
     forks: {
@@ -840,6 +873,7 @@ function normalizeAutomergePolicy(raw) {
     },
     allowedDaysOfWeek,
     mergeMethod,
+    waitForEnabledAutomerge,
   };
 }
 

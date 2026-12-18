@@ -862,6 +862,25 @@ test('validateAutomergePr soft-defers disallowed UTC weekday (ok true, weekdayOk
   );
 });
 
+test('validateAutomergePr surfaces wait-for-enabled-automerge without blocking approve', async () => {
+  const { core, infoMessages } = makeCore();
+  const r = await run({
+    github: githubForPr(basePr()),
+    context: { repo: { owner: 'elastic', repo: 'r' } },
+    prNumber: 79,
+    core,
+    policy: {
+      'wait-for-enabled-automerge': true,
+    },
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.waitForEnabledAutomerge, true);
+  assert.ok(
+    infoMessages.some((msg) => msg.includes('wait-for-enabled-automerge')),
+    infoMessages.join('\n')
+  );
+});
+
 test('validateAutomergePr allows listed UTC weekday', async () => {
   const { core } = makeCore();
   const r = await run({

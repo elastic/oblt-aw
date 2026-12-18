@@ -123,3 +123,22 @@ def test_deferred_discover_enables_fork_opt_in() -> None:
     find = next(s for s in steps if s.get("id") == "find")
     env = find.get("env") or {}
     assert env.get("AUTOMERGE_DISCOVER_FORKS") == "1"
+
+
+def test_deferred_wait_for_enabled_automerge_forwarded_to_merge() -> None:
+    """Gates must emit the flag and the merge step must pass it into the shell gate."""
+    jobs = _load_workflow()
+    merge = jobs["merge"]
+    steps = merge.get("steps") or []
+    gates = next(s for s in steps if s.get("id") == "gates")
+    script = (gates.get("with") or {}).get("script") or ""
+    assert "waitForEnabledAutomerge" in script
+    assert "wait-for-enabled-automerge" in script
+
+    merge_step = next(
+        s for s in steps if str(s.get("name") or "").startswith("Merge candidate")
+    )
+    env = merge_step.get("env") or {}
+    assert env.get("AUTOMERGE_WAIT_FOR_ENABLED_AUTOMERGE") == (
+        "${{ steps.gates.outputs.wait-for-enabled-automerge }}"
+    )

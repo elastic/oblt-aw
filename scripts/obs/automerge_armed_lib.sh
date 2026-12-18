@@ -34,6 +34,9 @@ AUTOMERGE_ALLOWED_DAYS_JSON="${AUTOMERGE_ALLOWED_DAYS_JSON:-}"
 # Optional JSON array of required review logins (from required-approvals.logins).
 # Empty / unset ⇒ gate off. Production merge paths pass trusted resolve output.
 AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON="${AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON:-}"
+# When true/1/yes, merge waits until GitHub Enable auto-merge is on for the PR.
+# Unreadable auto_merge state fails closed. Default false (gate off).
+AUTOMERGE_WAIT_FOR_ENABLED_AUTOMERGE="${AUTOMERGE_WAIT_FOR_ENABLED_AUTOMERGE:-false}"
 # HTML comment marker always includes the approved head SHA, e.g.
 # <!-- obs-aw-automerge:armed sha=0123…abcdef -->
 
@@ -145,6 +148,37 @@ automerge_utc_weekday_allowed() {
   fi
   echo "UTC weekday '${today}' is not in allowed-days-of-week (${allowed})." >&2
   return 2
+}
+
+# When wait-for-enabled-automerge is on, require GitHub Enable auto-merge on the PR.
+# Exit 0 — gate off or auto_merge present; 2 — auto_merge null (soft-defer);
+# 1 — invalid flag or API/parse error (fail closed).
+automerge_github_auto_merge_enabled() {
+  local repo="${1:?repo required}"
+  local pr_number="${2:?pr number required}"
+  local wait_flag="${AUTOMERGE_WAIT_FOR_ENABLED_AUTOMERGE:-false}"
+  local auto_merge
+
+  case "${wait_flag}" in
+    '' | 0 | false | FALSE | False | no | NO)
+      return 0
+      ;;
+    1 | true | TRUE | True | yes | YES) ;;
+    *)
+      echo "Invalid AUTOMERGE_WAIT_FOR_ENABLED_AUTOMERGE='${wait_flag}' (expected true/false)." >&2
+      return 1
+      ;;
+  esac
+
+  auto_merge="$(gh api "repos/${repo}/pulls/${pr_number}" --jq '.auto_merge')" || {
+    echo "Could not read GitHub auto_merge state on ${repo}#${pr_number}; failing closed." >&2
+    return 1
+  }
+  if [[ -z "${auto_merge}" || "${auto_merge}" == 'null' ]]; then
+    echo "GitHub Enable auto-merge is off on ${repo}#${pr_number}; arm for deferred retry." >&2
+    return 2
+  fi
+  return 0
 }
 
 # Live trigger-label check (any effective policy trigger label).
@@ -335,6 +369,7 @@ automerge_squash_merge_at_sha() {
   local pr_state
   local label_rc
   local day_rc
+  local auto_merge_rc
   local assert_out
   local assert_rc
   local resolve_rc
@@ -420,6 +455,20 @@ automerge_squash_merge_at_sha() {
   if [[ "${day_rc}" -ne 0 ]]; then
     echo "MERGE_RESULT=merge_failed"
     echo "Could not evaluate allowed-days-of-week on ${repo}#${pr_number}; failing closed." >&2
+    return 1
+  fi
+
+  # Optional wait-for-enabled-automerge: soft-defer until GitHub Enable auto-merge is on.
+  auto_merge_rc=0
+  automerge_github_auto_merge_enabled "${repo}" "${pr_number}" || auto_merge_rc=$?
+  if [[ "${auto_merge_rc}" -eq 2 ]]; then
+    echo "MERGE_RESULT=not_ready"
+    echo "wait-for-enabled-automerge deferred merge on ${repo}#${pr_number}; arm for deferred retry." >&2
+    return 0
+  fi
+  if [[ "${auto_merge_rc}" -ne 0 ]]; then
+    echo "MERGE_RESULT=merge_failed"
+    echo "Could not evaluate wait-for-enabled-automerge on ${repo}#${pr_number}; failing closed." >&2
     return 1
   fi
 

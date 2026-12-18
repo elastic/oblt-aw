@@ -530,6 +530,7 @@ module.exports.run = async function run({
     skipReason: '',
     mergeMethod: 'squash',
     requiredApprovalLogins: [],
+    waitForEnabledAutomerge: false,
   };
 
   if (typeof prNumber !== 'number' || !Number.isFinite(prNumber)) {
@@ -544,6 +545,7 @@ module.exports.run = async function run({
    *   triggerLabels: string[],
    *   labelActorsAllow: string[],
    *   allowedDaysOfWeek: string[],
+   *   waitForEnabledAutomerge?: boolean,
    *   skipReason?: string,
    * }} result
    * @param {{ reason: string, nextStep: string } | null} gateComment
@@ -613,6 +615,9 @@ module.exports.run = async function run({
   const allowedDaysOfWeek = effectivePolicy.allowedDaysOfWeek || [];
   const requiredApprovalLogins =
     effectivePolicy.requiredApprovals?.logins || [];
+  const waitForEnabledAutomerge = Boolean(
+    effectivePolicy.waitForEnabledAutomerge
+  );
   const failResult = {
     ok: false,
     weekdayOk: false,
@@ -622,6 +627,7 @@ module.exports.run = async function run({
     skipReason: '',
     mergeMethod: effectivePolicy.mergeMethod?.default || 'squash',
     requiredApprovalLogins,
+    waitForEnabledAutomerge,
   };
 
   const { data: pr } = await github.rest.pulls.get({
@@ -827,12 +833,18 @@ module.exports.run = async function run({
 
   // Weekday is soft for PR-path proceed (approve/arm can still run) and hard for
   // merge/deferred. Callers that must not merge today check weekdayOk.
+  // wait-for-enabled-automerge is also merge-only: approve/arm still run.
   const weekdayOk = isDayAllowedByPolicy(effectivePolicy, when);
   if (!weekdayOk) {
     const day = utcWeekdayName(when);
     const allowed = allowedDaysOfWeek.join(', ');
     core.info(
       `PR #${prNumber}: UTC weekday '${day}' is not in allowed-days-of-week (${allowed}); deferring merge`
+    );
+  } else if (waitForEnabledAutomerge) {
+    core.info(
+      `PR #${prNumber}: passed automerge validation (merge-method=${mergeMethod}; ` +
+        'wait-for-enabled-automerge: merge waits until GitHub auto-merge is enabled)'
     );
   } else {
     core.info(
@@ -847,6 +859,7 @@ module.exports.run = async function run({
       labelActorsAllow,
       allowedDaysOfWeek,
       requiredApprovalLogins,
+      waitForEnabledAutomerge,
       skipReason: '',
       mergeMethod,
       ...membershipMeta,

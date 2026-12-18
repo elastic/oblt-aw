@@ -688,6 +688,7 @@ _AUTOMERGE_POLICY_KNOWN_KEYS = frozenset(
         "paths",
         "required-approvals",
         "trigger-labels",
+        "wait-for-enabled-automerge",
     }
 )
 
@@ -757,6 +758,8 @@ def default_automerge_policy() -> dict[str, Any]:
                 "paths": [],
             },
         },
+        # False: merge does not require GitHub Enable auto-merge on the PR.
+        "wait-for-enabled-automerge": False,
     }
 
 
@@ -1245,6 +1248,15 @@ def _normalize_required_approvals(raw: Any, *, present: bool) -> dict[str, Any]:
     }
 
 
+def _normalize_wait_for_enabled_automerge(raw: Any, *, present: bool) -> bool:
+    """Normalize ``wait-for-enabled-automerge``. Omitted ⇒ False; non-bool fails closed."""
+    if not present:
+        return False
+    if not isinstance(raw, bool):
+        raise TypeError("wait-for-enabled-automerge must be a boolean")
+    return raw
+
+
 def normalize_automerge_policy(raw: Any) -> dict[str, Any]:
     """
     Normalize ``workflows.automerge.policy`` (kebab-case).
@@ -1300,6 +1312,10 @@ def normalize_automerge_policy(raw: Any) -> dict[str, Any]:
     required_approvals = _normalize_required_approvals(
         raw.get("required-approvals"), present="required-approvals" in raw
     )
+    wait_for_enabled = _normalize_wait_for_enabled_automerge(
+        raw.get("wait-for-enabled-automerge"),
+        present="wait-for-enabled-automerge" in raw,
+    )
 
     extras: list[str] = []
     if "label-actors" in raw:
@@ -1325,6 +1341,7 @@ def normalize_automerge_policy(raw: Any) -> dict[str, Any]:
         "paths": paths,
         "merge-method": merge_method,
         "required-approvals": required_approvals,
+        "wait-for-enabled-automerge": wait_for_enabled,
     }
 
 
@@ -1420,6 +1437,7 @@ def format_automerge_policy_instructions(policy: dict[str, Any]) -> str:
     required_codeowners_paths = ", ".join(
         f"`{name}`" for name in codeowners.get("paths") or []
     ) or ("_(all paths)_" if codeowners_require else "_(none)_")
+    wait_for_enabled = bool(policy.get("wait-for-enabled-automerge"))
 
     return "\n".join(
         [
@@ -1447,13 +1465,15 @@ def format_automerge_policy_instructions(policy: dict[str, Any]) -> str:
             f"- **Required approval logins (merge-only)**: {required_logins}",
             f"- **CODEOWNERS require (merge-only)**: `{str(codeowners_require).lower()}`",
             f"- **CODEOWNERS paths (merge-only)**: {required_codeowners_paths}",
+            f"- **Wait for enabled auto-merge (merge-only)**: `{str(wait_for_enabled).lower()}`",
             "",
             "Approve when the PR matches this policy (labels/authors/forks), is not",
             "draft, and head ref differs from base ref. Do **not** withhold approval",
-            "because of ``allowed-days-of-week``, ``required-approvals.logins``, or",
-            "``required-approvals.codeowners`` — those gates are enforced at",
-            "merge time so a blocked UTC day or pending external approval can still",
-            "get an APPROVED review and arm for deferred merge.",
+            "because of ``allowed-days-of-week``, ``required-approvals.logins``,",
+            "``required-approvals.codeowners``, or ``wait-for-enabled-automerge`` —",
+            "those gates are enforced at merge time so a blocked UTC day, pending",
+            "external approval, or disabled GitHub auto-merge can still get an",
+            "APPROVED review and arm for deferred merge.",
         ]
     )
 

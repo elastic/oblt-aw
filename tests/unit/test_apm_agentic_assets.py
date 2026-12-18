@@ -1001,6 +1001,23 @@ x-oblt-aw:
             "logins": [],
             "codeowners": {"require": False, "paths": []},
         }
+        assert policy["wait-for-enabled-automerge"] is False
+
+    def test_normalize_automerge_policy_wait_for_enabled_automerge(self) -> None:
+        policy = aaa.normalize_automerge_policy({"wait-for-enabled-automerge": True})
+        assert policy["wait-for-enabled-automerge"] is True
+        text = aaa.format_automerge_policy_instructions(policy)
+        assert "Wait for enabled auto-merge" in text
+        assert "`true`" in text
+        assert "wait-for-enabled-automerge" in text
+
+    def test_normalize_automerge_policy_wait_for_enabled_fail_closed(
+        self,
+    ) -> None:
+        with pytest.raises(
+            TypeError, match="wait-for-enabled-automerge must be a boolean"
+        ):
+            aaa.normalize_automerge_policy({"wait-for-enabled-automerge": "true"})
 
     def test_resolve_dependency_review_policy_from_apm(
         self, repo: pathlib.Path

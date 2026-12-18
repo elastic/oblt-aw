@@ -133,6 +133,31 @@ def test_rest_merge_binds_asserted_head_sha() -> None:
     assert "${PR_AUTHOR}" in run
 
 
+def test_wait_for_enabled_automerge_forwarded_to_merge_jobs() -> None:
+    """Verify output must reach primary and rest-merge env (default false if dropped)."""
+    jobs = _load_workflow()
+    verify = jobs["verify"]
+    outputs = verify.get("outputs") or {}
+    assert outputs.get("wait-for-enabled-automerge") == (
+        "${{ steps.validate.outputs.wait-for-enabled-automerge }}"
+    )
+    validate = next(s for s in (verify.get("steps") or []) if s.get("id") == "validate")
+    script = (validate.get("with") or {}).get("script") or ""
+    assert "waitForEnabledAutomerge" in script
+    assert "wait-for-enabled-automerge" in script
+
+    expected_env = "${{ needs.verify.outputs.wait-for-enabled-automerge }}"
+    for job_id, step_id in (
+        ("automerge", "merge-pull-request"),
+        ("rest-merge", "merge"),
+    ):
+        step = next(
+            s for s in (jobs[job_id].get("steps") or []) if s.get("id") == step_id
+        )
+        env = step.get("env") or {}
+        assert env.get("AUTOMERGE_WAIT_FOR_ENABLED_AUTOMERGE") == expected_env, job_id
+
+
 def test_merge_jobs_propagate_merge_time_assert_reason() -> None:
     """Approval lost after the initial assert must not be reported as a rules failure."""
     jobs = _load_workflow()

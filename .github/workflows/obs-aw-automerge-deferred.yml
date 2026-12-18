@@ -239,6 +239,7 @@ jobs:
               authorLogin,
               headSha,
               requiredApprovalLogins,
+              waitForEnabledAutomerge,
             } = await validate({
               github,
               context,
@@ -271,6 +272,10 @@ jobs:
               JSON.stringify(
                 Array.isArray(requiredApprovalLogins) ? requiredApprovalLogins : []
               )
+            );
+            core.setOutput(
+              'wait-for-enabled-automerge',
+              waitForEnabledAutomerge ? 'true' : 'false'
             );
             if (!ok || !weekdayOk) {
               core.info(`PR #${prNumber}: verify gate failed; skipping merge.`);
@@ -415,6 +420,7 @@ jobs:
           AUTOMERGE_MERGE_METHOD: ${{ steps.gates.outputs.merge-method }}
           AUTOMERGE_POLICY_JSON: ${{ steps.policy.outputs.automerge-policy-json }}
           AUTOMERGE_REQUIRED_APPROVAL_LOGINS_JSON: ${{ steps.gates.outputs.required-approval-logins-json }}
+          AUTOMERGE_WAIT_FOR_ENABLED_AUTOMERGE: ${{ steps.gates.outputs.wait-for-enabled-automerge }}
         run: |
           set -euo pipefail
           # shellcheck source=../../../scripts/obs/assert_automerge_approved_review.sh
