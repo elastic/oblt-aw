@@ -688,10 +688,10 @@ function extractActionRefsFromPatch(patch) {
       );
     }
     // YAML anchors that carry owner/repo[@ref] (alias may live outside the hunk).
-    const anchor = body.match(
-      /&[A-Za-z_][\w-]*\s+(?:(['"])([^'"\n]*)\1|(\S+))/
-    );
-    if (anchor) {
+    // Inspect every anchor on the line — a flow mapping can define several.
+    const anchorRe =
+      /&[A-Za-z_][\w-]*\s+(?:(['"])([^'"\n]*)\1|(\S+))/g;
+    for (const anchor of body.matchAll(anchorRe)) {
       const quoted = Boolean(anchor[1]);
       let raw = (quoted ? anchor[2] : anchor[3] || '').trim();
       if (quoted) {
