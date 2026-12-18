@@ -136,7 +136,12 @@
       "docs": "docs/workflows/obs-aw-estc-pr-buildkite-detective.md",
       "inner_workflows": [
         "obs-aw-estc-pr-buildkite-detective.yml"
-      ]
+      ],
+      "activation_requirements": {
+        "required_secrets": [
+          "BUILDKITE_LOGS_API_TOKEN"
+        ]
+      }
     }
   ]
 }
