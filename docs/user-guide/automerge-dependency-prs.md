@@ -80,7 +80,7 @@ Goal: confirm Automerge does **not** approve or merge when a gate fails.
 |-----------|---------------------|
 | Parent Automerge off | Skip Automerge |
 | Matching collection off (paths classify to that collection) | Collection gate skip comment (`obs-aw-automerge:dependency-collection-gate`); downstream jobs do not run |
-| No effective trigger label | Verify soft-skips quietly (Actions log only; no PR comment); no approve/merge |
+| No effective trigger label | Verify soft-skips quietly (Actions log only; no PR comment, even if author/fork would also fail); no approve/merge |
 | Draft PR | Verify skips |
 | Author not allowed (not a control-plane bot / policy deny) | Verify skips |
 

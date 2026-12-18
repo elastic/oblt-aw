@@ -574,8 +574,8 @@ module.exports.run = async function run({
           buildVerifyGateCommentBody(gateComment.reason, gateComment.nextStep)
         );
       } else {
-        // Validation passed, or a quiet soft-skip (missing trigger label): drop
-        // any prior verify-gate comment so unlabeled PRs stay silent.
+        // Validation passed, or quiet soft-skip (no trigger label yet): drop any
+        // prior verify-gate comment so unlabeled PRs stay silent.
         await removeVerifyGateCommentIfPresent(github, owner, repo, prNumber);
       }
     } catch (err) {
@@ -634,6 +634,28 @@ module.exports.run = async function run({
   const author = normalizePrAuthorLogin(authorRaw);
   const reportedAuthorAssociation = String(pr.author_association || '');
   const headSha = String(pr.head?.sha || '');
+  const labelNames = (pr.labels || []).map((l) => l.name);
+
+  // Quiet soft-skip before author/draft/fork comments: most PRs never opt into
+  // Automerge. Without an effective trigger label, log only and clear any stale
+  // verify-gate comment (do not explain author/policy skips on unlabeled PRs).
+  if (!hasTriggerLabel(effectivePolicy, labelNames)) {
+    core.info(
+      `PR #${prNumber}: missing trigger label (need one of: ${effectivePolicy.triggerLabels.join(', ')})`
+    );
+    return settle(
+      {
+        ...failResult,
+        skipReason: 'missing_trigger_label',
+        authorLogin: authorRaw,
+        headSha,
+        reportedAuthorAssociation,
+        verifiedOrgMember: false,
+      },
+      null
+    );
+  }
+
   const verifiedOrgMember = await resolveVerifiedOrgMembership(github, {
     org: owner,
     username: authorRaw,
@@ -696,19 +718,6 @@ module.exports.run = async function run({
         nextStep:
           'Set a non-empty consumer `workflow-token-policy` in `active-repositories.json`, or merge the pull request manually.',
       }
-    );
-  }
-
-  const labelNames = (pr.labels || []).map((l) => l.name);
-  if (!hasTriggerLabel(effectivePolicy, labelNames)) {
-    // Quiet soft-skip: no PR comment. Most PRs never opt into Automerge; posting
-    // on every unlabeled PR is noise. Logs still record the skip reason.
-    core.info(
-      `PR #${prNumber}: missing trigger label (need one of: ${effectivePolicy.triggerLabels.join(', ')})`
-    );
-    return settle(
-      { ...failResult, skipReason: 'missing_trigger_label', ...membershipMeta },
-      null
     );
   }
 
