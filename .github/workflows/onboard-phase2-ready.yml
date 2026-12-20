@@ -59,7 +59,7 @@ jobs:
 
       - name: Create ephemeral GitHub token
         id: create-token
-        uses: elastic/oblt-actions/github/create-token@37d142a1daa0cac6eaa7bb622a6dfaf1124eea0e # v1
+        uses: elastic/oblt-actions/github/create-token@f23029a7b85e29cd71b4d0d8bbea24fcb0c69c16 # v1
         with:
           token-policy: ${{ steps.resolve-token-policy.outputs.token-policy }}
 
