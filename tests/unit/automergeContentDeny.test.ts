@@ -115,6 +115,28 @@ test('extractActionRefsFromPatch extracts action refs from YAML anchors', () => 
   assert.deepEqual(refs, ['hashicorp/setup-terraform']);
 });
 
+test('extractActionRefsFromPatch extracts digit-prefixed YAML anchor names', () => {
+  const { refs, unparseable } = extractActionRefsFromPatch(
+    [
+      '@@ -1 +1 @@',
+      '+    TERRAFORM_ACTION: &1 hashicorp/setup-terraform@v3',
+    ].join('\n')
+  );
+  assert.equal(unparseable, null);
+  assert.deepEqual(refs, ['hashicorp/setup-terraform']);
+});
+
+test('extractActionRefsFromPatch extracts dotted YAML anchor names', () => {
+  const { refs, unparseable } = extractActionRefsFromPatch(
+    [
+      '@@ -1 +1 @@',
+      '+    TERRAFORM_ACTION: &terraform.action hashicorp/setup-terraform@v3',
+    ].join('\n')
+  );
+  assert.equal(unparseable, null);
+  assert.deepEqual(refs, ['hashicorp/setup-terraform']);
+});
+
 test('extractActionRefsFromPatch extracts every YAML anchor on a line', () => {
   const { refs, unparseable } = extractActionRefsFromPatch(
     [
@@ -137,6 +159,40 @@ test('evaluateContentDeny denies when only a YAML action anchor changes', () => 
         patch: [
           '@@ -1 +1 @@',
           '+    TERRAFORM_ACTION: &terraform hashicorp/setup-terraform@v3',
+        ].join('\n'),
+      },
+    ],
+    [HASHICORP_RULE]
+  );
+  assert.equal(result.status, 'denied');
+  assert.equal(result.hit.actionRef, 'hashicorp/setup-terraform');
+});
+
+test('evaluateContentDeny denies digit-prefixed YAML action anchors', () => {
+  const result = evaluateContentDeny(
+    [
+      {
+        filename: '.github/workflows/ci.yml',
+        patch: [
+          '@@ -1 +1 @@',
+          '+    TERRAFORM_ACTION: &1 hashicorp/setup-terraform@v3',
+        ].join('\n'),
+      },
+    ],
+    [HASHICORP_RULE]
+  );
+  assert.equal(result.status, 'denied');
+  assert.equal(result.hit.actionRef, 'hashicorp/setup-terraform');
+});
+
+test('evaluateContentDeny denies dotted YAML action anchors', () => {
+  const result = evaluateContentDeny(
+    [
+      {
+        filename: '.github/workflows/ci.yml',
+        patch: [
+          '@@ -1 +1 @@',
+          '+    TERRAFORM_ACTION: &terraform.action hashicorp/setup-terraform@v3',
         ].join('\n'),
       },
     ],

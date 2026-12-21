@@ -689,8 +689,9 @@ function extractActionRefsFromPatch(patch) {
     }
     // YAML anchors that carry owner/repo[@ref] (alias may live outside the hunk).
     // Inspect every anchor on the line — a flow mapping can define several.
+    // Names may start with a digit and may include '.' (e.g. &1, &terraform.action).
     const anchorRe =
-      /&[A-Za-z_][\w-]*\s+(?:(['"])([^'"\n]*)\1|(\S+))/g;
+      /&[\w.-]+\s+(?:(['"])([^'"\n]*)\1|(\S+))/g;
     for (const anchor of body.matchAll(anchorRe)) {
       const quoted = Boolean(anchor[1]);
       let raw = (quoted ? anchor[2] : anchor[3] || '').trim();
