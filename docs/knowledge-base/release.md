@@ -80,3 +80,4 @@ Full field rules, bootstrap, and fail-closed checks: [Release model — release-
 | `release-pointers.json` | [Release model — release-pointers.json](../operations/release-model.md#release-pointers.json) |
 | Rollback workflow | [aw-release-rollback](../workflows/aw-release-rollback.md) |
 | Testing contract (E2E gate) | [QA](qa/index.md) |
+| When merge is enough vs when production needs promote | [When to release](../admin-guide/when-to-release.md) |
