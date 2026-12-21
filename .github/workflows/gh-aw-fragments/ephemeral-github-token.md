@@ -18,8 +18,11 @@
 #   ${{ steps.create-token.outputs.token || secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
 # (and the MCP chain for tools.github.github-token). For safe-outputs.github-token use
 # secrets.* only: conclusion shares that expression and cannot mint create-token
-# (gh-aw >= v1.3.x). make compile-aw still runs scripts/wire_ephemeral_token.py for
-# compiler-emitted env token bindings inside minting jobs and to add id-token: write.
+# (gh-aw >= v1.3.x). When checkout uses step-output tokens, also set
+# detection-github-token to secrets.* only (gh-aw >= v1.5): threat detection
+# cannot replay agent-only step outputs. make compile-aw still runs
+# scripts/wire_ephemeral_token.py for compiler-emitted env token bindings inside
+# minting jobs and to add id-token: write.
 #
 # Resolve + create-token steps are defined once (YAML anchors) and reused per job.
 # Do not attach these steps to jobs.conclusion: gh-aw >= v1.3.x rejects user-provided

@@ -3,13 +3,17 @@ checkout:
   - fetch-depth: 0
   - repository: elastic/catalog-info
     path: repos/catalog-info
+    # Agent may mint create-token; detection cannot replay step outputs (gh-aw >= v1.5).
     github-token: ${{ steps.create-token.outputs.token || secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
+    detection-github-token: ${{ secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
   - repository: elastic/observability-github-settings
     path: repos/observability-github-settings
     github-token: ${{ steps.create-token.outputs.token || secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
+    detection-github-token: ${{ secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
   - repository: elastic/observability-github-secrets
     path: repos/observability-github-secrets
     github-token: ${{ steps.create-token.outputs.token || secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
+    detection-github-token: ${{ secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
 steps:
   - name: Require onboard label for edited events
     if: github.event.action == 'edited'
