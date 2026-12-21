@@ -622,8 +622,10 @@ function unparseableUses(refs, detail) {
 
 /**
  * Extract remote GitHub Action refs from a unified diff patch.
- * Local paths and ``docker://`` refs are ignored. Unsupported ``uses`` forms
- * set ``unparseable`` so callers can fail closed when deny rules apply.
+ * Only added lines (``+``, excluding ``+++`` headers) are candidates so
+ * unchanged context cannot deny unrelated bumps. Local paths and
+ * ``docker://`` refs are ignored. Unsupported ``uses`` forms set
+ * ``unparseable`` so callers can fail closed when deny rules apply.
  * @param {string} patch
  * @returns {{ refs: string[], unparseable: null | { detail: string } }}
  */
@@ -634,10 +636,11 @@ function extractActionRefsFromPatch(patch) {
   /** @type {string[]} */
   const refs = [];
   for (const line of patch.split('\n')) {
-    if (line.startsWith('-') && !line.startsWith('---')) {
+    // Skip removals, context, and file headers — only PR-added content.
+    if (!line.startsWith('+') || line.startsWith('+++')) {
       continue;
     }
-    const body = line.startsWith('+') ? line.slice(1) : line;
+    const body = line.slice(1);
     const simple = body.match(
       /^\s*(?:-\s+)?uses:\s*(?:(['"])([^'"\n]*)\1|([^'"\s#{|>][^'"\s#]*))\s*(?:#.*)?$/i
     );

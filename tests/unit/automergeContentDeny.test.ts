@@ -52,6 +52,20 @@ test('extractActionRefsFromPatch finds owner/name uses on added lines', () => {
   ]);
 });
 
+test('extractActionRefsFromPatch ignores unchanged context uses lines', () => {
+  const { refs, unparseable } = extractActionRefsFromPatch(
+    [
+      '@@ -1,4 +1,4 @@',
+      '     steps:',
+      '       - uses: hashicorp/setup-terraform@v3',
+      '-      - uses: actions/checkout@v4',
+      '+      - uses: actions/checkout@v5',
+    ].join('\n')
+  );
+  assert.equal(unparseable, null);
+  assert.deepEqual(refs, ['actions/checkout']);
+});
+
 test('extractActionRefsFromPatch marks unsupported uses forms unparseable', () => {
   const patch = [
     '@@ -1 +1 @@',
@@ -306,6 +320,25 @@ test('evaluateContentDeny misses non-matching action refs', () => {
         patch: [
           '@@ -1 +1 @@',
           '+    uses: actions/setup-node@v4',
+        ].join('\n'),
+      },
+    ],
+    [HASHICORP_RULE]
+  );
+  assert.deepEqual(result, { status: 'clear' });
+});
+
+test('evaluateContentDeny clears checkout-only bump with unchanged denied action in context', () => {
+  const result = evaluateContentDeny(
+    [
+      {
+        filename: '.github/workflows/ci.yml',
+        patch: [
+          '@@ -1,4 +1,4 @@',
+          '     steps:',
+          '       - uses: hashicorp/setup-terraform@v3',
+          '-      - uses: actions/checkout@v4',
+          '+      - uses: actions/checkout@v5',
         ].join('\n'),
       },
     ],
