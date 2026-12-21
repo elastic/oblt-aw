@@ -1,6 +1,6 @@
 ---
 navigation_title: Admin guide
-description: Maintain the oblt-aw framework — add orgs and workflows, change maturity, configure secrets, ephemeral tokens, and promote or roll back releases.
+description: Maintain the oblt-aw framework — add orgs and workflows, change maturity, configure secrets, ephemeral tokens, decide when to promote, and promote or roll back releases.
 applies_to: {}
 ---
 
@@ -31,6 +31,7 @@ flowchart LR
 | Share an owned workflow via `config/common` for other orgs | [Share agentic workflows between orgs](share-agentic-workflows-between-orgs.md) |
 | Ship a new routed workflow in the framework | [Add a new agentic workflow](add-a-new-agentic-workflow.md) |
 | Use ephemeral tokens and token policies | [Use GitHub ephemeral tokens](use-gh-ephemeral-tokens.md) |
+| When a merge to `main` is enough vs when production needs promote | [When to release](when-to-release.md) |
 
 ## Related
 
@@ -38,3 +39,4 @@ flowchart LR
 - Technical registration contract: [Registering resources](../onboarding/registering-a-repository.md)
 - [Knowledge base](../knowledge-base/index.md) — Agentic Workflows, architecture, release, and QA
 - [Release](../knowledge-base/release.md) — promote train, pins, and rollback
+- [When to release](when-to-release.md) — tip `main` vs `@v0` for production

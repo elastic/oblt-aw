@@ -37,6 +37,7 @@ toc:
       - file: opt-in-common-services.md
       - file: share-agentic-workflows-between-orgs.md
       - file: use-gh-ephemeral-tokens.md
+      - file: when-to-release.md
   - folder: troubleshooting
     children:
       - file: index.md
