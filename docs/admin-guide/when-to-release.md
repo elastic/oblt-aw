@@ -50,9 +50,9 @@ flowchart TB
 | Prelude, resolve-agentic-assets, or repo-scheduled **scripts** | `job.workflow_sha` | **Yes** |
 | Event orchestrator or route **workflow YAML** (including sparse-checkout path lists) | Caller `@v0` / relative `./` | **Yes** |
 | In-repo GH-AW locks invoked with relative `./` | Caller pin | **Yes** |
-| Client trigger template bodies for existing production installs | Distribute from `pointers.current.sha` after promote | **Yes** (tip-only template redistributes skip production until promote) |
-| Automerge fleet overlay (`suspended`, `content-deny-rules`) in `automerge-dependency-collections.json` | Automerge gate checkout `ref: main` | **No** (after merge to `main`) |
-| Automerge gate helpers already listed in the `@v0` sparse checkout (for example `classifyAutomergeDependencyCollection.ts`) | Same tip `main` checkout | **No** |
+| Client trigger template bodies for existing production installs | Distribute from `pointers.current.sha` after promote | **Yes** (tip-only template redistributes skip production until promote; `force` / registration do not switch bodies to tip of `main`) |
+| Automerge collections JSON and gate helpers already in the `@v0` sparse checkout (tip `main` checkout) | Automerge gate checkout `ref: main` | **No** for those artifacts |
+| Fleet overlay fields (`suspended`, `content-deny-rules`) once the Automerge gate on `main` enforces them | Same tip `main` checkout | **No** — only after that enforcement is merged to `main` (for example [#2796](https://github.com/elastic/oblt-aw/pull/2796)); until then those fields are not a live freeze |
 | New Automerge sparse-checkout **path** not yet on the promoted workflow YAML | Workflow YAML still from `@v0` | **Yes** (or keep logic inside an already-listed module) |
 | Dashboard audit scripts (`aw-dashboard-audit.yml`) | `ref: main` | **No** |
 | Allowed-authors / enabled-workflows loaders that check out `elastic/oblt-aw` at `main` | `ref: main` | **No** |
@@ -64,12 +64,12 @@ flowchart TB
 | Goal | Promote? |
 |------|----------|
 | Onboard a new **production** repository so prelude sees its registration and token policy | **Yes** |
-| Turn on a fleet Automerge suspend or content-deny hold | **No** — merge the collections JSON (and gate logic on tip `main`) |
+| Turn on a fleet Automerge suspend or content-deny hold | **No** only after the Automerge gate on `main` enforces those fields (for example after [#2796](https://github.com/elastic/oblt-aw/pull/2796) merges); then merge the collections JSON (and any tip gate helpers). Until then, do not treat those fields as a live freeze |
 | Ship a breaking or YAML-level Automerge / prelude change | **Yes** |
 | Fix a script that production already loads from tip `main` | **No** |
-| Refresh production trigger file **bodies** after a template edit | **Yes** (or registration / force with a valid tag↔pointer match) |
+| Refresh production trigger file **bodies** after a template edit | **Yes** — promote so `pointers.current.sha` includes the template edit. `force` / registration can bypass the tip-only skip gate, but production bodies still come from `pointers.current.sha`, not tip of `main` |
 
-First install of trigger files into a **newly registered** production repo can happen before promote, but those triggers still call `@v0`. Runtime lookup of that repo in pin-aligned `active-repositories.json` still needs the registration on the promoted SHA.
+First install of trigger files into a **newly registered** production repo can happen before promote, but those triggers still call `@v0` and still get template bodies from the current production pin SHA. Runtime lookup of that repo in pin-aligned `active-repositories.json` still needs the registration on the promoted SHA.
 
 ## Pin-aligned checkouts (promote)
 
