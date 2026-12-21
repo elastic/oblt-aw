@@ -430,6 +430,32 @@ test('evaluateContentDeny clears checkout bump beside unchanged uses alias', () 
   assert.deepEqual(result, { status: 'clear' });
 });
 
+test('evaluateContentDeny fails closed on added whole-step YAML alias', () => {
+  const result = evaluateContentDeny(
+    [
+      {
+        filename: '.github/workflows/ci.yml',
+        patch: [
+          '@@ -1 +1 @@',
+          '+      - *terraform-step',
+        ].join('\n'),
+      },
+    ],
+    [HASHICORP_RULE]
+  );
+  assert.equal(result.status, 'unavailable');
+  assert.match(result.detail, /unsupported uses form/);
+});
+
+test('extractActionRefsFromPatch fails closed on added whole-step YAML alias', () => {
+  const { refs, unparseable } = extractActionRefsFromPatch(
+    ['@@ -1 +1 @@', '+      - *terraform-step'].join('\n')
+  );
+  assert.deepEqual(refs, []);
+  assert.ok(unparseable);
+  assert.match(unparseable.detail, /unsupported uses form/);
+});
+
 test('evaluateContentDeny fails closed on folded anchor value-only bump', () => {
   const result = evaluateContentDeny(
     [

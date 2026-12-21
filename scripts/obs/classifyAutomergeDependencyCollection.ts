@@ -657,8 +657,9 @@ function looksLikeBareActionRefLine(body) {
  * Context folded/unsupported ``uses`` or anchors fail closed only when a
  * ``+`` continuation line (bare action ref) is present, so version-only
  * folded bumps are blocked without rejecting unrelated nearby bumps.
- * Escapes anywhere in quoted mapping keys are rejected. Local paths and
- * ``docker://`` refs are ignored.
+ * Escapes anywhere in quoted mapping keys are rejected. Added whole-step
+ * aliases (``- *name``) fail closed. Local paths and ``docker://`` refs are
+ * ignored.
  * @param {string} patch
  * @returns {{ refs: string[], unparseable: null | { detail: string } }}
  */
@@ -689,6 +690,13 @@ function extractActionRefsFromPatch(patch) {
     }
     const body = line.slice(1);
     const failClosedOnContext = isContext && hasContinuation;
+    // Whole-step/job aliases (- *name) cannot be resolved from the patch alone.
+    if (isAdded && /^\s*-\s*\*[\w.-]+\s*(?:#.*)?$/.test(body)) {
+      return unparseableUses(
+        refs,
+        `unsupported uses form: ${body.trim().slice(0, 120)}`
+      );
+    }
     const simple = body.match(
       /^\s*(?:-\s+)?uses:\s*(?:(['"])([^'"\n]*)\1|([^'"\s#{|>][^'"\s#]*))\s*(?:#.*)?$/i
     );
