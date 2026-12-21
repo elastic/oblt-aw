@@ -20,6 +20,7 @@
  */
 const {
   GATE_COMMENT_MARKER,
+  applyFleetOverlays,
   buildGateCommentBody,
   classifyChangedFiles,
   enabledAutomergeCollectionIds,
@@ -36,7 +37,7 @@ const {
  * @param {string} owner
  * @param {string} repo
  * @param {number} prNumber
- * @returns {Promise<{ filename: string, previous_filename?: string }[]>}
+ * @returns {Promise<{ filename: string, previous_filename?: string, patch?: string, status?: string }[]>}
  */
 async function listPullRequestFiles(github, owner, repo, prNumber) {
   const files = await github.paginate(github.rest.pulls.listFiles, {
@@ -47,6 +48,8 @@ async function listPullRequestFiles(github, owner, repo, prNumber) {
   return files.map((f) => ({
     filename: f.filename,
     previous_filename: f.previous_filename || undefined,
+    patch: typeof f.patch === 'string' ? f.patch : undefined,
+    status: typeof f.status === 'string' ? f.status : undefined,
   }));
 }
 
@@ -170,7 +173,16 @@ module.exports.run = async function run({
     return deny();
   }
 
-  const config = loadCollectionsConfig();
+  let config;
+  try {
+    config = loadCollectionsConfig();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    core.info(
+      `Automerge collection gate: invalid collections config (${message}); denying.`
+    );
+    return deny();
+  }
   const collections = config.collections || [];
   const enabledWorkflows = parseEnabledWorkflowsJson(enabledWorkflowsJson);
   // Tip callers pass shared-org-key. Released @v0 paths omit it; the helper
@@ -271,13 +283,20 @@ module.exports.run = async function run({
     pathPolicyNames,
     codeownersPolicy
   );
-  const outcome = classifyChangedFiles(
+  let outcome = classifyChangedFiles(
     filenames,
     collections,
     enabledCollectionIds,
     pathPolicy,
     pathPolicyNames
   );
+
+  if (outcome.status === 'allowed') {
+    const overlay = applyFleetOverlays(listedFiles, collections);
+    if (overlay) {
+      outcome = overlay;
+    }
+  }
 
   if (outcome.status === 'allowed') {
     core.info(
@@ -320,6 +339,14 @@ module.exports.run = async function run({
   } else if (outcome.status === 'paths-ineligible') {
     core.info(
       `PR #${prNumber}: all-files path policy rejected changed files; posted gate comment`
+    );
+  } else if (outcome.status === 'suspended') {
+    core.info(
+      `PR #${prNumber}: collection '${outcome.collectionId}' is fleet-suspended; posted gate comment`
+    );
+  } else if (outcome.status === 'content-denied') {
+    core.info(
+      `PR #${prNumber}: content-deny rule '${outcome.ruleId}' blocked collection '${outcome.collectionId}'; posted gate comment`
     );
   } else {
     core.info(

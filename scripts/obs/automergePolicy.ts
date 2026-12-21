@@ -1226,4 +1226,5 @@ module.exports = {
   isDayAllowedByPolicy,
   utcWeekdayName,
   resolveMergeMethod,
+  assertSupportedPathGlob,
 };

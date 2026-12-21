@@ -34,6 +34,20 @@
         ".github/actions/**",
         "**/action.yml",
         "**/action.yaml"
+      ],
+      "content-deny-rules": [
+        {
+          "id": "hcsec-2026-64-hashicorp-actions",
+          "match": {
+            "action-ref": [
+              "hashicorp/**",
+              "hashicorp/setup-terraform",
+              "hashicorp/vault-action"
+            ]
+          },
+          "reason": "HCSEC-2026-64 temporary hold",
+          "until": "2026-12-31"
+        }
       ]
     },
     {
@@ -145,7 +159,9 @@
         "**/.opentofu-version",
         "**/.terraform-version",
         "**/.terragrunt-version"
-      ]
+      ],
+      "suspended": true,
+      "suspend-reason": "HCSEC-2026-64 temporary hold"
     },
     {
       "id": "open-policy-agent",

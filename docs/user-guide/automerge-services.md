@@ -18,13 +18,19 @@ For Dependabot-style bumps end to end, follow [Automerge dependency PRs](automer
 
 If a dependency collection is **enabled**, matching bot PRs can continue through the normal validation, approval, and merge flow (arm while required CI is pending; deferred merge on the frequent schedule profile). If a collection is **disabled**, those PRs stay unmerged; use the Automerge link on the Control Plane dashboard or the dependency-collection gate comment to review this catalogue and enable the right collection if you want it.
 
+Framework operators can also apply a **fleet overlay** in the same catalogue file: suspend a whole collection for every consumer, or deny a subset of PRs inside an enabled collection (for example HashiCorp Actions). Dashboard checkboxes do not override a fleet suspend or content deny. See [Fleet suspend and content deny](#fleet-suspend-and-content-deny).
+
 ```mermaid
 flowchart TD
   A[Bot dependency PR] --> B{Automerge parent enabled?}
   B -->|no| Z[Skip Automerge]
   B -->|yes| C{Matching collection enabled?}
   C -->|no| Z
-  C -->|yes| D[Validate / approve / arm]
+  C -->|yes| F{Fleet suspended?}
+  F -->|yes| Z
+  F -->|no| G{Content deny match?}
+  G -->|yes| Z
+  G -->|no| D[Validate / approve / arm]
   D --> E[Deferred merge when checks green]
 ```
 
@@ -74,6 +80,57 @@ Collection ids and globs are defined in [`config/obs/automerge-dependency-collec
 ```
 
 On the Control Plane dashboard, that collection appears as an indented checkbox under Automerge (`obs:automerge:github-actions`).
+
+## Fleet suspend and content deny [fleet-suspend-and-content-deny]
+
+Use these fields in [`config/obs/automerge-dependency-collections.json`](https://github.com/elastic/oblt-aw/blob/main/config/obs/automerge-dependency-collections.json) when you need a fleet-wide hold without editing every Control Plane dashboard.
+
+**Suspend a collection** — set on that collection entry:
+
+```json
+{
+  "id": "terraform",
+  "description": "Terraform/OpenTofu/Terragrunt dependency and lockfile updates",
+  "file-glob": ["**/*.tf"],
+  "suspended": true,
+  "suspend-reason": "HCSEC-2026-64 temporary hold"
+}
+```
+
+While `suspended` is true, Automerge blocks that collection for every consumer even when the dashboard checkbox is on. The gate comment names the fleet suspend and reason (it does not tell people to enable the checkbox).
+
+**Deny a subset inside a collection** — add optional `content-deny-rules` on that collection entry. Phase 1 matching is `match.action-ref` globs (`*` / `**`, same as collection `file-glob`) against remote `uses:` action refs in the PR diff (for example `hashicorp/*`). Local `./` and `docker://` refs are ignored. Optional `until` is documentary only; remove or empty the rule when the hold ends.
+
+```json
+{
+  "id": "github-actions",
+  "description": "GitHub Actions and composite action version bumps",
+  "file-glob": [
+    ".github/workflows/**",
+    ".github/actions/**",
+    "**/action.yml",
+    "**/action.yaml"
+  ],
+  "content-deny-rules": [
+    {
+      "id": "hcsec-2026-64-hashicorp-actions",
+      "match": {
+        "action-ref": ["hashicorp/*"]
+      },
+      "reason": "HCSEC-2026-64 temporary hold",
+      "until": "2026-12-31"
+    }
+  ]
+}
+```
+
+Effective allow rule:
+
+```text
+allow = dashboard-enabled ∩ not fleet-suspended ∩ not content-denied
+```
+
+Invalid overlay config (bad types, suspended without `suspend-reason`, empty `action-ref`, top-level `content-deny-rules`) fails closed. Omit the overlay fields (or clear them) to restore dashboard-only behavior. Content deny fails closed when a rule applies and GitHub omits a usable patch for a changed file (binary, truncated, or too large).
 
 ## Consumer policy (`apm.yml`) [consumer-policy-apmyml]
 
