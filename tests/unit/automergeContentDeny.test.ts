@@ -347,6 +347,39 @@ test('evaluateContentDeny clears checkout-only bump with unchanged denied action
   assert.deepEqual(result, { status: 'clear' });
 });
 
+test('evaluateContentDeny fails closed on folded-scalar version-only bump', () => {
+  const result = evaluateContentDeny(
+    [
+      {
+        filename: '.github/workflows/ci.yml',
+        patch: [
+          '@@ -1,3 +1,3 @@',
+          '     - uses: >-',
+          '-      hashicorp/setup-terraform@v2',
+          '+      hashicorp/setup-terraform@v3',
+        ].join('\n'),
+      },
+    ],
+    [HASHICORP_RULE]
+  );
+  assert.equal(result.status, 'unavailable');
+  assert.match(result.detail, /unsupported uses form/);
+});
+
+test('extractActionRefsFromPatch fails closed when folded uses stays in context', () => {
+  const { refs, unparseable } = extractActionRefsFromPatch(
+    [
+      '@@ -1,3 +1,3 @@',
+      '     - uses: >-',
+      '-      hashicorp/setup-terraform@v2',
+      '+      hashicorp/setup-terraform@v3',
+    ].join('\n')
+  );
+  assert.deepEqual(refs, []);
+  assert.ok(unparseable);
+  assert.match(unparseable.detail, /unsupported uses form/);
+});
+
 test('evaluateContentDeny fails closed when patch is missing', () => {
   const result = evaluateContentDeny(
     [{ filename: '.github/workflows/ci.yml', status: 'modified' }],

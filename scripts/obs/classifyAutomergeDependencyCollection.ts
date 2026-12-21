@@ -622,10 +622,11 @@ function unparseableUses(refs, detail) {
 
 /**
  * Extract remote GitHub Action refs from a unified diff patch.
- * Only added lines (``+``, excluding ``+++`` headers) are candidates so
- * unchanged context cannot deny unrelated bumps. Local paths and
- * ``docker://`` refs are ignored. Unsupported ``uses`` forms set
- * ``unparseable`` so callers can fail closed when deny rules apply.
+ * Deny candidates come from added lines (``+``, excluding ``+++``) only so
+ * unchanged context cannot block unrelated bumps. Context lines are still
+ * scanned for unsupported ``uses`` forms (folded scalars, aliases, etc.) so
+ * a version-only bump under ``uses: >-`` fails closed. Local paths and
+ * ``docker://`` refs are ignored.
  * @param {string} patch
  * @returns {{ refs: string[], unparseable: null | { detail: string } }}
  */
@@ -636,8 +637,9 @@ function extractActionRefsFromPatch(patch) {
   /** @type {string[]} */
   const refs = [];
   for (const line of patch.split('\n')) {
-    // Skip removals, context, and file headers — only PR-added content.
-    if (!line.startsWith('+') || line.startsWith('+++')) {
+    const isAdded = line.startsWith('+') && !line.startsWith('+++');
+    const isContext = line.startsWith(' ');
+    if (!isAdded && !isContext) {
       continue;
     }
     const body = line.slice(1);
@@ -655,6 +657,10 @@ function extractActionRefsFromPatch(patch) {
           refs,
           `unsupported uses form: ${body.trim().slice(0, 120)}`
         );
+      }
+      // Context: parseable uses stay non-deny; only added lines are candidates.
+      if (!isAdded) {
+        continue;
       }
       if (
         !raw ||
@@ -683,12 +689,16 @@ function extractActionRefsFromPatch(patch) {
       );
     }
     // Likely a uses: declaration we do not understand (flow, folded, nested,
-    // "uses":, alias scalars already handled above).
+    // "uses":, alias scalars already handled above). Applies to context too
+    // so folded-scalar value bumps still fail closed.
     if (/(?:^|[\s,{[])(?:["']uses["']|uses)\s*:/i.test(body)) {
       return unparseableUses(
         refs,
         `unsupported uses form: ${body.trim().slice(0, 120)}`
       );
+    }
+    if (!isAdded) {
+      continue;
     }
     // YAML anchors that carry owner/repo[@ref] (alias may live outside the hunk).
     // Inspect every anchor on the line — a flow mapping can define several.
