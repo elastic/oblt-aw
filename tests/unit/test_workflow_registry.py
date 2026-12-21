@@ -260,3 +260,31 @@ class TestCommonServicesInclude:
         assert "automerge" in obs_ids
         assert "dependency-review" in obs_ids
         assert "estc-pr-buildkite-detective" in obs_ids
+
+    def test_estc_activation_required_secrets(self) -> None:
+        config_dir = pathlib.Path(__file__).parent.parent.parent / "config"
+        by_id = wr.load_required_secrets_by_compound_id(config_dir)
+        assert by_id["obs:estc-pr-buildkite-detective"] == ("BUILDKITE_LOGS_API_TOKEN",)
+        assert by_id["security:estc-pr-buildkite-detective"] == (
+            "BUILDKITE_LOGS_API_TOKEN",
+        )
+        assert "obs:dependency-review" not in by_id
+
+    def test_parse_required_secrets_rejects_duplicates(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        _write_org(
+            tmp_path,
+            "obs",
+            [
+                {
+                    "id": "demo",
+                    "inner_workflows": ["obs-aw-demo.yml"],
+                    "activation_requirements": {
+                        "required_secrets": ["A", "A"],
+                    },
+                }
+            ],
+        )
+        with pytest.raises(ValueError, match="duplicate required secret"):
+            wr.parse_registry_entries(tmp_path / "obs", tmp_path)

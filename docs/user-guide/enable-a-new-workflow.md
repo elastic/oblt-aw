@@ -79,7 +79,7 @@ flowchart TD
   E -->|no| G[shared-proceed false / skipped]
 ```
 
-Control Plane dashboard checkbox edits do **not** start agentic workflows by themselves. Runtime gating is still read inside the ingress when a client workflow runs. Separately, `issues.edited` on the Control Plane dashboard issue triggers the shared [aw-dashboard-audit](../workflows/aw-dashboard-audit.md) path so enable/disable changes are recorded as comments on that issue. See [routing README](../routing/index.md).
+Control Plane dashboard checkbox edits do **not** start agentic workflows by themselves. Runtime gating is still read inside the ingress when a client workflow runs. Separately, `issues.edited` on the Control Plane dashboard issue triggers the shared [aw-dashboard-audit](../workflows/aw-dashboard-audit.md) path so enable/disable changes are recorded as comments on that issue. Workflows with declared activation requirements (for example required repository secrets) are checked on enable; missing requirements uncheck the box and leave a comment. See [routing README](../routing/index.md).
 
 ## See also
 

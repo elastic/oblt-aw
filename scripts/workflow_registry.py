@@ -79,6 +79,7 @@ class RegistryWorkflowEntry:
     workflow_id: str
     inner_workflows: tuple[str, ...]
     sub_features: tuple[RegistrySubFeatureEntry, ...] = ()
+    required_secrets: tuple[str, ...] = ()
 
     @property
     def compound_id(self) -> str:
@@ -229,6 +230,45 @@ def _normalize_control_plane_workflow_names(
     return tuple(normalized)
 
 
+def _parse_required_secrets(
+    org_dir: Path, workflow_id: str, raw_activation: object
+) -> tuple[str, ...]:
+    """Parse optional ``activation_requirements.required_secrets`` (repo secret names)."""
+    if raw_activation is None:
+        return ()
+    if not isinstance(raw_activation, dict):
+        raise TypeError(
+            f"{org_dir}: workflows entry {workflow_id!r} activation_requirements "
+            "must be an object"
+        )
+    raw_secrets = raw_activation.get("required_secrets")
+    if raw_secrets is None:
+        return ()
+    if not isinstance(raw_secrets, list):
+        raise TypeError(
+            f"{org_dir}: workflows entry {workflow_id!r} "
+            "activation_requirements.required_secrets must be an array"
+        )
+    secrets: list[str] = []
+    seen: set[str] = set()
+    for index, name in enumerate(raw_secrets):
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(
+                f"{org_dir}: workflows entry {workflow_id!r} "
+                f"activation_requirements.required_secrets[{index}] must be a "
+                "non-empty string"
+            )
+        secret = name.strip()
+        if secret in seen:
+            raise ValueError(
+                f"{org_dir}: workflows entry {workflow_id!r} has duplicate "
+                f"required secret {secret!r}"
+            )
+        seen.add(secret)
+        secrets.append(secret)
+    return tuple(secrets)
+
+
 def _parse_sub_features(
     org_dir: Path,
     org_key: str,
@@ -327,15 +367,36 @@ def parse_registry_entries(
             item.get("sub_features"),
             tuple(normalized),
         )
+        required_secrets = _parse_required_secrets(
+            org_dir, workflow_id, item.get("activation_requirements")
+        )
         entries.append(
             RegistryWorkflowEntry(
                 org_key=org_key,
                 workflow_id=workflow_id,
                 inner_workflows=tuple(normalized),
                 sub_features=sub_features,
+                required_secrets=required_secrets,
             )
         )
     return entries
+
+
+def load_required_secrets_by_compound_id(
+    config_dir: Path,
+) -> dict[str, tuple[str, ...]]:
+    """
+    Map ``org:workflow-id`` to required repo secret names from all org registries.
+
+    Only parent workflow compound ids are included (not sub-features). Entries
+    with an empty ``required_secrets`` list are omitted.
+    """
+    result: dict[str, tuple[str, ...]] = {}
+    for org_dir in discover_org_config_dirs(config_dir):
+        for entry in parse_registry_entries(org_dir, config_dir):
+            if entry.required_secrets:
+                result[entry.compound_id] = entry.required_secrets
+    return result
 
 
 def _load_automerge_collection_ids(config_dir: Path) -> set[str]:

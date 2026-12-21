@@ -5,6 +5,11 @@ name: Security Agentic Workflow — Issues Event
 # Do not call aw-prelude here — it requires a non-empty control-plane-workflows list.
 on:
   workflow_call:
+    secrets:
+      BUILDKITE_LOGS_API_TOKEN:
+        description: >-
+          Optional; forwarded to dashboard audit for ESTC activation requirements.
+        required: false
 permissions:
   contents: read
 
@@ -20,3 +25,5 @@ jobs:
     uses: ./.github/workflows/aw-dashboard-audit.yml
     with:
       mode: checkbox-delta
+    secrets:
+      BUILDKITE_LOGS_API_TOKEN: ${{ secrets.BUILDKITE_LOGS_API_TOKEN }}
