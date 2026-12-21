@@ -118,6 +118,17 @@ test('extractActionRefsFromPatch fails closed on escaped uses mapping keys', () 
   assert.match(unparseable.detail, /unsupported uses form/);
 });
 
+test('extractActionRefsFromPatch fails closed on mid-key escapes in mapping keys', () => {
+  const { unparseable } = extractActionRefsFromPatch(
+    [
+      '@@ -1 +1 @@',
+      '+    steps: [{"u\\u0073es": "hashicorp/setup-terraform@v3"}]',
+    ].join('\n')
+  );
+  assert.ok(unparseable);
+  assert.match(unparseable.detail, /unsupported uses form/);
+});
+
 test('extractActionRefsFromPatch extracts action refs from YAML anchors', () => {
   const { refs, unparseable } = extractActionRefsFromPatch(
     [
@@ -378,6 +389,45 @@ test('extractActionRefsFromPatch fails closed when folded uses stays in context'
   assert.deepEqual(refs, []);
   assert.ok(unparseable);
   assert.match(unparseable.detail, /unsupported uses form/);
+});
+
+test('evaluateContentDeny clears checkout bump beside unchanged folded uses', () => {
+  const result = evaluateContentDeny(
+    [
+      {
+        filename: '.github/workflows/ci.yml',
+        patch: [
+          '@@ -1,5 +1,5 @@',
+          '     steps:',
+          '       - uses: >-',
+          '         hashicorp/setup-terraform@v3',
+          '-      - uses: actions/checkout@v4',
+          '+      - uses: actions/checkout@v5',
+        ].join('\n'),
+      },
+    ],
+    [HASHICORP_RULE]
+  );
+  assert.deepEqual(result, { status: 'clear' });
+});
+
+test('evaluateContentDeny fails closed on folded anchor value-only bump', () => {
+  const result = evaluateContentDeny(
+    [
+      {
+        filename: '.github/workflows/ci.yml',
+        patch: [
+          '@@ -1,3 +1,3 @@',
+          '     TERRAFORM_ACTION: &terraform >-',
+          '-      hashicorp/setup-terraform@v2',
+          '+      hashicorp/setup-terraform@v3',
+        ].join('\n'),
+      },
+    ],
+    [HASHICORP_RULE]
+  );
+  assert.equal(result.status, 'unavailable');
+  assert.match(result.detail, /unsupported uses form/);
 });
 
 test('evaluateContentDeny fails closed when patch is missing', () => {

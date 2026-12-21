@@ -621,11 +621,43 @@ function unparseableUses(refs, detail) {
 }
 
 /**
+ * True when a patch line looks like a bare action-ref scalar (continuation
+ * under folded ``uses:`` / anchors), not a ``uses:`` or anchor declaration.
+ * @param {string} body
+ * @returns {boolean}
+ */
+function looksLikeBareActionRefLine(body) {
+  if (/(?:^|[\s,{[])(?:["']uses["']|uses)\s*:/i.test(body)) {
+    return false;
+  }
+  if (/&[\w.-]+\s+/.test(body)) {
+    return false;
+  }
+  const trimmed = body.trim().replace(/^-\s+/, '');
+  const quoted = trimmed.match(/^(['"])([^'"\n]*)\1\s*(?:#.*)?$/);
+  let raw = (quoted ? quoted[2] : trimmed.replace(/\s*(?:#.*)?$/, '')).trim();
+  if (quoted) {
+    raw = decodeYamlQuotedScalarEscapes(raw).trim();
+  }
+  if (
+    !raw ||
+    raw.startsWith('./') ||
+    raw.startsWith('../') ||
+    raw.startsWith('docker://') ||
+    raw.startsWith('*')
+  ) {
+    return false;
+  }
+  return raw.split('@')[0].includes('/');
+}
+
+/**
  * Extract remote GitHub Action refs from a unified diff patch.
- * Deny candidates come from added lines (``+``, excluding ``+++``) only so
- * unchanged context cannot block unrelated bumps. Context lines are still
- * scanned for unsupported ``uses`` forms (folded scalars, aliases, etc.) so
- * a version-only bump under ``uses: >-`` fails closed. Local paths and
+ * Deny candidates come from added lines (``+``, excluding ``+++``) only.
+ * Context folded/unsupported ``uses`` or anchors fail closed only when a
+ * ``+`` continuation line (bare action ref) is present, so version-only
+ * folded bumps are blocked without rejecting unrelated nearby bumps.
+ * Escapes anywhere in quoted mapping keys are rejected. Local paths and
  * ``docker://`` refs are ignored.
  * @param {string} patch
  * @returns {{ refs: string[], unparseable: null | { detail: string } }}
@@ -634,15 +666,29 @@ function extractActionRefsFromPatch(patch) {
   if (typeof patch !== 'string' || !patch) {
     return { refs: [], unparseable: null };
   }
+  const lines = patch.split('\n');
+  let hasContinuation = false;
+  for (const line of lines) {
+    if (!line.startsWith('+') || line.startsWith('+++')) {
+      continue;
+    }
+    if (looksLikeBareActionRefLine(line.slice(1))) {
+      hasContinuation = true;
+      break;
+    }
+  }
   /** @type {string[]} */
   const refs = [];
-  for (const line of patch.split('\n')) {
+  const anchorRe =
+    /&[\w.-]+\s+(?:(['"])([^'"\n]*)\1|(\S+))/g;
+  for (const line of lines) {
     const isAdded = line.startsWith('+') && !line.startsWith('+++');
     const isContext = line.startsWith(' ');
     if (!isAdded && !isContext) {
       continue;
     }
     const body = line.slice(1);
+    const failClosedOnContext = isContext && hasContinuation;
     const simple = body.match(
       /^\s*(?:-\s+)?uses:\s*(?:(['"])([^'"\n]*)\1|([^'"\s#{|>][^'"\s#]*))\s*(?:#.*)?$/i
     );
@@ -677,34 +723,60 @@ function extractActionRefsFromPatch(patch) {
       refs.push(withoutRef);
       continue;
     }
-    // Escaped quoted mapping keys (e.g. "\u0075ses":) are not decoded here.
+    // Escaped quoted mapping keys (escape anywhere in the key).
     if (
-      /["'](?:\\u[0-9a-fA-F]{4}|\\U[0-9a-fA-F]{8}|\\x[0-9a-fA-F]{2})[^"']*["']\s*:/.test(
+      /["'][^"']*(?:\\u[0-9a-fA-F]{4}|\\U[0-9a-fA-F]{8}|\\x[0-9a-fA-F]{2})[^"']*["']\s*:/.test(
         body
       )
     ) {
-      return unparseableUses(
-        refs,
-        `unsupported uses form: ${body.trim().slice(0, 120)}`
-      );
+      if (isAdded || failClosedOnContext) {
+        return unparseableUses(
+          refs,
+          `unsupported uses form: ${body.trim().slice(0, 120)}`
+        );
+      }
+      continue;
     }
     // Likely a uses: declaration we do not understand (flow, folded, nested,
-    // "uses":, alias scalars already handled above). Applies to context too
-    // so folded-scalar value bumps still fail closed.
+    // "uses":). Context only when paired with a changed continuation.
     if (/(?:^|[\s,{[])(?:["']uses["']|uses)\s*:/i.test(body)) {
-      return unparseableUses(
-        refs,
-        `unsupported uses form: ${body.trim().slice(0, 120)}`
-      );
+      if (isAdded || failClosedOnContext) {
+        return unparseableUses(
+          refs,
+          `unsupported uses form: ${body.trim().slice(0, 120)}`
+        );
+      }
+      continue;
     }
-    if (!isAdded) {
+    if (isContext) {
+      if (!failClosedOnContext) {
+        continue;
+      }
+      // Folded/unsupported anchors in context with a value continuation.
+      for (const anchor of body.matchAll(anchorRe)) {
+        const quoted = Boolean(anchor[1]);
+        let raw = (quoted ? anchor[2] : anchor[3] || '').trim();
+        if (quoted) {
+          raw = decodeYamlQuotedScalarEscapes(raw).trim();
+        }
+        if (
+          raw.startsWith('*') ||
+          raw === '>-' ||
+          raw === '|-' ||
+          raw === '|' ||
+          raw === '>'
+        ) {
+          return unparseableUses(
+            refs,
+            `unsupported uses form: ${body.trim().slice(0, 120)}`
+          );
+        }
+      }
       continue;
     }
     // YAML anchors that carry owner/repo[@ref] (alias may live outside the hunk).
     // Inspect every anchor on the line — a flow mapping can define several.
     // Names may start with a digit and may include '.' (e.g. &1, &terraform.action).
-    const anchorRe =
-      /&[\w.-]+\s+(?:(['"])([^'"\n]*)\1|(\S+))/g;
     for (const anchor of body.matchAll(anchorRe)) {
       const quoted = Boolean(anchor[1]);
       let raw = (quoted ? anchor[2] : anchor[3] || '').trim();
