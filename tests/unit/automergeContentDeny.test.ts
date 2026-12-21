@@ -411,6 +411,25 @@ test('evaluateContentDeny clears checkout bump beside unchanged folded uses', ()
   assert.deepEqual(result, { status: 'clear' });
 });
 
+test('evaluateContentDeny clears checkout bump beside unchanged uses alias', () => {
+  const result = evaluateContentDeny(
+    [
+      {
+        filename: '.github/workflows/ci.yml',
+        patch: [
+          '@@ -1,4 +1,4 @@',
+          '     steps:',
+          '       - uses: *setup-node',
+          '-      - uses: actions/checkout@v4',
+          '+      - uses: actions/checkout@v5',
+        ].join('\n'),
+      },
+    ],
+    [HASHICORP_RULE]
+  );
+  assert.deepEqual(result, { status: 'clear' });
+});
+
 test('evaluateContentDeny fails closed on folded anchor value-only bump', () => {
   const result = evaluateContentDeny(
     [

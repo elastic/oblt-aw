@@ -699,6 +699,10 @@ function extractActionRefsFromPatch(patch) {
         raw = decodeYamlQuotedScalarEscapes(raw).trim();
       }
       if (raw.startsWith('*')) {
+        // Unchanged context aliases must not block unrelated bumps.
+        if (!isAdded) {
+          continue;
+        }
         return unparseableUses(
           refs,
           `unsupported uses form: ${body.trim().slice(0, 120)}`
