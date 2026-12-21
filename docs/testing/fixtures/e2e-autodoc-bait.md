@@ -1,8 +1,12 @@
-# E2E autodoc bait fixture
+# E2E autodoc bait fixture (intentional incomplete page)
 
 <!-- E2E_AUTODOC_BAIT_MARKER -->
 
 This page is the checked-in **live E2E fixture** for `obs:autodoc`.
+
+## Fixture status
+
+This page intentionally stays incomplete in product-doc terms so live E2E can verify that docs-patrol detects and files a drift issue for a known fixture path.
 
 ## Purpose
 
