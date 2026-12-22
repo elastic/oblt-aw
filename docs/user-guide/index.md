@@ -1,6 +1,6 @@
 ---
 navigation_title: User guide
-description: What Elastic developers do with oblt-aw — onboard and enable platform workflows, get Dependency Review or PR risk classification, Automerge dependency or condition-based PRs, configure policy, define local AI assets, choose Automerge collections, and run your own scheduled automations (BYO).
+description: What Elastic developers do with oblt-aw — onboard and enable platform workflows, get Dependency Review or PR risk classification, configure those workflows, Automerge dependency or condition-based PRs, define local AI assets, choose Automerge collections, and run your own scheduled automations (BYO).
 applies_to: {}
 ---
 
@@ -26,6 +26,7 @@ Guides follow the usual path: onboard and enable, then PR risk journeys, then Au
 | Get Dependency Review on bot dependency pull requests | [Get Dependency Review on pull requests](dependency-review.md) |
 | Configure the Dependency Review agentic workflow | [Configure Dependency Review](configure-dependency-review.md) |
 | Get a risk classification for any PR | [Get a risk classification for any PR](pr-risk-classifier.md) |
+| Configure the PR risk classification agentic workflow | [Configure PR risk classification](configure-pr-risk-classifier.md) |
 | Automerge dependency PRs | [Automerge dependency PRs](automerge-dependency-prs.md) |
 | Automerge any PR based on conditions | [Automerge any PR based on conditions](automerge-user-journeys.md) |
 | Configure the Automerge agentic workflow | [Configure Automerge](configure-automerge.md) |

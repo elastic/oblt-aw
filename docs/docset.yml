@@ -20,6 +20,7 @@ toc:
       - file: dependency-review.md
       - file: configure-dependency-review.md
       - file: pr-risk-classifier.md
+      - file: configure-pr-risk-classifier.md
       - file: automerge-dependency-prs.md
       - file: automerge-user-journeys.md
       - file: configure-automerge.md
