@@ -71,9 +71,9 @@ Resolve exports these actuation/authz knobs to wrapper gates as `mode`, `max-ris
 
 ### Risk-level meanings (Markdown)
 
-Define what each band means with `additional-instructions` or `additional-instructions-fragments`. Resolve injects an **Effective Pr-Risk-Classifier Policy** block for the actuation knobs.
+Define what each band means with `additional-instructions` or `additional-instructions-fragments` under `workflows.pr-risk-classifier` (not under `common` alone). The wrapper only treats definitions as present when resolve reports `asset-source` as `workflow` or `inner-workflow`. Resolve injects an **Effective Pr-Risk-Classifier Policy** block for the actuation knobs.
 
-Without that Markdown on the PR base, an enabled run fail-closes: the model is skipped, the comment is **high**, and no trigger label is applied. Details: [Get a risk classification for any PR](pr-risk-classifier.md#fail-closed-when-risk-definitions-are-missing).
+Without that Markdown on the PR base (or with definitions that resolve only from `common`), an enabled run fail-closes: the model is skipped, the comment is **high**, and no trigger label is applied. Details: [Get a risk classification for any PR](pr-risk-classifier.md#fail-closed-when-risk-definitions-are-missing).
 
 ### Example
 
@@ -126,7 +126,9 @@ More on fragments and overrides: [Define local AI assets](local-ai-assets.md).
 
 ## Optional local AI assets
 
-Under the same `workflows.pr-risk-classifier` block (or `common` when you have no workflow override), you can set:
+Put risk-level Markdown and fragments on `workflows.pr-risk-classifier` only. Instructions that resolve solely from `common` do not count as risk definitions for this route.
+
+Under `workflows.pr-risk-classifier` you can set:
 
 | Asset | Typical use |
 |-------|-------------|
