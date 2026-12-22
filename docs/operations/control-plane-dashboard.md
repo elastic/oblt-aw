@@ -126,6 +126,7 @@ If the sync workflow could not pin it automatically (e.g. you already have 3 pin
 - [docs/operations/control-plane-dashboard-format.md](control-plane-dashboard-format.md) — Control Plane dashboard issue format and checkbox syntax
 - [docs/user-guide/automerge-dependency-prs.md](../user-guide/automerge-dependency-prs.md) — Automerge dependency PRs how-to
 - [docs/user-guide/automerge-services.md](../user-guide/automerge-services.md) — What Automerge dependency collections mean
-- [docs/user-guide/automerge-user-journeys.md](../user-guide/automerge-user-journeys.md) — Automerge any PR based on conditions
+- [docs/user-guide/automerge-any-pr.md](../user-guide/automerge-any-pr.md) — Automerge any PR based on conditions
+- [docs/user-guide/automerge-user-journeys.md](../user-guide/automerge-user-journeys.md) — Automerge user journeys
 - [docs/operations/workflow-maturity.md](workflow-maturity.md) — Maturity level definitions
 - [docs/architecture/overview.md](../architecture/overview.md) — Control Plane dashboard architecture

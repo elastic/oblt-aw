@@ -22,6 +22,7 @@ toc:
       - file: pr-risk-classifier.md
       - file: configure-pr-risk-classifier.md
       - file: automerge-dependency-prs.md
+      - file: automerge-any-pr.md
       - file: automerge-user-journeys.md
       - file: configure-automerge.md
       - file: opt-in-opt-out.md

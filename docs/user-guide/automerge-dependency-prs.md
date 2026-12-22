@@ -17,7 +17,7 @@ What you turn on:
 
 Optional: enable **Dependency Review** so the agent can apply the `oblt-aw/ai/merge-ready` trigger label when risk gates pass. Dependency Review does not merge; Automerge does.
 
-The **control plane** only gates checkboxes. The **framework** runs validation, approval, arming, and merge. Collection meanings live in [Choose Automerge dependency collections](automerge-services.md). Checkbox mechanics live in [Opt in or opt out of Automerge dependency collections](opt-in-opt-out.md). For non-dependency PRs (labels, authors, forks, paths), use [Automerge any PR based on conditions](automerge-user-journeys.md).
+The **control plane** only gates checkboxes. The **framework** runs validation, approval, arming, and merge. Collection meanings live in [Choose Automerge dependency collections](automerge-services.md). Checkbox mechanics live in [Opt in or opt out of Automerge dependency collections](opt-in-opt-out.md). For non-dependency PRs (labels, authors, forks, paths), use [Automerge any PR based on conditions](automerge-any-pr.md).
 
 ```mermaid
 flowchart TD
@@ -98,9 +98,10 @@ Fix the failing gate, then re-run by labeling, synchronizing, or reopening the P
 
 ## Related
 
-- [Choose Automerge dependency collections](automerge-services.md) — collection catalogue and `apm.yml` policy schema
-- [Opt in or opt out of Automerge dependency collections](opt-in-opt-out.md) — dashboard checkbox mechanics
-- [Get Dependency Review on pull requests](dependency-review.md) — analysis comment and merge-ready label
-- [Automerge any PR based on conditions](automerge-user-journeys.md) — `all-files` plus labels, authors, forks, paths
+- [Automerge any PR based on conditions](automerge-any-pr.md) — `all-files` plus labels, authors, forks, paths
 - [Automerge routing](../routing/automerge-routing.md) — events, gates, deferred merge
+- [Automerge user journeys](automerge-user-journeys.md) — detailed all-files enablement and policy walkthroughs
 - [Automerge workflow](../workflows/obs-aw-automerge.md) — job-level contract
+- [Choose Automerge dependency collections](automerge-services.md) — collection catalogue and `apm.yml` policy schema
+- [Get Dependency Review on pull requests](dependency-review.md) — analysis comment and merge-ready label
+- [Opt in or opt out of Automerge dependency collections](opt-in-opt-out.md) — dashboard checkbox mechanics

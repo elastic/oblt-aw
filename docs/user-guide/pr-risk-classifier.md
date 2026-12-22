@@ -15,7 +15,7 @@ applies_to: {}
 
 You enable it from the Control Plane dashboard. The **framework** owns the route, agent lock, and label reconcile rules. The **control plane** only gates whether it runs for your repository.
 
-PR Risk Classifier does **not** approve or merge. Automerge is a separate enablement. Maturity is **experimental** and `default_enabled` is **false**. Policy how-to: [Configure the PR risk classification agentic workflow](configure-pr-risk-classifier.md). Condition-based Automerge that can consume a trigger label: [Automerge any PR based on conditions](automerge-user-journeys.md).
+PR Risk Classifier does **not** approve or merge. Automerge is a separate enablement. Maturity is **experimental** and `default_enabled` is **false**. Policy how-to: [Configure the PR risk classification agentic workflow](configure-pr-risk-classifier.md). Condition-based Automerge that can consume a trigger label: [Automerge any PR based on conditions](automerge-any-pr.md).
 
 ```mermaid
 flowchart TD
@@ -116,7 +116,7 @@ Labels are applied only by the wrapper after deterministic checks — not by fre
 | Automerge parent (`obs:automerge`) | Turns Automerge on for the repository |
 | Collection (often `obs:automerge:all-files`) | Allows non-dependency paths to proceed when policy matches |
 
-List the same trigger label under Automerge `trigger-labels`. If you set Automerge `label-actors.allow`, put **actor logins** there (for example `elastic-vault-github-plugin-prod[bot]`), not label names — a label string in that list does not authorize the publisher. Classifier labeling alone does not merge. How-to: [Automerge any PR based on conditions](automerge-user-journeys.md). Automerge policy: [Configure Automerge](configure-automerge.md).
+List the same trigger label under Automerge `trigger-labels`. If you set Automerge `label-actors.allow`, put **actor logins** there (for example `elastic-vault-github-plugin-prod[bot]`), not label names — a label string in that list does not authorize the publisher. Classifier labeling alone does not merge. How-to: [Automerge any PR based on conditions](automerge-any-pr.md). Automerge policy: [Configure Automerge](configure-automerge.md).
 
 ## Troubleshooting
 
@@ -133,7 +133,7 @@ List the same trigger label under Automerge `trigger-labels`. If you set Automer
 - Configure policy and local assets: [Configure the PR risk classification agentic workflow](configure-pr-risk-classifier.md)
 - Workflow wrapper: [obs-aw-pr-risk-classifier](../workflows/obs-aw-pr-risk-classifier.md)
 - Local AI assets: [Define local AI assets](local-ai-assets.md)
-- Automerge condition-based how-to: [Automerge any PR based on conditions](automerge-user-journeys.md)
+- Automerge condition-based how-to: [Automerge any PR based on conditions](automerge-any-pr.md)
 - Automerge policy: [Configure Automerge](configure-automerge.md)
 - Catalog entry: [Agentic workflow catalog by outcome](../knowledge-base/agentic-workflows/by-outcome.md)
 - Sibling bot dependency review: [Get Dependency Review on pull requests](dependency-review.md)

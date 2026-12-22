@@ -1,6 +1,6 @@
 ---
 navigation_title: User guide
-description: What Elastic developers do with oblt-aw — onboard and enable platform workflows, get Dependency Review or PR risk classification, configure those workflows, Automerge dependency or condition-based PRs, define local AI assets, choose Automerge collections, and run your own scheduled automations (BYO).
+description: What Elastic developers do with oblt-aw — onboard and enable platform workflows, get Dependency Review or PR risk classification, configure those workflows, Automerge dependency or condition-based PRs, follow user journeys, define local AI assets, choose Automerge collections, and run your own scheduled automations (BYO).
 applies_to: {}
 ---
 
@@ -28,12 +28,20 @@ Guides follow the usual path: onboard and enable, then PR risk journeys, then Au
 | Get a risk classification for any PR | [Get a risk classification for any PR](pr-risk-classifier.md) |
 | Configure the PR risk classification agentic workflow | [Configure PR risk classification](configure-pr-risk-classifier.md) |
 | Automerge dependency PRs | [Automerge dependency PRs](automerge-dependency-prs.md) |
-| Automerge any PR based on conditions | [Automerge any PR based on conditions](automerge-user-journeys.md) |
+| Automerge any PR based on conditions | [Automerge any PR based on conditions](automerge-any-pr.md) |
 | Configure the Automerge agentic workflow | [Configure Automerge](configure-automerge.md) |
 | Opt in or opt out of Automerge dependency collections from the Control Plane dashboard | [Opt in or opt out of Automerge dependency collections](opt-in-opt-out.md) |
 | See which Automerge dependency collections exist | [Choose Automerge dependency collections](automerge-services.md) |
 | Define local AI assets for shipped agentic workflows | [Define local AI assets](local-ai-assets.md) |
 | See what agentic workflows do and when they run | [Agentic workflow catalog by outcome](../knowledge-base/agentic-workflows/by-outcome.md) |
+
+### User journeys
+
+Step-by-step walkthroughs beyond the platform how-tos. Add new journey rows here as they land.
+
+| Goal | Guide |
+|------|--------|
+| Automerge any PR (all-files) — enable, customize policy, prove, fail-closed | [Automerge user journeys](automerge-user-journeys.md) |
 
 ### Customize in your repository (BYO)
 
