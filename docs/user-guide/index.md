@@ -37,11 +37,42 @@ Guides follow the usual path: onboard and enable, then PR risk journeys, then Au
 
 ### User journeys
 
-Step-by-step walkthroughs beyond the platform how-tos. Add new journey rows here as they land.
+Step-by-step walkthroughs. Add new journey rows under the matching group as they land. Platform how-tos stay in [Use platform workflows](#use-platform-workflows).
 
-| Goal | Guide |
-|------|--------|
-| Automerge any PR (all-files) — enable, customize policy, prove, fail-closed | [Automerge user journeys](automerge-user-journeys.md) |
+#### Automerge — dependency PRs
+
+| Journey | Guide |
+|---------|--------|
+| Enable dependency Automerge | [Journey 1](automerge-dependency-prs.md#journey-1-enable-dependency-automerge) |
+| Optional: Dependency Review for merge-ready | [Journey 2](automerge-dependency-prs.md#journey-2-optional-dependency-review-for-merge-ready) |
+| Prove a dependency PR can Automerge | [Journey 3](automerge-dependency-prs.md#journey-3-prove-a-dependency-pr-can-automerge) |
+| Fail-closed (intentional skip) | [Journey 4](automerge-dependency-prs.md#journey-4-fail-closed-intentional-skip) |
+
+How-to overview: [Automerge dependency PRs](automerge-dependency-prs.md).
+
+#### Automerge — any PR (all-files)
+
+| Journey | Guide |
+|---------|--------|
+| Enable non-dependency Automerge | [Journey 1](automerge-user-journeys.md#journey-1-enable-non-dependency-automerge) |
+| Customize trigger labels | [Journey 2](automerge-user-journeys.md#journey-2-customize-trigger-labels) |
+| Customize authors | [Journey 3](automerge-user-journeys.md#journey-3-customize-authors) |
+| Customize forks (trusted contributor forks) | [Journey 4](automerge-user-journeys.md#journey-4-customize-forks-trusted-contributor-forks) |
+| Prove a PR can Automerge | [Journey 5](automerge-user-journeys.md#journey-5-prove-a-pr-can-automerge) |
+| Fail-closed (intentional skip) | [Journey 6](automerge-user-journeys.md#journey-6-fail-closed-intentional-skip) |
+| Use a merge commit for main→staging syncs | [Merge-method rules](automerge-user-journeys.md#use-a-merge-commit-for-mainstaging-syncs) |
+
+How-to overview: [Automerge any PR based on conditions](automerge-any-pr.md). Full walkthrough page: [Automerge user journeys](automerge-user-journeys.md).
+
+#### Repo Scheduled
+
+| Journey | Guide |
+|---------|--------|
+| First weekly automation (happy path) | [First weekly automation](run-scheduled-automations.md#first-weekly-automation-happy-path) |
+| Buildkite build-error triage (capability + secret) | [Buildkite build-error triage](run-scheduled-automations.md#buildkite-build-error-triage-capability--secret) |
+| Nothing should run (fail-closed paths) | [Fail-closed paths](run-scheduled-automations.md#nothing-should-run-fail-closed-paths) |
+
+How-to overview: [Run scheduled automations](run-scheduled-automations.md).
 
 ### Customize in your repository (BYO)
 

@@ -10,7 +10,7 @@ applies_to: {}
 
 These journeys walk through **condition-based** Automerge (`all-files`) in more detail: enablement with optional policy, custom trigger labels, authors, forks, proving a merge, intentional skips, and merge-method rules.
 
-For the short how-to (enable, prove, fail-closed, outcome matrix), start with [Automerge any PR based on conditions](automerge-any-pr.md). Dashboard and full `apm.yml` knobs: [Configure Automerge](configure-automerge.md). Dependabot-style collections: [Automerge dependency PRs](automerge-dependency-prs.md).
+The catalog of every journey (grouped by feature) lives under [User journeys](index.md#user-journeys). For the short how-to (enable, prove, fail-closed, outcome matrix), start with [Automerge any PR based on conditions](automerge-any-pr.md). Dashboard and full `apm.yml` knobs: [Configure Automerge](configure-automerge.md). Dependabot-style collections: [Automerge dependency PRs](automerge-dependency-prs.md).
 
 The **control plane** only turns features on or off. Optional label, author, fork, path, and weekday rules live under `x-oblt-aw.<org>.workflows.automerge.policy` in root `apm.yml`. Schema detail: [Choose Automerge dependency collections](automerge-services.md#consumer-policy-apmyml).
 
@@ -203,3 +203,4 @@ You can also match on `trigger-labels`, `authors`, or a `title` regex. Rules are
 - [Configure Automerge](configure-automerge.md) — dashboard + all `apm.yml` policy keys
 - [Define local AI assets](local-ai-assets.md) — where `workflows.automerge.policy` lives
 - [Opt in or opt out of Automerge dependency collections](opt-in-opt-out.md) — dashboard checkboxes
+- [User journeys](index.md#user-journeys) — full catalog grouped by feature

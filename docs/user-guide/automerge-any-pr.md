@@ -19,7 +19,7 @@ You also need an **effective trigger label** on the PR. By default that is `oblt
 
 The **control plane** only gates checkboxes. The **framework** runs validation, approval, arming, and merge. Collection meanings live in [Choose Automerge dependency collections](automerge-services.md). Checkbox mechanics live in [Opt in or opt out of Automerge dependency collections](opt-in-opt-out.md). Policy knobs live in [Configure Automerge](configure-automerge.md). For Dependabot-style bumps, start with [Automerge dependency PRs](automerge-dependency-prs.md). Prefer a **specific** dependency collection when both that collection and `all-files` match the changed paths.
 
-Leave `all-files` off until you agree who may apply the trigger label (and any custom policy). Step-by-step customization walkthroughs: [Automerge user journeys](automerge-user-journeys.md). Production pilot enablement is tracked in [#2571](https://github.com/elastic/oblt-aw/issues/2571).
+Leave `all-files` off until you agree who may apply the trigger label (and any custom policy). Step-by-step journeys (customize labels, authors, forks, prove, fail-closed): [User journeys — Automerge any PR](index.md#automerge--any-pr-all-files). Production pilot enablement is tracked in [#2571](https://github.com/elastic/oblt-aw/issues/2571).
 
 ```mermaid
 flowchart TD
@@ -47,17 +47,17 @@ flowchart TD
 | Applying an effective trigger label | Maintainer, [Dependency Review](dependency-review.md), or [PR Risk Classifier](pr-risk-classifier.md) |
 | Approve, merge, and deferred retry | Framework Automerge route |
 
-## Journey 1 — Enable condition-based Automerge
+## Enable condition-based Automerge
 
 Goal: turn on parent Automerge and **All files (non-dependency)** with the default gates.
 
 1. **Confirm Automerge clients exist** — Onboarding should have installed the pull-request and frequent-schedule Automerge triggers. If Automerge is missing from the dashboard, finish onboarding first.
-2. **Optional: customize policy in root `apm.yml`** — Only if you need extra trigger labels, authors, forks, paths, or weekdays. Put them under `x-oblt-aw.<org>.workflows.automerge.policy` on the branch Automerge reads as the PR **base**. If you omit `policy`, defaults apply: `oblt-aw/ai/merge-ready` only, forks disabled, authors allow-list with control-plane bots and no consumer extras. Walkthroughs: [Automerge user journeys](automerge-user-journeys.md). Full knobs: [Configure Automerge](configure-automerge.md).
+2. **Optional: customize policy in root `apm.yml`** — Only if you need extra trigger labels, authors, forks, paths, or weekdays. Put them under `x-oblt-aw.<org>.workflows.automerge.policy` on the branch Automerge reads as the PR **base**. If you omit `policy`, defaults apply: `oblt-aw/ai/merge-ready` only, forks disabled, authors allow-list with control-plane bots and no consumer extras. Walkthroughs: [User journeys — Automerge any PR](index.md#automerge--any-pr-all-files). Full knobs: [Configure Automerge](configure-automerge.md).
 3. **Enable the parent toggle** — On the Control Plane dashboard, check **Automerge** (`obs:automerge`).
 4. **Enable All files (non-dependency)** — Check the indented **All files (non-dependency)** collection (`obs:automerge:all-files`).
 5. **Wait for the next PR event** — Checkbox edits do not start Automerge by themselves. Open, label, or update a PR to exercise the path.
 
-## Journey 2 — Optional: trigger label from a classifier
+## Optional: trigger label from a classifier
 
 Goal: let a shipped agent (or a maintainer) apply an effective trigger label so Automerge does not require hand-labeling every time.
 
@@ -65,7 +65,7 @@ Goal: let a shipped agent (or a maintainer) apply an effective trigger label so 
 2. **Keep Automerge separate** — Parent Automerge and `all-files` must still be enabled. Labeling alone does not merge.
 3. **Trust the label actor when required** — By default only the Vault app is a trusted label actor for gated labels. To allow a human or other bot, set `label-actors` in consumer policy ([Configure Automerge](configure-automerge.md); journeys: [Customize trigger labels](automerge-user-journeys.md#journey-2-customize-trigger-labels)).
 
-## Journey 3 — Prove a PR can Automerge
+## Prove a PR can Automerge
 
 Goal: confirm approve/merge (or arm) on a real same-repo PR after enablement.
 
@@ -77,7 +77,7 @@ Goal: confirm approve/merge (or arm) on a real same-repo PR after enablement.
 
 Policy-matching **forks** stay green on `pull_request` without approve/merge (no OIDC for Vault). The frequent schedule can complete them after an effective trigger label — see [Customize forks](automerge-user-journeys.md#journey-4-customize-forks-trusted-contributor-forks).
 
-## Journey 4 — Fail-closed (intentional skip)
+## Fail-closed (intentional skip)
 
 Goal: confirm Automerge does **not** approve or merge when a gate fails.
 
@@ -105,7 +105,8 @@ Fix the failing gate, then re-run by labeling, synchronizing, or reopening the P
 
 - [Automerge dependency PRs](automerge-dependency-prs.md) — Dependabot-style bumps with parent + collection enablement
 - [Automerge routing](../routing/automerge-routing.md) — events, gates, deferred merge
-- [Automerge user journeys](automerge-user-journeys.md) — customize labels, authors, forks, and prove gates in detail
+- [User journeys — Automerge any PR](index.md#automerge--any-pr-all-files) — customize labels, authors, forks, and prove gates
+- [Automerge user journeys](automerge-user-journeys.md) — full walkthrough page
 - [Automerge workflow](../workflows/obs-aw-automerge.md) — job-level contract
 - [Choose Automerge dependency collections](automerge-services.md) — collection catalogue and `apm.yml` policy schema
 - [Configure Automerge](configure-automerge.md) — dashboard + all `apm.yml` policy keys

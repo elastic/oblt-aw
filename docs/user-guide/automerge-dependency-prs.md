@@ -100,8 +100,9 @@ Fix the failing gate, then re-run by labeling, synchronizing, or reopening the P
 
 - [Automerge any PR based on conditions](automerge-any-pr.md) — `all-files` plus labels, authors, forks, paths
 - [Automerge routing](../routing/automerge-routing.md) — events, gates, deferred merge
-- [Automerge user journeys](automerge-user-journeys.md) — detailed all-files enablement and policy walkthroughs
 - [Automerge workflow](../workflows/obs-aw-automerge.md) — job-level contract
 - [Choose Automerge dependency collections](automerge-services.md) — collection catalogue and `apm.yml` policy schema
 - [Get Dependency Review on pull requests](dependency-review.md) — analysis comment and merge-ready label
 - [Opt in or opt out of Automerge dependency collections](opt-in-opt-out.md) — dashboard checkbox mechanics
+- [User journeys — Automerge dependency PRs](index.md#automerge--dependency-prs) — journey catalog for this path
+- [User journeys — Automerge any PR](index.md#automerge--any-pr-all-files) — all-files / policy walkthroughs

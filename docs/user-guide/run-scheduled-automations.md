@@ -39,6 +39,8 @@ flowchart TD
 
 ## User journeys
 
+Catalog entry: [User journeys — Repo Scheduled](index.md#repo-scheduled).
+
 ### First weekly automation (happy path)
 
 Goal: one scheduled agent that creates an issue or comments when your instructions say so.
@@ -177,9 +179,10 @@ These are examples of what you put in the instruction body. The framework does n
 
 ## References
 
-- [Repo Scheduled workflow](../workflows/obs-aw-repo-scheduled.md) — fields, capabilities, ownership, migration notes
-- [Repo Scheduled routing](../routing/repo-scheduled-routing.md) — client → orchestrator → route gates
 - [Define local AI assets](local-ai-assets.md) — `apm.yml` for other consumer customizations
 - [Enable or disable an agentic workflow](enable-a-new-workflow.md) — Control Plane dashboard
 - [Example consumer `apm.yml`](https://raw.githubusercontent.com/elastic/oblt-aw/main/docs/examples/consumer-apm.yml.example)
+- [Repo Scheduled routing](../routing/repo-scheduled-routing.md) — client → orchestrator → route gates
+- [Repo Scheduled workflow](../workflows/obs-aw-repo-scheduled.md) — fields, capabilities, ownership, migration notes
+- [User journeys — Repo Scheduled](index.md#repo-scheduled) — journey catalog for this path
 - Feature: [#2197](https://github.com/elastic/oblt-aw/issues/2197)
