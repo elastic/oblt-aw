@@ -2,7 +2,8 @@
 
 Each in-repo agent that accepts ``inputs.model`` must keep:
 - ``engine.model: ${{ inputs.model }}`` in the source markdown
-- a non-empty ``workflow_call`` input default of ``gpt-5.3-codex``
+- ``workflow_call`` input default ``*fleet-model`` (obs-defaults constant)
+- compiled lock ``model`` input default equal to the fleet model id
 - activation feeding ``GH_AW_MODEL_SELECTOR`` from ``${{ inputs.model }}``
 - metadata ``agent_model`` and every ``COPILOT_MODEL`` bound through
   ``needs.activation.outputs.model-selector`` (gh-aw >= v1.3.x routing)
@@ -16,12 +17,21 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+import sys
 from typing import Any
 
 import pytest
 import yaml
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
+_HELPERS = pathlib.Path(__file__).resolve().parents[1] / "helpers"
+sys.path.insert(0, str(_HELPERS))
+from gh_aw_frontmatter import (
+    FLEET_MODEL_ALIAS,
+    fleet_model_id,
+    load_markdown_frontmatter,
+)
+
 _WORKFLOWS = _ROOT / ".github" / "workflows"
 
 # In-repo agents that expose APM-overridable model selection (#2415).
@@ -42,7 +52,7 @@ _AGENT_BASENAMES = (
     "gh-aw-repo-scheduled",
 )
 
-_DEFAULT_MODEL = "gpt-5.3-codex"
+_DEFAULT_MODEL = fleet_model_id()
 _MODEL_INPUT_EXPR = "${{ inputs.model }}"
 _MODEL_SELECTOR_EXPR = "${{ needs.activation.outputs.model-selector }}"
 _MODEL_SELECTOR_ENV = 'GH_AW_MODEL_SELECTOR: "${{ inputs.model }}"'
@@ -68,11 +78,30 @@ def _workflow_on_block(workflow: dict[str, Any]) -> dict[str, Any]:
 
 
 def _frontmatter(md_text: str) -> dict[str, Any]:
+    return load_markdown_frontmatter(md_text)
+
+
+def _source_model_default_raw(md_text: str) -> str:
+    """Return the raw ``inputs.model.default`` token from Markdown frontmatter."""
     parts = md_text.split("---", 2)
     assert len(parts) >= 3, "workflow markdown missing YAML frontmatter"
-    data = yaml.safe_load(parts[1])
-    assert isinstance(data, dict), "frontmatter must be a mapping"
-    return data
+    in_model = False
+    model_indent = -1
+    for line in parts[1].splitlines():
+        bare = line.lstrip(" \t")
+        indent = len(line) - len(bare)
+        if re.match(r"model:\s*$", bare):
+            in_model = True
+            model_indent = indent
+            continue
+        if not in_model:
+            continue
+        if bare and indent <= model_indent:
+            break
+        default_match = re.match(r"default:\s*(\S+)", bare)
+        if default_match is not None:
+            return default_match.group(1)
+    raise AssertionError("missing inputs.model.default in source frontmatter")
 
 
 def _agent_model_from_lock(lock_text: str) -> str:
@@ -106,7 +135,11 @@ def test_agent_model_override_contract(basename: str) -> None:
     assert md_path.is_file(), f"missing source {md_path.name}"
     assert lock_path.is_file(), f"missing lock {lock_path.name}"
 
-    frontmatter = _frontmatter(md_path.read_text(encoding="utf-8"))
+    md_text = md_path.read_text(encoding="utf-8")
+    assert _source_model_default_raw(md_text) == FLEET_MODEL_ALIAS, (
+        f"{md_path.name}: inputs.model.default must be bare {FLEET_MODEL_ALIAS!r}"
+    )
+    frontmatter = _frontmatter(md_text)
     engine = frontmatter.get("engine")
     assert isinstance(engine, dict), f"{md_path.name}: missing engine mapping"
     assert engine.get("model") == _MODEL_INPUT_EXPR, (

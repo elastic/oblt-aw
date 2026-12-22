@@ -78,6 +78,46 @@ def test_rejects_literal_input_default(tmp_path: pathlib.Path) -> None:
     assert any("*fleet-model" in err for err in errors)
 
 
+def test_rejects_literal_default_with_trailing_comment(tmp_path: pathlib.Path) -> None:
+    workflows = tmp_path / "workflows"
+    defaults = workflows / "gh-aw-fragments" / "obs-defaults.md"
+    _write_obs_defaults(defaults)
+    agent = workflows / "gh-aw-example.md"
+    agent.write_text(
+        "---\n"
+        "on:\n"
+        "  workflow_call:\n"
+        "    inputs:\n"
+        "      model:\n"
+        "        type: string\n"
+        '        default: "old-model" # previous fleet default\n'
+        "---\n",
+        encoding="utf-8",
+    )
+    _, errors = validator.validate_repo(workflows, defaults)
+    assert any("old-model" in err for err in errors)
+
+
+def test_rejects_quoted_fleet_model_alias(tmp_path: pathlib.Path) -> None:
+    workflows = tmp_path / "workflows"
+    defaults = workflows / "gh-aw-fragments" / "obs-defaults.md"
+    _write_obs_defaults(defaults)
+    agent = workflows / "gh-aw-example.md"
+    agent.write_text(
+        "---\n"
+        "on:\n"
+        "  workflow_call:\n"
+        "    inputs:\n"
+        "      model:\n"
+        "        type: string\n"
+        "        default: '*fleet-model'\n"
+        "---\n",
+        encoding="utf-8",
+    )
+    _, errors = validator.validate_repo(workflows, defaults)
+    assert any("quoted" in err for err in errors)
+
+
 def test_rejects_wrapper_fallback_drift(tmp_path: pathlib.Path) -> None:
     workflows = tmp_path / "workflows"
     defaults = workflows / "gh-aw-fragments" / "obs-defaults.md"
@@ -86,6 +126,24 @@ def test_rejects_wrapper_fallback_drift(tmp_path: pathlib.Path) -> None:
     route.write_text(
         "model: ${{ fromJSON(needs.x.outputs.resolved-inputs-json).model "
         "|| 'wrong-model' }}\n",
+        encoding="utf-8",
+    )
+    _, errors = validator.validate_repo(workflows, defaults)
+    assert any("wrong-model" in err for err in errors)
+
+
+def test_rejects_multiline_wrapper_fallback_drift(tmp_path: pathlib.Path) -> None:
+    workflows = tmp_path / "workflows"
+    defaults = workflows / "gh-aw-fragments" / "obs-defaults.md"
+    _write_obs_defaults(defaults)
+    route = workflows / "obs-aw-example.yml"
+    route.write_text(
+        "jobs:\n"
+        "  call:\n"
+        "    with:\n"
+        "      model: >-\n"
+        "        ${{ fromJSON(needs.x.outputs.resolved-inputs-json).model\n"
+        "        || 'wrong-model' }}\n",
         encoding="utf-8",
     )
     _, errors = validator.validate_repo(workflows, defaults)

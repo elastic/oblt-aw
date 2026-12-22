@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import pathlib
 import re
+import sys
 
 import yaml
 
 _root = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_root / "tests" / "helpers"))
+from gh_aw_frontmatter import load_markdown_frontmatter
 
 WRAPPER_BASENAME = "obs-aw-agent-suggestions.yml"
 LOCK_BASENAME = "gh-aw-agent-suggestions.lock.yml"
@@ -52,11 +55,7 @@ def _lock_workflow_call_inputs(lock: dict) -> dict:
 
 
 def _source_frontmatter() -> dict:
-    parts = SOURCE_PATH.read_text(encoding="utf-8").split("---", 2)
-    assert len(parts) >= 3, f"{SOURCE_BASENAME}: missing YAML frontmatter"
-    data = yaml.safe_load(parts[1])
-    assert isinstance(data, dict), f"{SOURCE_BASENAME}: frontmatter must be a mapping"
-    return data
+    return load_markdown_frontmatter(SOURCE_PATH.read_text(encoding="utf-8"))
 
 
 class TestAgentSuggestionsWrapperLockWiring:
