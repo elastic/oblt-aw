@@ -24,7 +24,9 @@ The issue-menu route receives the allowed-author lists and token policy returned
 
 ## Inputs, outputs, and access
 
-No inputs or outputs are declared. Workflow-level permissions are `contents: read`; the audit route can write issue comments, while the menu route declares its own permissions.
+No inputs or outputs are declared. The reusable `workflow_call` contract exposes one optional secret, `BUILDKITE_LOGS_API_TOKEN`, which this workflow forwards unchanged to `aw-dashboard-audit.yml` for ESTC activation-requirements checks when the Control Plane issue lists shared services.
+
+Workflow-level permissions are `contents: read`; the audit route can write issue comments, while the menu route declares its own permissions.
 
 ## Sources
 

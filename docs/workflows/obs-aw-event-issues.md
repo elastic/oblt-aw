@@ -31,7 +31,9 @@ Each route is additionally gated by the prelude's `proceed-by-workflow` result. 
 
 ## Inputs, outputs, and access
 
-No inputs or outputs are declared. Top-level permissions are `contents: read`; the called jobs request route-specific issue, pull-request, Copilot, and OIDC permissions.
+No inputs or outputs are declared. The reusable `workflow_call` contract exposes one optional secret, `BUILDKITE_LOGS_API_TOKEN`, which this workflow forwards unchanged to `aw-dashboard-audit.yml` for ESTC activation-requirements checks.
+
+Top-level permissions are `contents: read`; the called jobs request route-specific issue, pull-request, Copilot, and OIDC permissions.
 
 ## Sources
 
