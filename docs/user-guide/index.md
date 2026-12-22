@@ -69,7 +69,7 @@ How-to overview: [Automerge any PR based on conditions](automerge-any-pr.md). Fu
 | Journey | Guide |
 |---------|--------|
 | First weekly automation (happy path) | [First weekly automation](run-scheduled-automations.md#first-weekly-automation-happy-path) |
-| Buildkite build-error triage (capability + secret) | [Buildkite build-error triage](run-scheduled-automations.md#buildkite-build-error-triage-capability--secret) |
+| Buildkite build-error triage (capability + secret) | [Buildkite build-error triage](run-scheduled-automations.md#buildkite-build-error-triage-capability-secret) |
 | Nothing should run (fail-closed paths) | [Fail-closed paths](run-scheduled-automations.md#nothing-should-run-fail-closed-paths) |
 
 How-to overview: [Run scheduled automations](run-scheduled-automations.md).
