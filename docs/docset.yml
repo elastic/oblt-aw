@@ -20,13 +20,16 @@ toc:
       - file: dependency-review.md
       - file: configure-dependency-review.md
       - file: pr-risk-classifier.md
+      - file: configure-pr-risk-classifier.md
       - file: automerge-dependency-prs.md
+      - file: automerge-any-pr.md
       - file: automerge-user-journeys.md
       - file: configure-automerge.md
       - file: opt-in-opt-out.md
       - file: automerge-services.md
       - file: local-ai-assets.md
       - file: run-scheduled-automations.md
+      - file: repo-scheduled-user-journeys.md
   - folder: admin-guide
     children:
       - file: index.md

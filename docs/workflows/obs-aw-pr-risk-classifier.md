@@ -121,8 +121,11 @@ Lock inputs passed by the wrapper:
 
 ## See also
 
+- User guide: [Get a risk classification for any PR](../user-guide/pr-risk-classifier.md)
+- Configure: [Configure the PR risk classification agentic workflow](../user-guide/configure-pr-risk-classifier.md)
 - [PR event routing](obs-aw-event-pull-request.md)
 - [Define local AI assets](../user-guide/local-ai-assets.md)
+- [Automerge any PR based on conditions](../user-guide/automerge-any-pr.md)
 - [Automerge user journeys](../user-guide/automerge-user-journeys.md)
 - [Dependency review](obs-aw-dependency-review.md) (sibling risk-ceiling pattern)
 - [Add a new agentic workflow](../admin-guide/add-a-new-agentic-workflow.md)

@@ -27,7 +27,7 @@ Under `x-oblt-aw.<org-key>`, each org block needs a `common` section. Optional `
 | Setup shell | `setup-commands` and optional `setup-commands-file` | Runs in the consumer checkout before the agent engine |
 | Agent model | `inputs.model` | Overrides the framework default for in-repo locks (see [Choose a model](#choose-a-model-for-your-workflow)) |
 | Workflow inputs | other keys under `inputs` | Overrides platform inputs per key (for example `lookback-window` for autodoc or `buildkite-log-tail-lines` for the Buildkite detective) |
-| Automerge policy | `workflows.automerge.policy` | Extra trigger labels, author mode, fork mode, optional `all-files` path allow/deny, optional UTC weekday merge-time allow-list, and optional `wait-for-enabled-automerge` hold (approve/arm may proceed while merge waits) (guide: [Configure Automerge](configure-automerge.md); schema: [Automerge services](automerge-services.md#consumer-policy-apmyml); condition journeys: [Automerge any PR based on conditions](automerge-user-journeys.md)) |
+| Automerge policy | `workflows.automerge.policy` | Extra trigger labels, author mode, fork mode, optional `all-files` path allow/deny, optional UTC weekday merge-time allow-list, and optional `wait-for-enabled-automerge` hold (approve/arm may proceed while merge waits) (guide: [Configure Automerge](configure-automerge.md); schema: [Automerge services](automerge-services.md#consumer-policy-apmyml); how-to: [Automerge any PR based on conditions](automerge-any-pr.md); journeys: [Automerge user journeys](automerge-user-journeys.md)) |
 | Dependency Review policy | `workflows.dependency-review.policy` | `max-merge-ready-risk` ceiling for `oblt-aw/ai/merge-ready` (`low`, `low-to-moderate`, `moderate`; default when omitted: `low-to-moderate`) and optional `require-ready-for-review` (default `false`; guide: [Configure Dependency Review](configure-dependency-review.md)) |
 | PR Risk Classifier policy | `workflows.pr-risk-classifier.policy` | Actuation knobs for label behavior and authz (`trigger-labels`, `mode`, `max-risk-for-label`, `authors`, `forks`; defaults documented below). Risk-band definitions remain Markdown-only (guide: [Get a risk classification for any PR](pr-risk-classifier.md)). |
 | APM packages | top-level `dependencies.apm` | Installed with `apm install` when `apm.yml` is present |
@@ -154,7 +154,7 @@ Under `x-oblt-aw.<org-key>.workflows.pr-risk-classifier.policy`, set actuation k
 
 Resolve exports these actuation/authz knobs to wrapper gates as `mode`, `max-risk-for-label`, `authors-json`, and `forks-json` inputs.
 
-Define what each risk band means in Markdown via `additional-instructions` / `additional-instructions-fragments` (not YAML). Assets resolve from the PR **base** SHA (`consumer-ref`), never the PR head. Operator guide: [Get a risk classification for any PR](pr-risk-classifier.md). Workflow contract: [obs-aw-pr-risk-classifier](../workflows/obs-aw-pr-risk-classifier.md).
+Define what each risk band means in Markdown via `additional-instructions` / `additional-instructions-fragments` (not YAML). Assets resolve from the PR **base** SHA (`consumer-ref`), never the PR head. Operator guide: [Configure the PR risk classification agentic workflow](configure-pr-risk-classifier.md). Workflow contract: [obs-aw-pr-risk-classifier](../workflows/obs-aw-pr-risk-classifier.md).
 
 ### Buildkite detective log depth
 
@@ -203,9 +203,10 @@ If `apm install` fails, the resolve job warns and continues; instruction resolut
 
 - [APM agentic assets](../architecture/apm-agentic-assets.md) — full structure, precedence, and schema
 - [APM manifest schema](https://microsoft.github.io/apm/reference/manifest-schema/) — official `apm.yml` format
-- [Configure Dependency Review](configure-dependency-review.md) — `max-merge-ready-risk` how-to
-- [Get a risk classification for any PR](pr-risk-classifier.md) — PR Risk Classifier enablement and policy
 - [Configure Automerge](configure-automerge.md) — Automerge policy how-to
+- [Configure Dependency Review](configure-dependency-review.md) — `max-merge-ready-risk` how-to
+- [Configure the PR risk classification agentic workflow](configure-pr-risk-classifier.md) — PR Risk Classifier policy how-to
 - [Enable or disable an agentic workflow](enable-a-new-workflow.md)
+- [Get a risk classification for any PR](pr-risk-classifier.md) — PR Risk Classifier enablement
 - [Resolve agentic assets](../workflows/aw-resolve-agentic-assets.md) — reusable workflow contract
 - [Run your own scheduled automations](run-scheduled-automations.md) — consumer-defined cron via `obs:repo-scheduled`

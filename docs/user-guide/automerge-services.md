@@ -9,7 +9,7 @@ Automerge has two layers:
 
 This lets a team say: “We trust Automerge for these update types, but not for the rest.”
 
-For Dependabot-style bumps end to end, follow [Automerge dependency PRs](automerge-dependency-prs.md). For non-dependency PRs (for example risk-labeled human or automation work), enable the **All files (non-dependency)** collection (`all-files`, off by default) and set consumer policy in `apm.yml` under `x-oblt-aw.<org>.workflows.automerge.policy`. The control plane only turns features on or off; labels, authors, forks, and optional path allow/deny rules stay in the consumer repo. For all Automerge policy knobs, see [Configure Automerge](configure-automerge.md). For step-by-step enablement, see [Automerge any PR based on conditions](automerge-user-journeys.md).
+For Dependabot-style bumps end to end, follow [Automerge dependency PRs](automerge-dependency-prs.md). For non-dependency PRs (for example risk-labeled human or automation work), enable the **All files (non-dependency)** collection (`all-files`, off by default) and set consumer policy in `apm.yml` under `x-oblt-aw.<org>.workflows.automerge.policy`. The control plane only turns features on or off; labels, authors, forks, and optional path allow/deny rules stay in the consumer repo. For all Automerge policy knobs, see [Configure Automerge](configure-automerge.md). For the condition-based how-to, see [Automerge any PR based on conditions](automerge-any-pr.md). For detailed walkthroughs, see [Automerge user journeys](automerge-user-journeys.md).
 
 :::{image} ../images/control-plane-dashboard-checkboxes.png
 :alt: Automerge parent checkbox with nested dependency collection checkboxes on the Control Plane dashboard
@@ -203,11 +203,11 @@ x-oblt-aw:
 - **Defaults when `policy` is omitted:** merge-ready only, label actors Vault-only, forks disabled, authors allow-list with no extras (today’s bot path), no path restriction, all UTC weekdays allowed, wait-for-enabled-automerge off, squash merge, no required external approvals.
 - **CODEOWNERS / merge queue:** Automerge merges over REST as the Vault app when `shared-token-policy` is set **and** `required-approvals.codeowners.require` is not in force for the PR, using the resolved merge method. It does not enqueue into a merge queue.
 
-See also [Configure Automerge](configure-automerge.md), [Automerge dependency PRs](automerge-dependency-prs.md), [Automerge any PR based on conditions](automerge-user-journeys.md), [Local AI assets](local-ai-assets.md), and [Automerge routing](../routing/automerge-routing.md).
+See also [Configure Automerge](configure-automerge.md), [Automerge any PR based on conditions](automerge-any-pr.md), [Automerge dependency PRs](automerge-dependency-prs.md), [Automerge user journeys](automerge-user-journeys.md), [Local AI assets](local-ai-assets.md), and [Automerge routing](../routing/automerge-routing.md).
 
 ## Choosing what to enable
 
 - Start with the **parent Automerge toggle**.
 - Enable only the collections that match your repository.
-- Leave **All files (non-dependency)** disabled until you have consumer policy and a trusted label path. Walk through enablement and customization in [Automerge any PR based on conditions](automerge-user-journeys.md).
+- Leave **All files (non-dependency)** disabled until you have consumer policy and a trusted label path. How-to: [Automerge any PR based on conditions](automerge-any-pr.md). Walkthroughs: [Automerge user journeys](automerge-user-journeys.md).
 - If you are unsure, leave a collection disabled until you are comfortable with the risk.

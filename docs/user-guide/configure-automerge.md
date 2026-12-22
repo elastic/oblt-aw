@@ -9,7 +9,7 @@ Automerge configuration has two layers:
 
 The **control plane** only enables and gates. The **framework** owns approve, merge, deferred retry, and how policy is enforced. You do not need `apm.yml` for routine Dependabot-style collections with the default merge-ready label path.
 
-Collection catalogue (what each checkbox covers): [Choose Automerge dependency collections](automerge-services.md). Step-by-step non-dependency journeys: [Non-dependency Automerge user journeys](automerge-user-journeys.md).
+Collection catalogue (what each checkbox covers): [Choose Automerge dependency collections](automerge-services.md). Condition-based how-to: [Automerge any PR based on conditions](automerge-any-pr.md). Step-by-step journeys: [Automerge user journeys](automerge-user-journeys.md).
 
 ```mermaid
 flowchart TD
@@ -154,14 +154,15 @@ For repo-specific agent instructions or model overrides on Automerge's approve a
 ## Check that policy applied
 
 1. Open a PR that should exercise Automerge (or label / synchronize an existing one).
-2. Confirm approve/merge or arm when gates should pass; confirm skip when a gate should fail ([Non-dependency Automerge user journeys](automerge-user-journeys.md#journey-6-fail-closed-intentional-skip)).
+2. Confirm approve/merge or arm when gates should pass; confirm skip when a gate should fail ([Fail-closed intentional skips](automerge-user-journeys.md#fail-closed-intentional-skips)).
 3. For resolve failures (invalid policy), inspect the Automerge Actions run and the resolve / verify job logs.
 
 ## Related
 
+- [Automerge any PR based on conditions](automerge-any-pr.md) — condition-based how-to
 - [Automerge routing](../routing/automerge-routing.md) — events and runtime gates
+- [Automerge user journeys](automerge-user-journeys.md) — enable `all-files` and prove gates
 - [Choose Automerge dependency collections](automerge-services.md) — collection catalogue and schema anchor
 - [Configure Dependency Review](configure-dependency-review.md) — merge-ready risk ceiling that can feed Automerge
 - [Define local AI assets](local-ai-assets.md) — `apm.yml` structure and resolve
-- [Non-dependency Automerge user journeys](automerge-user-journeys.md) — enable `all-files` and prove gates
 - [Opt in or opt out of Automerge dependency collections](opt-in-opt-out.md) — dashboard checkboxes

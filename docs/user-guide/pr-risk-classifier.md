@@ -15,7 +15,7 @@ applies_to: {}
 
 You enable it from the Control Plane dashboard. The **framework** owns the route, agent lock, and label reconcile rules. The **control plane** only gates whether it runs for your repository.
 
-PR Risk Classifier does **not** approve or merge. Automerge is a separate enablement. Maturity is **experimental** and `default_enabled` is **false**. Condition-based Automerge that can consume a trigger label: [Automerge any PR based on conditions](automerge-user-journeys.md). Shared `apm.yml` shape: [Define local AI assets](local-ai-assets.md).
+PR Risk Classifier does **not** approve or merge. Automerge is a separate enablement. Maturity is **experimental** and `default_enabled` is **false**. Policy how-to: [Configure the PR risk classification agentic workflow](configure-pr-risk-classifier.md). Condition-based Automerge that can consume a trigger label: [Automerge any PR based on conditions](automerge-any-pr.md).
 
 ```mermaid
 flowchart TD
@@ -37,12 +37,12 @@ flowchart TD
 ## Prerequisites
 
 - The repository is registered and Observability pull-request clients are installed (`trigger-obs-aw-pull-request.yml`). See [Onboard a repository](onboard-a-repository.md).
-- You can open the Control Plane dashboard issue (`label:oblt-aw/dashboard`). See [Enable or disable an agentic workflow](enable-a-new-workflow.md).
-- Root `apm.yml` on the PR **base** defines what `low`, `medium`, and `high` mean for this repository (Markdown via `additional-instructions` or fragments). Without that Markdown, an enabled run fail-closes to **high** and never labels. See [Consumer policy](#consumer-policy-apmyml).
+- **PR Risk Classifier** (`obs:pr-risk-classifier`) is checked on the Control Plane dashboard. See [Enable or disable an agentic workflow](enable-a-new-workflow.md).
+- Root `apm.yml` on the PR **base** defines what `low`, `medium`, and `high` mean for this repository (Markdown via `additional-instructions` or fragments). Without that Markdown, an enabled run fail-closes to **high** and never labels. See [Configure the PR risk classification agentic workflow](configure-pr-risk-classifier.md).
 
 ## Enable PR Risk Classifier
 
-1. Commit risk-level Markdown and optional policy under `x-oblt-aw.<org>.workflows.pr-risk-classifier` on the branch that will be the PR **base** (usually the default branch).
+1. Commit risk-level Markdown and optional policy under `x-oblt-aw.<org>.workflows.pr-risk-classifier` on the branch that will be the PR **base** (usually the default branch). Details: [Configure the PR risk classification agentic workflow](configure-pr-risk-classifier.md).
 2. Open the Control Plane dashboard issue (`label:oblt-aw/dashboard`).
 3. Check **PR Risk Classifier** (`obs:pr-risk-classifier`). GitHub saves on click.
 4. Wait for the next matching PR (`opened`, new commits, or reopen). Checking the box does not run the agent by itself.
@@ -106,78 +106,7 @@ Labels are applied only by the wrapper after deterministic checks — not by fre
 | Allowlist | `trigger-labels` is non-empty; empty means never label |
 | Hard gates | Draft PRs, missing diff/context, or missing risk definitions force **high** and `label_eligible: false` |
 
-`label_eligible: false` in the verdict can also mean shadow mode (`comment-only`) or an empty allowlist, even when the assessed risk band is low.
-
-## Consumer policy (`apm.yml`) [consumer-policy-apmyml]
-
-Under `x-oblt-aw.<org>.workflows.pr-risk-classifier` on the PR **base**:
-
-### Actuation knobs (`policy`)
-
-| Key | Default when unset | Meaning |
-| --- | --- | --- |
-| `trigger-labels` | `[]` | Allowlisted Automerge trigger labels this workflow may apply. Non-empty lists are also stripped before each classify run |
-| `mode` | `comment-only` | `comment-only` never labels; `apply-label` may label when eligible |
-| `max-risk-for-label` | `low` | Highest verdict (`low` / `medium` / `high`) that may receive a label |
-| `authors` | `allow-list` with no extras | Control-plane bots always pass; `allow-list` appends logins; `author-association` allows matching associations |
-| `forks` | `disabled` | Same-repo only. Set `mode: author-association` and list associations (for example `MEMBER`) to allow forks |
-
-Fork heads: leave `forks.mode` at `disabled` unless you have a trusted execution path. On a normal fork `pull_request` run, write jobs that need an OIDC ephemeral token (comments, labels) often cannot mint one. Pre-authz asset resolve also skips APM package install / token mint on fork heads so denied forks soft-skip at decide instead of failing create-token. A provenance-checked trusted path is out of scope for the default client trigger today.
-
-Invalid values fail asset resolve (fail closed). Put labels, mode, max-risk, authors, and forks in YAML only — not in Markdown. Prefer classifier-only label names when you share Automerge with other publishers.
-
-### Risk-level meanings (Markdown)
-
-Define what each band means with `additional-instructions` or `additional-instructions-fragments`. Resolve injects an **Effective Pr-Risk-Classifier Policy** block for the actuation knobs.
-
-Example (org key `obs`; adjust the fragment path and label names for your repo):
-
-```yaml
-x-oblt-aw:
-  version: 1
-  obs:
-    fragments:
-      pr-risk-levels: .github/ai/fragments/pr-risk-levels.md
-    common: {}
-    workflows:
-      pr-risk-classifier:
-        additional-instructions-fragments:
-          - pr-risk-levels
-        policy:
-          mode: comment-only
-          max-risk-for-label: low
-          # Leave trigger-labels empty (or omit) for a comments-only pilot.
-          # When switching to apply-label, list dedicated classifier labels only.
-          authors:
-            mode: allow-list
-            allow-list:
-              - your-github-login
-          forks:
-            mode: disabled
-            # Or allow member forks:
-            # mode: author-association
-            # author-associations:
-            #   - MEMBER
-            #   - OWNER
-```
-
-Example fragment content (meanings only):
-
-```markdown
-## low
-
-Docs-only or test-fixture paths that do not change production runtime.
-
-## medium
-
-Single-service changes with a clear rollback path.
-
-## high
-
-Cross-cutting, secrets, workflow trust, or anything unclear — prefer high.
-```
-
-More on fragments and overrides: [Define local AI assets](local-ai-assets.md). Full contract: [obs-aw-pr-risk-classifier](../workflows/obs-aw-pr-risk-classifier.md).
+`label_eligible: false` in the verdict can also mean shadow mode (`comment-only`) or an empty allowlist, even when the assessed risk band is low. Configure mode, ceiling, labels, authors, and forks in [Configure the PR risk classification agentic workflow](configure-pr-risk-classifier.md).
 
 ## How it works with Automerge
 
@@ -187,23 +116,24 @@ More on fragments and overrides: [Define local AI assets](local-ai-assets.md). F
 | Automerge parent (`obs:automerge`) | Turns Automerge on for the repository |
 | Collection (often `obs:automerge:all-files`) | Allows non-dependency paths to proceed when policy matches |
 
-List the same trigger label under Automerge `trigger-labels`. If you set Automerge `label-actors.allow`, put **actor logins** there (for example `elastic-vault-github-plugin-prod[bot]`), not label names — a label string in that list does not authorize the publisher. Classifier labeling alone does not merge. How-to: [Automerge any PR based on conditions](automerge-user-journeys.md). Automerge policy: [Configure Automerge](configure-automerge.md).
+List the same trigger label under Automerge `trigger-labels`. If you set Automerge `label-actors.allow`, put **actor logins** there (for example `elastic-vault-github-plugin-prod[bot]`), not label names — a label string in that list does not authorize the publisher. Classifier labeling alone does not merge. How-to: [Automerge any PR based on conditions](automerge-any-pr.md). Automerge policy: [Configure Automerge](configure-automerge.md).
 
 ## Troubleshooting
 
 | Symptom | What to check |
 |---------|----------------|
 | No PR Risk Classifier job | Dashboard checkbox off, repo not onboarded, or PR author not on the allow list — [Workflows skipped or not running](../troubleshooting/common-problems/workflows-skipped-or-not-running.md) |
-| Job skipped on a human PR | Expected today: only allow-listed bot authors are routed |
-| Verdict always `high` with highest-default marker | Risk-level Markdown missing on the PR base; add fragments or inline instructions |
-| Comment present but no trigger label | `mode` is still `comment-only`, `trigger-labels` empty, risk above `max-risk-for-label`, or a hard gate (draft, missing diff) |
+| Job soft-skipped for author or fork | Decide failed author/fork policy (not a control-plane bot and not allowed by consumer `authors` / `forks`) — [Configure the PR risk classification agentic workflow](configure-pr-risk-classifier.md) |
+| Verdict always `high` with highest-default marker | Risk-level Markdown missing on the PR base; add fragments or inline instructions — [Configure the PR risk classification agentic workflow](configure-pr-risk-classifier.md) |
+| Comment present but no trigger label | `mode` is still `comment-only`, `trigger-labels` empty, risk above `max-risk-for-label`, or a hard gate (draft, missing diff). See [Configure the PR risk classification agentic workflow](configure-pr-risk-classifier.md) |
 | Trigger label present but PR not merged | Enable Automerge parent + matching collection; list the label in Automerge policy; PR Risk Classifier does not merge |
 
 ## References
 
+- Configure policy and local assets: [Configure the PR risk classification agentic workflow](configure-pr-risk-classifier.md)
 - Workflow wrapper: [obs-aw-pr-risk-classifier](../workflows/obs-aw-pr-risk-classifier.md)
 - Local AI assets: [Define local AI assets](local-ai-assets.md)
-- Automerge condition-based how-to: [Automerge any PR based on conditions](automerge-user-journeys.md)
+- Automerge condition-based how-to: [Automerge any PR based on conditions](automerge-any-pr.md)
 - Automerge policy: [Configure Automerge](configure-automerge.md)
 - Catalog entry: [Agentic workflow catalog by outcome](../knowledge-base/agentic-workflows/by-outcome.md)
 - Sibling bot dependency review: [Get Dependency Review on pull requests](dependency-review.md)
