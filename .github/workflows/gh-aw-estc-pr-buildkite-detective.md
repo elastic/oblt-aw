@@ -28,10 +28,10 @@ on:
       model:
         description: >-
           Agent model id or alias. Defaults to the framework default from
-          obs-defaults (gpt-5.3-codex). Set via apm.yml inputs.model to override.
+          obs-defaults (constants.model). Set via apm.yml inputs.model to override.
         type: string
         required: false
-        default: "gpt-5.3-codex"
+        default: *fleet-model
       buildkite-log-tail-lines:
         description: "How many trailing Buildkite log lines to prefetch per failed job (1–2000; default 150)"
         type: number
