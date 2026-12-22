@@ -1,6 +1,6 @@
 ---
 navigation_title: User guide
-description: What Elastic developers do with oblt-aw — onboard and enable platform workflows, get Dependency Review or PR risk classification, configure those workflows, Automerge dependency or condition-based PRs, follow user journeys, define local AI assets, choose Automerge collections, and run your own scheduled automations (BYO).
+description: What Elastic developers do with oblt-aw — onboard and enable platform workflows, get Dependency Review or PR risk classification, configure those workflows, Automerge dependency or condition-based PRs, define local AI assets, choose Automerge collections, run your own scheduled automations (BYO), and follow user journeys.
 applies_to: {}
 ---
 
@@ -35,11 +35,19 @@ Guides follow the usual path: onboard and enable, then PR risk journeys, then Au
 | Define local AI assets for shipped agentic workflows | [Define local AI assets](local-ai-assets.md) |
 | See what agentic workflows do and when they run | [Agentic workflow catalog by outcome](../knowledge-base/agentic-workflows/by-outcome.md) |
 
-### User journeys
+### Customize in your repository (BYO)
+
+Use this when you want a cron-driven agent with your own instruction Markdown. Enable `obs:repo-scheduled` on the Control Plane dashboard. You do not own locks, schedule clients, or compilation — the framework does. Declare automations in root `apm.yml` under `x-oblt-aw`.
+
+| Goal | Guide |
+|------|--------|
+| Run your own scheduled automations (`obs:repo-scheduled`) | [Run your own scheduled automations](run-scheduled-automations.md) |
+
+## User journeys
 
 Step-by-step walkthroughs on area pages (not on the short how-tos). Add new rows under the matching group as they land. Platform how-tos stay in [Use platform workflows](#use-platform-workflows).
 
-#### Automerge
+### Automerge
 
 Area page: [Automerge user journeys](automerge-user-journeys.md).
 
@@ -59,7 +67,7 @@ Area page: [Automerge user journeys](automerge-user-journeys.md).
 
 How-tos: [Automerge dependency PRs](automerge-dependency-prs.md), [Automerge any PR based on conditions](automerge-any-pr.md).
 
-#### Repo Scheduled
+### Repo Scheduled
 
 Area page: [Repo Scheduled user journeys](repo-scheduled-user-journeys.md).
 
@@ -71,14 +79,6 @@ Area page: [Repo Scheduled user journeys](repo-scheduled-user-journeys.md).
 | Migrate off a consumer-owned scheduled AW | [Migrate off a consumer-owned scheduled AW](repo-scheduled-user-journeys.md#migrate-off-a-consumer-owned-scheduled-aw) |
 
 How-to: [Run scheduled automations](run-scheduled-automations.md).
-
-### Customize in your repository (BYO)
-
-Use this when you want a cron-driven agent with your own instruction Markdown. Enable `obs:repo-scheduled` on the Control Plane dashboard. You do not own locks, schedule clients, or compilation — the framework does. Declare automations in root `apm.yml` under `x-oblt-aw`.
-
-| Goal | Guide |
-|------|--------|
-| Run your own scheduled automations (`obs:repo-scheduled`) | [Run your own scheduled automations](run-scheduled-automations.md) |
 
 ## Related
 
