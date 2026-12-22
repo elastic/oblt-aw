@@ -29,6 +29,7 @@ toc:
       - file: automerge-services.md
       - file: local-ai-assets.md
       - file: run-scheduled-automations.md
+      - file: repo-scheduled-user-journeys.md
   - folder: admin-guide
     children:
       - file: index.md

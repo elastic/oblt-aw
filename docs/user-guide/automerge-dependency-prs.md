@@ -19,6 +19,8 @@ Optional: enable **Dependency Review** so the agent can apply the `oblt-aw/ai/me
 
 The **control plane** only gates checkboxes. The **framework** runs validation, approval, arming, and merge. Collection meanings live in [Choose Automerge dependency collections](automerge-services.md). Checkbox mechanics live in [Opt in or opt out of Automerge dependency collections](opt-in-opt-out.md). For non-dependency PRs (labels, authors, forks, paths), use [Automerge any PR based on conditions](automerge-any-pr.md).
 
+Step-by-step walkthroughs: [Automerge user journeys — Dependency PRs](automerge-user-journeys.md#dependency-prs) (also listed under [User journeys](index.md#user-journeys)).
+
 ```mermaid
 flowchart TD
   A[Enable obs:automerge + matching collection] --> B[Optional: enable Dependency Review]
@@ -45,7 +47,7 @@ flowchart TD
 | Applying `oblt-aw/ai/merge-ready` (or another effective trigger label) | Dependency Review, a maintainer, or a repo classifier / bridge |
 | Approve, merge, and deferred retry | Framework Automerge route |
 
-## Journey 1 — Enable dependency Automerge
+## Enable dependency Automerge
 
 Goal: turn on parent Automerge and the collection that matches your bot bumps.
 
@@ -55,7 +57,7 @@ Goal: turn on parent Automerge and the collection that matches your bot bumps.
 4. **Enable the matching collection** — Check the indented collection under Automerge (for example `obs:automerge:github-actions`).
 5. **Wait for the next PR event** — Checkbox edits do not start Automerge by themselves. A matching bot PR (`opened`, `synchronize`, `reopened`, or `labeled`) exercises the path.
 
-## Journey 2 — Optional: Dependency Review for merge-ready
+## Optional: Dependency Review for merge-ready
 
 Goal: let Dependency Review apply `oblt-aw/ai/merge-ready` on low-to-moderate risk bot PRs so Automerge has an effective trigger label without hand-labeling.
 
@@ -63,7 +65,7 @@ Goal: let Dependency Review apply `oblt-aw/ai/merge-ready` on low-to-moderate ri
 2. **Keep Automerge separate** — Parent Automerge and the matching collection must still be enabled. Dependency Review can label a PR even when Automerge is off; labeling alone does not merge.
 3. **Expect the default label** — `oblt-aw/ai/merge-ready` is always an effective Automerge trigger. You do not need custom `apm.yml` policy for the common bot path.
 
-## Journey 3 — Prove a dependency PR can Automerge
+## Prove a dependency PR can Automerge
 
 Goal: confirm approve/merge (or arm) on a real bot PR after enablement.
 
@@ -72,7 +74,7 @@ Goal: confirm approve/merge (or arm) on a real bot PR after enablement.
 3. Let required checks run. Automerge may squash-merge when GitHub’s merge API accepts the head, or **arm** the PR for deferred merge on the frequent schedule when checks are still pending.
 4. Confirm success: approving review from Automerge, then merged or armed (bot comment with `obs-aw-automerge:armed`), not a dependency-collection skip comment.
 
-## Journey 4 — Fail-closed (intentional skip)
+## Fail-closed (intentional skip)
 
 Goal: confirm Automerge does **not** approve or merge when a gate fails.
 
@@ -84,7 +86,7 @@ Goal: confirm Automerge does **not** approve or merge when a gate fails.
 | Draft PR | Verify skips |
 | Author not allowed (not a control-plane bot / policy deny) | Verify skips |
 
-Fix the failing gate, then re-run by labeling, synchronizing, or reopening the PR.
+Fix the failing gate, then re-run by labeling, synchronizing, or reopening the PR. Full walkthrough: [Fail-closed dependency skips](automerge-user-journeys.md#fail-closed-dependency-skips).
 
 ## Outcome matrix
 
@@ -100,9 +102,9 @@ Fix the failing gate, then re-run by labeling, synchronizing, or reopening the P
 
 - [Automerge any PR based on conditions](automerge-any-pr.md) — `all-files` plus labels, authors, forks, paths
 - [Automerge routing](../routing/automerge-routing.md) — events, gates, deferred merge
+- [Automerge user journeys](automerge-user-journeys.md) — dependency and all-files walkthroughs
 - [Automerge workflow](../workflows/obs-aw-automerge.md) — job-level contract
 - [Choose Automerge dependency collections](automerge-services.md) — collection catalogue and `apm.yml` policy schema
 - [Get Dependency Review on pull requests](dependency-review.md) — analysis comment and merge-ready label
 - [Opt in or opt out of Automerge dependency collections](opt-in-opt-out.md) — dashboard checkbox mechanics
-- [User journeys — Automerge dependency PRs](index.md#automerge-dependency-prs) — journey catalog for this path
-- [User journeys — Automerge any PR](index.md#automerge-any-pr-all-files) — all-files / policy walkthroughs
+- [User journeys](index.md#user-journeys) — catalog grouped by feature

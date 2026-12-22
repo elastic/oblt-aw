@@ -37,42 +37,40 @@ Guides follow the usual path: onboard and enable, then PR risk journeys, then Au
 
 ### User journeys
 
-Step-by-step walkthroughs. Add new journey rows under the matching group as they land. Platform how-tos stay in [Use platform workflows](#use-platform-workflows).
+Step-by-step walkthroughs on area pages (not on the short how-tos). Add new rows under the matching group as they land. Platform how-tos stay in [Use platform workflows](#use-platform-workflows).
 
-#### Automerge — dependency PRs
+#### Automerge
 
-| Journey | Guide |
-|---------|--------|
-| Enable dependency Automerge | [Journey 1](automerge-dependency-prs.md#journey-1-enable-dependency-automerge) |
-| Optional: Dependency Review for merge-ready | [Journey 2](automerge-dependency-prs.md#journey-2-optional-dependency-review-for-merge-ready) |
-| Prove a dependency PR can Automerge | [Journey 3](automerge-dependency-prs.md#journey-3-prove-a-dependency-pr-can-automerge) |
-| Fail-closed (intentional skip) | [Journey 4](automerge-dependency-prs.md#journey-4-fail-closed-intentional-skip) |
+Area page: [Automerge user journeys](automerge-user-journeys.md).
 
-How-to overview: [Automerge dependency PRs](automerge-dependency-prs.md).
+| Walkthrough | Guide |
+|-------------|--------|
+| Enable dependency Automerge | [Enable dependency Automerge](automerge-user-journeys.md#enable-dependency-automerge) |
+| Use Dependency Review for merge-ready | [Use Dependency Review for merge-ready](automerge-user-journeys.md#use-dependency-review-for-merge-ready) |
+| Prove a dependency PR can Automerge | [Prove a dependency PR can Automerge](automerge-user-journeys.md#prove-a-dependency-pr-can-automerge) |
+| Fail-closed dependency skips | [Fail-closed dependency skips](automerge-user-journeys.md#fail-closed-dependency-skips) |
+| Enable non-dependency Automerge | [Enable non-dependency Automerge](automerge-user-journeys.md#enable-non-dependency-automerge) |
+| Customize trigger labels | [Customize trigger labels](automerge-user-journeys.md#customize-trigger-labels) |
+| Customize authors | [Customize authors](automerge-user-journeys.md#customize-authors) |
+| Customize forks | [Customize forks](automerge-user-journeys.md#customize-forks) |
+| Prove a PR can Automerge | [Prove a PR can Automerge](automerge-user-journeys.md#prove-a-pr-can-automerge) |
+| Fail-closed intentional skips | [Fail-closed intentional skips](automerge-user-journeys.md#fail-closed-intentional-skips) |
+| Use a merge commit for main→staging syncs | [Use a merge commit for main→staging syncs](automerge-user-journeys.md#use-a-merge-commit-for-mainstaging-syncs) |
 
-#### Automerge — any PR (all-files)
-
-| Journey | Guide |
-|---------|--------|
-| Enable non-dependency Automerge | [Journey 1](automerge-user-journeys.md#journey-1-enable-non-dependency-automerge) |
-| Customize trigger labels | [Journey 2](automerge-user-journeys.md#journey-2-customize-trigger-labels) |
-| Customize authors | [Journey 3](automerge-user-journeys.md#journey-3-customize-authors) |
-| Customize forks (trusted contributor forks) | [Journey 4](automerge-user-journeys.md#journey-4-customize-forks-trusted-contributor-forks) |
-| Prove a PR can Automerge | [Journey 5](automerge-user-journeys.md#journey-5-prove-a-pr-can-automerge) |
-| Fail-closed (intentional skip) | [Journey 6](automerge-user-journeys.md#journey-6-fail-closed-intentional-skip) |
-| Use a merge commit for main→staging syncs | [Merge-method rules](automerge-user-journeys.md#use-a-merge-commit-for-mainstaging-syncs) |
-
-How-to overview: [Automerge any PR based on conditions](automerge-any-pr.md). Full walkthrough page: [Automerge user journeys](automerge-user-journeys.md).
+How-tos: [Automerge dependency PRs](automerge-dependency-prs.md), [Automerge any PR based on conditions](automerge-any-pr.md).
 
 #### Repo Scheduled
 
-| Journey | Guide |
-|---------|--------|
-| First weekly automation (happy path) | [First weekly automation](run-scheduled-automations.md#first-weekly-automation-happy-path) |
-| Buildkite build-error triage (capability + secret) | [Buildkite build-error triage](run-scheduled-automations.md#buildkite-build-error-triage-capability-secret) |
-| Nothing should run (fail-closed paths) | [Fail-closed paths](run-scheduled-automations.md#nothing-should-run-fail-closed-paths) |
+Area page: [Repo Scheduled user journeys](repo-scheduled-user-journeys.md).
 
-How-to overview: [Run scheduled automations](run-scheduled-automations.md).
+| Walkthrough | Guide |
+|-------------|--------|
+| First weekly automation | [First weekly automation](repo-scheduled-user-journeys.md#first-weekly-automation) |
+| Buildkite build-error triage | [Buildkite build-error triage](repo-scheduled-user-journeys.md#buildkite-build-error-triage) |
+| Nothing should run (fail-closed) | [Nothing should run (fail-closed)](repo-scheduled-user-journeys.md#nothing-should-run-fail-closed) |
+| Migrate off a consumer-owned scheduled AW | [Migrate off a consumer-owned scheduled AW](repo-scheduled-user-journeys.md#migrate-off-a-consumer-owned-scheduled-aw) |
+
+How-to: [Run scheduled automations](run-scheduled-automations.md).
 
 ### Customize in your repository (BYO)
 

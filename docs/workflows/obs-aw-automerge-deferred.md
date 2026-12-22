@@ -38,4 +38,4 @@ Jobs:
 - [Automerge routing](../routing/automerge-routing.md)
 - [obs-aw-automerge.md](obs-aw-automerge.md)
 - [Client templates](obs-aw-client-template.md)
-- [Automerge user journeys](../user-guide/automerge-user-journeys.md) (Journey 4 — customize forks)
+- [Automerge user journeys — Customize forks](../user-guide/automerge-user-journeys.md#customize-forks)

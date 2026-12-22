@@ -154,7 +154,7 @@ For repo-specific agent instructions or model overrides on Automerge's approve a
 ## Check that policy applied
 
 1. Open a PR that should exercise Automerge (or label / synchronize an existing one).
-2. Confirm approve/merge or arm when gates should pass; confirm skip when a gate should fail ([Automerge user journeys — fail-closed](automerge-user-journeys.md#journey-6-fail-closed-intentional-skip)).
+2. Confirm approve/merge or arm when gates should pass; confirm skip when a gate should fail ([Fail-closed intentional skips](automerge-user-journeys.md#fail-closed-intentional-skips)).
 3. For resolve failures (invalid policy), inspect the Automerge Actions run and the resolve / verify job logs.
 
 ## Related
