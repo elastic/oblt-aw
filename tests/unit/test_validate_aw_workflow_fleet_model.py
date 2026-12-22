@@ -5,6 +5,8 @@ from __future__ import annotations
 import pathlib
 import sys
 
+import pytest
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "scripts"))
 
 import validate_aw_workflow_fleet_model as validator
@@ -26,6 +28,35 @@ def test_read_fleet_model_from_constants(tmp_path: pathlib.Path) -> None:
     defaults = tmp_path / "obs-defaults.md"
     _write_obs_defaults(defaults, "gpt-test")
     assert validator.read_fleet_model(defaults) == "gpt-test"
+
+
+def test_rejects_conflicting_top_level_model_with_constants(
+    tmp_path: pathlib.Path,
+) -> None:
+    """constants.model must not coexist with a divergent top-level model literal."""
+    defaults = tmp_path / "obs-defaults.md"
+    defaults.write_text(
+        "---\n"
+        "constants:\n"
+        "  model: &fleet-model gpt-5.3-codex\n"
+        "model: different-model\n"
+        "---\n\nbody\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"different-model.*\*fleet-model"):
+        validator.read_fleet_model(defaults)
+
+
+def test_rejects_missing_top_level_model_with_constants(
+    tmp_path: pathlib.Path,
+) -> None:
+    defaults = tmp_path / "obs-defaults.md"
+    defaults.write_text(
+        "---\nconstants:\n  model: &fleet-model gpt-5.3-codex\n---\n\nbody\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"missing.*\*fleet-model"):
+        validator.read_fleet_model(defaults)
 
 
 def test_accepts_fleet_model_alias(tmp_path: pathlib.Path) -> None:

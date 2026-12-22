@@ -19,6 +19,8 @@
 Reads ``constants.model`` / ``model`` from ``gh-aw-fragments/obs-defaults.md`` and
 fails when:
 
+- ``obs-defaults`` declares ``constants.model`` but top-level ``model:`` is not
+  bare ``*fleet-model`` (onboarding / compiler-upgrade inherit that value)
 - importing ``gh-aw-*.md`` agents hardcode a different ``inputs.model.default``
   literal instead of bare ``*fleet-model``
 - ``*-aw-*.yml`` route wrappers use a ``|| '…'`` model fallback that disagrees
@@ -39,6 +41,7 @@ FLEET_MODEL_ALIAS = "*fleet-model"
 _CONSTANTS_MODEL = re.compile(
     r"(?m)^constants:\n(?:[ \t]+.+\n)*?[ \t]+model:\s*&fleet-model\s+(\S+)\s*$"
 )
+_TOP_LEVEL_MODEL = re.compile(r"(?m)^model:\s*([^\s#]+)(?:\s+#.*)?\s*$")
 _TOP_LEVEL_MODEL_LITERAL = re.compile(r"(?m)^model:\s+(?!&)(?!\*)(\S+)\s*$")
 
 _WRAPPER_FALLBACK = re.compile(
@@ -64,7 +67,12 @@ def _frontmatter(text: str) -> str:
 
 
 def read_fleet_model(obs_defaults: pathlib.Path) -> str:
-    """Return the fleet model id from obs-defaults frontmatter."""
+    """Return the fleet model id from obs-defaults frontmatter.
+
+    When ``constants.model: &fleet-model <id>`` is present, top-level ``model:``
+    must be the bare alias ``*fleet-model`` so inherited fragment consumers
+    cannot diverge from the constant.
+    """
     text = obs_defaults.read_text(encoding="utf-8")
     fm = _frontmatter(text)
     if not fm:
@@ -72,6 +80,19 @@ def read_fleet_model(obs_defaults: pathlib.Path) -> str:
 
     match = _CONSTANTS_MODEL.search(fm)
     if match:
+        top = _TOP_LEVEL_MODEL.search(fm)
+        if top is None:
+            raise ValueError(
+                f"{obs_defaults}: constants.model is set but top-level model: "
+                f"is missing; use bare {FLEET_MODEL_ALIAS}"
+            )
+        raw_top = top.group(1)
+        if raw_top != FLEET_MODEL_ALIAS:
+            raise ValueError(
+                f"{obs_defaults}: constants.model is set but top-level model: "
+                f"is {raw_top!r}; use bare {FLEET_MODEL_ALIAS} so onboarding "
+                "and compiler-upgrade stay aligned with the fleet constant"
+            )
         return match.group(1)
 
     match = _TOP_LEVEL_MODEL_LITERAL.search(fm)
