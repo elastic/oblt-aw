@@ -143,7 +143,7 @@ Under the same `workflows.pr-risk-classifier` block (or `common` when you have n
 | Automerge parent (`obs:automerge`) | Turns Automerge on for the repository |
 | Collection (often `obs:automerge:all-files`) | Allows non-dependency paths to proceed when policy matches |
 
-List the same trigger label under Automerge `trigger-labels`. If you set Automerge `label-actors.allow`, put **actor logins** there (for example `elastic-vault-github-plugin-prod[bot]`), not label names. Label alone does not merge. Automerge policy: [Configure Automerge](configure-automerge.md). Journeys: [Automerge any PR based on conditions](automerge-user-journeys.md).
+List the same trigger label under Automerge `trigger-labels`. If you set Automerge `label-actors.allow`, put **actor logins** there (for example `elastic-vault-github-plugin-prod[bot]`), not label names. Label alone does not merge. Automerge policy: [Configure Automerge](configure-automerge.md). How-to: [Automerge any PR based on conditions](automerge-any-pr.md).
 
 ## Check that configuration applied
 
