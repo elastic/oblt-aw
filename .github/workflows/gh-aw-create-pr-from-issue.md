@@ -4,7 +4,8 @@ name: "Create PR From Issue"
 description: "Implement an issue and open a pull request"
 imports:
   - gh-aw-fragments/elastic-tools.md
-  - gh-aw-fragments/runtime-setup.md
+  - gh-aw-fragments/runtime-bootstrap.md
+  - gh-aw-fragments/runtime-install.md
   - gh-aw-fragments/formatting.md
   - gh-aw-fragments/rigor.md
   - gh-aw-fragments/mcp-pagination.md

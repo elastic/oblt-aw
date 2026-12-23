@@ -11,7 +11,7 @@ imports:
   - gh-aw-fragments/onboard-repository-host.md
   - gh-aw-fragments/onboard-repository-prompt.md
   - gh-aw-fragments/rigor.md
-  - gh-aw-fragments/runtime-setup.md
+  - gh-aw-fragments/runtime-bootstrap.md
 engine:
   id: copilot
   # Required on gh-aw >= v0.91.x: BYOK Copilot disables native web-fetch unless SDK mode is on.
