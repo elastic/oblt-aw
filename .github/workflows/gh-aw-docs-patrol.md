@@ -12,7 +12,7 @@ imports:
   - gh-aw-fragments/pick-three-keep-many.md
   - gh-aw-fragments/previous-findings.md
   - gh-aw-fragments/rigor.md
-  - gh-aw-fragments/runtime-setup.md
+  - gh-aw-fragments/runtime-bootstrap.md
   - gh-aw-fragments/safe-output-create-issue.md
   - gh-aw-fragments/scheduled-audit.md
 engine:

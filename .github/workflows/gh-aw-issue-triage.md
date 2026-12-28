@@ -5,7 +5,8 @@ description: "Investigate new issues and provide actionable triage analysis"
 imports:
   - gh-aw-fragments/ephemeral-github-token.md
   - gh-aw-fragments/elastic-tools.md
-  - gh-aw-fragments/runtime-setup.md
+  - gh-aw-fragments/runtime-bootstrap.md
+  - gh-aw-fragments/runtime-install.md
   - gh-aw-fragments/formatting.md
   - gh-aw-fragments/rigor.md
   - gh-aw-fragments/mcp-pagination.md

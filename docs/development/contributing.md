@@ -61,6 +61,17 @@ make compile-aw-check
 
 This command installs the pinned gh-aw compiler, recompiles the generated `.lock.yml` files under `.github/workflows/`, and fails if the checked-in outputs drift from the source markdown. Do not hand-edit the lock files; edit the source `.md` and rerun this command.
 
+### gh-aw runtime fragments [gh-aw-runtime-fragments]
+
+Shared runner setup for in-repo `gh-aw-*.md` sources lives under [`.github/workflows/gh-aw-fragments/`](https://github.com/elastic/oblt-aw/blob/main/.github/workflows/gh-aw-fragments):
+
+| Fragment | Use when |
+| --- | --- |
+| [`runtime-bootstrap.md`](https://github.com/elastic/oblt-aw/blob/main/.github/workflows/gh-aw-fragments/runtime-bootstrap.md) | Copilot CLI config and `AGENTS.md` prefetch only (read-only / analysis routes) |
+| [`runtime-install.md`](https://github.com/elastic/oblt-aw/blob/main/.github/workflows/gh-aw-fragments/runtime-install.md) | Agent needs a local Go, Python, Node, Ruby, or uv toolchain |
+
+Import bootstrap alone for routes that only read GitHub or Buildkite signals and emit safe-outputs. Import both when the agent implements code or runs local checks. Do not import the retired `runtime-setup.md`. If a consumer needs packages beyond version-file installs, set `setup-commands` in `apm.yml` instead of assuming the install fragment covers them.
+
 ### Python tests
 
 ```bash

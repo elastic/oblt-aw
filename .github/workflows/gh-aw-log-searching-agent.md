@@ -10,7 +10,8 @@ imports:
   - gh-aw-fragments/network-ecosystems.md
   - gh-aw-fragments/obs-defaults.md
   - gh-aw-fragments/rigor.md
-  - gh-aw-fragments/runtime-setup.md
+  - gh-aw-fragments/runtime-bootstrap.md
+  - gh-aw-fragments/runtime-install.md
   - gh-aw-fragments/safe-output-create-issue.md
 engine:
   id: copilot

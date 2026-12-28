@@ -4,7 +4,7 @@ description: "Analyze Dependabot, Renovate, and Updatecli dependency update PRs"
 imports:
   - gh-aw-fragments/ephemeral-github-token.md
   - gh-aw-fragments/elastic-tools.md
-  - gh-aw-fragments/runtime-setup.md
+  - gh-aw-fragments/runtime-bootstrap.md
   - gh-aw-fragments/formatting.md
   - gh-aw-fragments/rigor.md
   - gh-aw-fragments/mcp-pagination.md
