@@ -16,9 +16,10 @@ from typing import Any
 import yaml
 
 _root = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_root / "tests" / "helpers"))
 sys.path.insert(0, str(_root / "scripts"))
-
 import agentic_assets_resolver as resolver
+from gh_aw_frontmatter import load_markdown_frontmatter
 
 WRAPPER_BASENAME = "obs-aw-mention-in-issue.yml"
 LOCK_BASENAME = "gh-aw-mention-in-issue.lock.yml"
@@ -60,11 +61,7 @@ def _lock_workflow_call_inputs(lock: dict[str, Any]) -> dict[str, Any]:
 
 
 def _frontmatter(md_text: str) -> dict[str, Any]:
-    parts = md_text.split("---", 2)
-    assert len(parts) >= 3, "workflow markdown missing YAML frontmatter"
-    data = yaml.safe_load(parts[1])
-    assert isinstance(data, dict), "frontmatter must be a mapping"
-    return data
+    return load_markdown_frontmatter(md_text)
 
 
 def _first_safe_outputs_config(lock_text: str) -> dict[str, Any]:

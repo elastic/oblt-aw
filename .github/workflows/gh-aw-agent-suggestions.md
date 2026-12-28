@@ -32,10 +32,10 @@ on:
       model:
         description: >-
           Agent model id or alias. Defaults to the framework default from
-          obs-defaults (gpt-5.3-codex). Set via apm.yml inputs.model to override.
+          obs-defaults (constants.model). Set via apm.yml inputs.model to override.
         type: string
         required: false
-        default: "gpt-5.3-codex"
+        default: *fleet-model
   roles: [admin, maintainer, write]
   bots:
     - "github-actions[bot]"

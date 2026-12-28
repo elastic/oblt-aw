@@ -10,11 +10,15 @@ from __future__ import annotations
 
 import json
 import pathlib
+import sys
 from typing import Any
 
 import yaml
 
 _root = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_root / "tests" / "helpers"))
+from gh_aw_frontmatter import load_markdown_frontmatter
+
 _WORKFLOWS = _root / ".github" / "workflows"
 
 WRAPPER_BASENAME = "obs-aw-duplicate-issue-detector.yml"
@@ -61,11 +65,7 @@ def _lock_workflow_call_inputs(lock: dict) -> dict:
 
 
 def _frontmatter(md_text: str) -> dict[str, Any]:
-    parts = md_text.split("---", 2)
-    assert len(parts) >= 3, "workflow markdown missing YAML frontmatter"
-    data = yaml.safe_load(parts[1])
-    assert isinstance(data, dict), "frontmatter must be a mapping"
-    return data
+    return load_markdown_frontmatter(md_text)
 
 
 def _first_safe_outputs_config(lock_text: str) -> dict[str, Any]:

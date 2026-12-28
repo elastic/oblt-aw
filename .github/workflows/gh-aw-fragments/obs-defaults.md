@@ -1,5 +1,7 @@
 ---
-model: gpt-5.3-codex
+constants:
+  model: &fleet-model gpt-5.3-codex
+model: *fleet-model
 safe-outputs:
   require-agent-success: true
   report-failure-as-issue: false
@@ -21,6 +23,8 @@ tools:
 ## Observability defaults
 
 Shared opinionated defaults for Observability-owned agentic workflows. Import this fragment from each in-repo `gh-aw-*.md` so model, failure reporting, and trusted users stay in one place.
+
+Default model: `constants.model` (`&fleet-model`). Importing agents set `inputs.model.default: *fleet-model`.
 
 Failure reporting: `report-failure-as-issue` and `report-failed-jobs` are off, and every default failure fallback that can open a tracking issue is set to `create-issue: false` / `report-as-issue: false` (`noop`, `missing-tool`, `missing-data`, `report-incomplete`). Keep those signals for run handling; do not open new issues.
 
